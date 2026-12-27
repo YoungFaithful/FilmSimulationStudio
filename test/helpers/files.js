@@ -7,7 +7,7 @@ const path = require('node:path');
 async function tempDir(t) {
   // realpath: on macOS the temp folder is reached through a symlink
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'fototresor-test-')));
-  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 5 })); // Windows: files can be busy for a moment
   return dir;
 }
 
@@ -27,16 +27,35 @@ async function tree(dir) {
     .map((e) => path.relative(dir, path.join(e.parentPath, e.name)).split(path.sep).join('/')).sort();
 }
 
+/** Link to a folder. A junction on Windows, which needs no special rights there; other systems ignore the type. */
+const linkFolder = (target, link) => fs.symlink(target, link, 'junction');
+
+/** Link to a file. False when Windows does not allow it, which takes administrator rights or developer mode. */
+async function linkFile(target, link) {
+  try {
+    await fs.symlink(target, link, 'file');
+    return true;
+  } catch (error) {
+    if (process.platform === 'win32' && error.code === 'EPERM') return false;
+    throw error;
+  }
+}
+
+/** For tests that take away the write permission of a folder: the reason to skip them, or false. */
+const noFolderPermissions = (process.platform === 'win32' && 'chmod does not protect folders on Windows')
+  || (process.getuid?.() === 0 && 'permissions do not apply to root');
+
 /** Runs `fn` as if the computer were in another time zone. */
 function inTimeZone(zone, fn) {
   const before = process.env.TZ;
+  const zoneBefore = Intl.DateTimeFormat().resolvedOptions().timeZone;
   process.env.TZ = zone;
   try {
     return fn();
   } finally {
+    process.env.TZ = before ?? zoneBefore; // on Windows, deleting alone would keep the other zone
     if (before === undefined) delete process.env.TZ;
-    else process.env.TZ = before;
   }
 }
 
-module.exports = { inTimeZone, tempDir, writeFile, tree, DEFAULT_TIME };
+module.exports = { inTimeZone, linkFile, linkFolder, noFolderPermissions, tempDir, writeFile, tree, DEFAULT_TIME };

@@ -6,7 +6,7 @@ const path = require('node:path');
 const { buildPlan } = require('../src/core/plan');
 const { scanSource } = require('../src/core/scan');
 const { runPlan, purgeOldRejects } = require('../src/core/transfer');
-const { tempDir, writeFile, tree, DEFAULT_TIME } = require('./helpers/files');
+const { linkFile, linkFolder, noFolderPermissions, tempDir, writeFile, tree, DEFAULT_TIME } = require('./helpers/files');
 
 const NOW = new Date(2026, 11, 27, 12);
 const ALL = { backup: true, upload: true, edit: true, del: true, keepRejects: true };
@@ -30,7 +30,7 @@ async function setup(t, options = ALL, marksByName = { BAD: { reject: true }, GO
     io: {
       ...io,
       unlink: async (file) => {
-        if (file.startsWith(root + path.sep)) unlinked.push(path.relative(root, file));
+        if (file.startsWith(root + path.sep)) unlinked.push(path.relative(root, file).split(path.sep).join('/'));
         return (io.unlink || fs.unlink)(file);
       },
     },
@@ -274,7 +274,7 @@ test('a .part file on the source is never removed, not even through a symlink', 
   for (const viaLink of [false, true]) {
     const { base, root, plan, run, unlinked } = await setup(t);
     const part = await writeFile(path.join(root, 'DCIM/X.HIF.part'), 'on the card');
-    await fs.symlink(path.join(root, 'DCIM'), path.join(base, 'link'));
+    await linkFolder(path.join(root, 'DCIM'), path.join(base, 'link'));
     plan.jobs[0].dst = path.join(viaLink ? path.join(base, 'link') : path.join(root, 'DCIM'), 'X.HIF');
     const result = await run();
     assert.equal(result.failed.length, 1);
@@ -313,12 +313,12 @@ test('kept reject that changes between plan and run: nothing deleted', async (t)
 const sameFile = {
   'the source is a day folder of the kept rejects': async (base) => ({ root: path.join(base, 'Rejects/2026-12-24') }),
   'the source is a symlink to such a day folder': async (base) => {
-    await fs.symlink(path.join(base, 'Rejects/2026-12-24'), path.join(base, 'link'));
+    await linkFolder(path.join(base, 'Rejects/2026-12-24'), path.join(base, 'link'));
     return { root: path.join(base, 'link') };
   },
   'the day folder of the kept rejects is a symlink to the source': async (base) => {
     await fs.mkdir(path.join(base, 'other'));
-    await fs.symlink(path.join(base, 'Rejects/2026-12-24'), path.join(base, 'other/2026-12-24'));
+    await linkFolder(path.join(base, 'Rejects/2026-12-24'), path.join(base, 'other/2026-12-24'));
     return { root: path.join(base, 'Rejects/2026-12-24'), rejectsDir: path.join(base, 'other') };
   },
   'the rejects folder is spelled in other letter case': async (base) => ({
@@ -351,7 +351,7 @@ test('a day folder that is a symlink into the source gets no copies', async (t) 
   const { base, root, run, unlinked } = await setup(t);
   await fs.mkdir(path.join(root, 'EMPTY'));
   await fs.mkdir(path.join(base, 'backup/2026'), { recursive: true });
-  await fs.symlink(path.join(root, 'EMPTY'), path.join(base, 'backup/2026/2026-12-24'));
+  await linkFolder(path.join(root, 'EMPTY'), path.join(base, 'backup/2026/2026-12-24'));
   const result = await run();
   assert.deepEqual([result.failed.length, result.deleted, unlinked], [2, 0, []]);
   assert.deepEqual(await tree(root), CARD);
@@ -383,7 +383,7 @@ const obstacles = {
   ],
   missing: [(file) => fs.rm(file)],
   notAFile: [
-    async (file) => { await fs.rename(file, `${file}.real`); await fs.symlink(`${file}.real`, file); },
+    async (file) => { await fs.rename(file, `${file}.real`); if (!(await linkFile(`${file}.real`, file))) await fs.mkdir(file); },
     async (file) => { await fs.rm(file); await fs.mkdir(file); },
   ],
 };
@@ -435,7 +435,7 @@ test('a file that changes after the pair was checked is not unlinked', async (t)
 test('re-check: path outside the source, directly, by "..", or through a symlinked folder', async (t) => {
   const { base, root, plan, run } = await setup(t, DEL_ONLY);
   const outside = await writeFile(path.join(base, 'private/A.HIF'), 'mine');
-  await fs.symlink(path.join(base, 'private'), path.join(root, 'linked'));
+  await linkFolder(path.join(base, 'private'), path.join(root, 'linked'));
   const { size, mtimeMs } = await fs.stat(outside);
   const item = { size, mtimeMs, reason: 'reject', needsCopy: false };
   plan.deletes = [
@@ -551,7 +551,7 @@ test('purge leaves files alone that are not the ones put aside', async (t) => {
   assert.deepEqual(await tree(day), ['BAD.RAF', 'OLD.HIF']);
 });
 
-test('purge: a folder that cannot be changed stays listed and does not stop the others', async (t) => {
+test('purge: a folder that cannot be changed stays listed and does not stop the others', { skip: noFolderPermissions }, async (t) => {
   const { settings, run } = await setup(t);
   await run();
   const day = path.join(settings.rejectsDir, '2026-12-24');

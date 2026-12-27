@@ -6,7 +6,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createStore } = require('../src/core/store');
 const { Session } = require('../src/main/session');
-const { tempDir, writeFile, tree } = require('./helpers/files');
+const { linkFolder, noFolderPermissions, tempDir, writeFile, tree } = require('./helpers/files');
 
 const CARD = ['BAD.HIF', 'BAD.RAF', 'GOOD.HIF', 'GOOD.RAF'];
 const OPTIONS = { backup: true, del: true, keepRejects: true };
@@ -74,7 +74,7 @@ test('a confirmed run deletes exactly the files of the summary, once', async (t)
   assert.deepEqual(await session.runPlan(OPTIONS), { status: 'changed' });
 });
 
-test('a history that cannot be written deletes nothing, and the result is still returned', async (t) => {
+test('a history that cannot be written deletes nothing, and the result is still returned', { skip: noFolderPermissions }, async (t) => {
   const { root, userData, session, store, mark } = await setup(t);
   mark('BAD', { reject: true });
   await session.previewPlan(OPTIONS);
@@ -123,7 +123,7 @@ test('the same folder opened through a symlink keeps marks and shifts', async (t
   mark('GOOD', { raw: true });
   const { id, key } = session.source.photos.find((p) => p.name === 'GOOD');
   session.setTimeShift([id], 60);
-  await fs.symlink(root, path.join(base, 'link'));
+  await linkFolder(root, path.join(base, 'link'));
   const again = await session.scan(path.join(base, 'link'));
   assert.deepEqual([again.root, again.marks], [root, { [key]: { raw: true } }]);
   assert.equal(again.photos.find((p) => p.key === key).shiftMin, 60);

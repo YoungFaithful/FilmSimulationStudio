@@ -5,7 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { scanSource, applyCaptureTimes } = require('../src/core/scan');
 const { shiftTime } = require('../src/core/wall-clock');
-const { tempDir, writeFile, inTimeZone } = require('./helpers/files');
+const { inTimeZone, linkFile, linkFolder, tempDir, writeFile } = require('./helpers/files');
 
 const at = (minute) => new Date(2026, 5, 1, 12, minute);
 
@@ -55,8 +55,8 @@ test('ignores hidden and system entries, other file types and symlinks', async (
   for (const name of ['._A.HIF', '.Trashes/B.HIF', 'System Volume Information/C.HIF', 'notes.txt', 'constructor', 'x.constructor']) {
     await writeFile(path.join(root, name));
   }
-  await fs.symlink(path.join(outside, 'X.HIF'), path.join(root, 'L.HIF'));
-  await fs.symlink(outside, path.join(root, 'linked'));
+  await linkFile(path.join(outside, 'X.HIF'), path.join(root, 'L.HIF'));
+  await linkFolder(outside, path.join(root, 'linked'));
   const { photos } = await scanSource(root);
   assert.deepEqual(photos.map((p) => p.name), ['A']);
 });

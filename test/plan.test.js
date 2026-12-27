@@ -7,7 +7,7 @@ const { buildPlan, hashFile } = require('../src/core/plan');
 const { scanSource, applyCaptureTimes } = require('../src/core/scan');
 const { toMeta } = require('../src/core/meta');
 const { createStore } = require('../src/core/store');
-const { tempDir, writeFile, tree } = require('./helpers/files');
+const { linkFolder, tempDir, writeFile, tree } = require('./helpers/files');
 
 /** Card with: P1 (HIF+RAF), P2 (HIF+RAF), R1 (RAF only), V1 (video) */
 async function setup(t, files = ['P1.HIF', 'P1.RAF', 'P2.HIF', 'P2.RAF', 'R1.RAF', 'V1.MOV']) {
@@ -176,7 +176,7 @@ test('upload and edit into the same folder copy a file once', async (t) => {
 
 test('blocks missing folders and folders on the source, also through a symlink', async (t) => {
   const { base, root, plan, settings } = await setup(t, ['A.HIF']);
-  await fs.symlink(root, path.join(base, 'link'));
+  await linkFolder(root, path.join(base, 'link'));
   for (const [backupDir, code] of [
     ['', 'noFolder:backup'], ['relative/path', 'noFolder:backup'],
     ['/Volumes/fototresor-no-such-volume/Backup', 'noFolder:backup'],
