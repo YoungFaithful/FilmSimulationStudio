@@ -46,6 +46,6 @@ Do not commit photos, and do not attach pictures of people who have not agreed t
 
 ## Releases
 
-1. Set the version in `package.json` and `package-lock.json`.
+1. Set the version in `package.json` and `package-lock.json`, and describe the changes in `CHANGELOG.md`.
 2. Push a tag such as `v0.1.0`. The release workflow builds all systems and creates a **draft** release with checksums.
 3. Test the files, then publish the draft by hand.

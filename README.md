@@ -6,6 +6,10 @@ Sort through the photos on your Fujifilm X memory card quickly, copy the good on
 
 FilmSimulationStudio is a free desktop app for photographers who shoot HIF or JPEG, with or without RAF. It shows the newest photos first, treats a picture and its RAW file as one photo, and works from the keyboard. Nothing on the card changes until you confirm it.
 
+> **Independent project.** FilmSimulationStudio is an independent open-source project. It is not affiliated with, endorsed by or supported by FUJIFILM Corporation. FUJIFILM, X RAW STUDIO and the names of film simulations are trademarks of their owners.
+
+FilmSimulationStudio was called Fototresor until version 0.1.0. Your settings and marks are carried over the first time you start the new version, see the [changelog](CHANGELOG.md).
+
 **Status: version 0.1, an early release.** macOS is the main platform. Linux and Windows are experimental. Please read [what has not been tested yet](#known-limitations) and make your first runs with a card whose photos are also stored somewhere else.
 
 ## Screenshots
@@ -95,7 +99,7 @@ X RAW Studio uses the camera itself to develop the pictures. The camera must be 
 
 You need macOS 13 or later.
 
-1. Download the DMG from the [releases page](https://github.com/YoungFaithful/FilmSimulationStudio/releases): `arm64` for Apple silicon (M1 and later), `x64` for Intel Macs.
+1. Download the DMG from the [releases page](https://github.com/YoungFaithful/FilmSimulationStudio/releases): `FilmSimulationStudio-<version>-mac-arm64.dmg` for Apple silicon (M1 and later), `FilmSimulationStudio-<version>-mac-x64.dmg` for Intel Macs.
 2. Open it and drag FilmSimulationStudio into Applications.
 3. Open FilmSimulationStudio. **macOS will block it the first time**, because the app is not notarised by Apple. That requires a paid developer account, which this project does not have.
 4. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to the message about FilmSimulationStudio. Confirm with your password.
@@ -166,11 +170,13 @@ Bug reports and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 [MIT](LICENSE). FilmSimulationStudio includes [ExifTool](https://exiftool.org) by Phil Harvey, which has [its own licence](https://exiftool.org/#license).
 
-This is an independent project. It is not affiliated with or endorsed by Fujifilm or Google. Their product names are trademarks of their owners.
+This is an independent project. It is not affiliated with, endorsed by or supported by FUJIFILM Corporation or Google. Their product names are trademarks of their owners.
 
 ## Kurz auf Deutsch
 
 FilmSimulationStudio hilft beim Sichten und Importieren von Fotos einer Fujifilm-X-Kamera. Karte einlegen, die neuesten Fotos zuerst ansehen, mit `X` verwerfen oder mit `P` behalten und dann auf „Abschließen…“ klicken.
+
+**Unabhängiges Projekt:** FilmSimulationStudio ist ein unabhängiges Open-Source-Projekt. Es steht in keiner Verbindung zur FUJIFILM Corporation und wird von ihr weder empfohlen noch unterstützt. FUJIFILM, X RAW STUDIO und die Namen der Filmsimulationen sind Marken ihrer jeweiligen Inhaber.
 
 - **Vor Ihrer Bestätigung ändert sich auf der Karte nichts.** Die Markierungen liegen nur auf dem Computer.
 - **Verworfene Fotos werden endgültig gelöscht**, aber erst, wenn alle Kopien geprüft sind. Auf Wunsch bleiben sie vorher 30 Tage auf dem Computer; das ist voreingestellt.
