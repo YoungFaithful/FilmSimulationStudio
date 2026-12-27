@@ -1,0 +1,54 @@
+// Small DOM helpers. Text always ends up in text nodes, never in markup.
+
+/**
+ * @param {string} tag tag name with optional classes: 'div.cell.current'
+ * @param {object | null} [props] `on*` functions become listeners, everything else is set as a property
+ * @param {...(Node | string | number | null | false | undefined)} children
+ */
+export function h(tag, props, ...children) {
+  const [name, ...classes] = tag.split('.');
+  const el = document.createElement(name);
+  if (classes.length) el.className = classes.join(' ');
+  for (const [key, value] of Object.entries(props || {})) {
+    if (key.startsWith('on')) el.addEventListener(key.slice(2), value);
+    else if (key === 'aria') el.setAttribute('aria-label', value);
+    else el[key] = value;
+  }
+  append(el, children);
+  return el;
+}
+
+export function append(el, children) {
+  for (const child of children.flat(Infinity)) {
+    if (child === null || child === undefined || child === false) continue;
+    el.append(child instanceof Node ? child : String(child));
+  }
+  return el;
+}
+
+const PATHS = {
+  reject: 'M4 4l8 8M12 4l-8 8',
+  keep: 'M3 8.5l3.2 3.2L13 4.8',
+  disk: 'M2.5 9.5h11v3.5h-11zM4 9.5l1.4-6h5.2l1.4 6M11 11.3h.6',
+  cloud: 'M4.8 12.5a2.8 2.8 0 0 1-.3-5.6 3.7 3.7 0 0 1 7.1.8 2.4 2.4 0 0 1-.3 4.8zM8 11V7.4M6.5 8.7L8 7.2l1.5 1.5',
+  play: 'M5.5 3.5v9l7-4.5z',
+  back: 'M10 3L5 8l5 5',
+  info: 'M8 7.2v4M8 4.8v.4M14 8A6 6 0 1 1 2 8a6 6 0 0 1 12 0z',
+  folder: 'M2 4.2h4.2l1.3 1.6H14v7H2z',
+  card: 'M4 2h6l2.5 2.5V14H4zM6 4v2M8 4v2M10 4.6V6',
+  clock: 'M8 4.6V8l2.3 1.5M14 8A6 6 0 1 1 2 8a6 6 0 0 1 12 0z',
+  help: 'M6 6.2A2 2 0 1 1 8.6 8c-.4.2-.6.5-.6 1v.4M8 11.4v.3M14 8A6 6 0 1 1 2 8a6 6 0 0 1 12 0z',
+  warn: 'M8 2.5l6 11H2zM8 6.5v3.4M8 11.6v.3',
+};
+
+export function icon(name) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('class', `icon icon-${name}`);
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', PATHS[name]);
+  svg.append(path);
+  return svg;
+}

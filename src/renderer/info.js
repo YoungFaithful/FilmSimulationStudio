@@ -1,0 +1,54 @@
+import { h } from './dom.js';
+import { formatAperture, formatBytes, formatComp, formatFocal, formatShutter, formatStamp, grainText, isSet, shiftClock } from './format.js';
+import { t, tv } from './i18n.js';
+import { isBackedUp, isStaged } from './state.js';
+
+/** Content of the info panel for one photo. */
+export function infoPanel(photo, meta = {}) {
+  const signed = (v) => (typeof v === 'number' ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)}` : v);
+  const camera = [meta.make && !String(meta.model).includes(meta.make) ? meta.make : '', meta.model].filter(Boolean).join(' ');
+  const focal = meta.focal && meta.focal35 && meta.focal35 !== meta.focal
+    ? `${formatFocal(meta.focal)} ${t('equiv', Math.round(meta.focal35))}` : formatFocal(meta.focal);
+  return [
+    section(t('sLook'), [
+      [t('iFilm'), meta.filmSim],
+      [t('iDr'), meta.dynamicRange],
+      [t('iGrain'), isSet(meta.grain) && grainText(meta.grain)],
+      [t('iChrome'), isSet(meta.colorChrome) && tv(meta.colorChrome)],
+      [t('iChromeBlue'), isSet(meta.colorChromeBlue) && tv(meta.colorChromeBlue)],
+      [t('iHighlight'), signed(meta.highlight)],
+      [t('iShadow'), signed(meta.shadow)],
+      [t('iWb'), tv(meta.whiteBalance)],
+    ]),
+    section(t('iExposure'), [
+      [t('iFocal'), focal],
+      [t('iAperture'), formatAperture(meta.fnumber)],
+      [t('iShutter'), formatShutter(meta.exposure)],
+      [t('iIso'), meta.iso],
+      [t('iComp'), formatComp(meta.expComp)],
+      [t('iDrive'), tv(meta.driveMode)],
+    ]),
+    section(t('iCamera'), [
+      ...(photo.shiftMin
+        ? [[t('iCameraTime'), formatStamp(shiftClock(photo.time, -photo.shiftMin))], [t('iCorrected'), formatStamp(photo.time)]]
+        : [[t('iTime'), formatStamp(photo.time)]]),
+      [t('iCamera'), camera],
+      [t('iLens'), meta.lens],
+      [t('iSize'), meta.width && `${meta.width} × ${meta.height}`],
+      [t('iRating'), meta.rating > 0 && '★'.repeat(Math.min(5, meta.rating))],
+    ]),
+    section(t('iFiles'), photo.files.map((f) => [f.name, formatBytes(f.size)])),
+    section(t('iHistory'), [
+      [t('backedUp'), isBackedUp(photo) && '✓'],
+      [t('staged'), isStaged(photo) && '✓'],
+    ]),
+  ].filter(Boolean);
+}
+
+function section(title, rows) {
+  const filled = rows.filter(([, value]) => value !== undefined && value !== null && value !== '' && value !== false);
+  if (!filled.length) return null;
+  return h('section', null,
+    h('h3', null, title),
+    h('dl', null, filled.map(([label, value]) => [h('dt', null, label), h('dd', null, String(value))])));
+}

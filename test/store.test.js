@@ -1,0 +1,103 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { createStore } = require('../src/core/store');
+const { tempDir, inTimeZone } = require('./helpers/files');
+
+test('everything survives a restart', async (t) => {
+  const dir = path.join(await tempDir(t), 'user-data');
+  const store = createStore(dir);
+  store.setSettings({ backupDir: '/a' });
+  assert.deepEqual(store.setSettings({ gap: 30 }), { backupDir: '/a', gap: 30 });
+  store.setMarks([{ key: 'k1', mark: { reject: true } }, { key: 'k2', mark: { raw: true, edit: true } }]);
+  store.addHistory('upload', 'k1', ['A.HIF']);
+  store.addHistory('upload', 'k1', ['A.HIF', 'A.RAF']);
+  store.putMeta('k1', { iso: 400 });
+  await store.flush();
+
+  const again = createStore(dir);
+  assert.deepEqual(again.getSettings(), { backupDir: '/a', gap: 30 });
+  assert.deepEqual(again.getMarks(), { k1: { reject: true }, k2: { raw: true, edit: true } });
+  assert.deepEqual(again.getHistory(), { upload: { k1: ['A.HIF', 'A.RAF'] }, backup: {}, edit: {} });
+  assert.deepEqual(again.getMetaCache(), { k1: { iso: 400 } });
+});
+
+test('cached capture times follow the camera clock after the computer changed its time zone', async (t) => {
+  const dir = await tempDir(t);
+  const cache = {
+    a: { wallClock: '2026-07-25T23:30:00', time: 1 },
+    old: { time: 5, iso: 100 }, // written before wallClock existed: cannot be trusted, has to be read again
+    b: { iso: 200 },
+  };
+  await fs.writeFile(path.join(dir, 'meta-cache.json'), JSON.stringify(cache));
+  for (const zone of ['Europe/Berlin', 'America/New_York']) {
+    inTimeZone(zone, () => {
+      const loaded = createStore(dir).getMetaCache();
+      assert.deepEqual(Object.keys(loaded), ['a', 'b']);
+      assert.equal(new Date(loaded.a.time).getHours(), 23);
+      assert.equal(new Date(loaded.a.time).getDate(), 25);
+    });
+  }
+});
+
+test('shifts: whole minutes, 0 and null clear, survive a restart', async (t) => {
+  const dir = await tempDir(t);
+  const store = createStore(dir);
+  store.setShifts([{ key: 'a', minutes: 60 }, { key: 'b', minutes: -90 }, { key: 'c', minutes: 5 }]);
+  store.setShifts([{ key: 'b', minutes: 0 }, { key: 'c', minutes: null }]);
+  for (const minutes of [1.5, NaN, '60', undefined]) {
+    assert.throws(() => store.setShifts([{ key: 'x', minutes: 1 }, { key: 'a', minutes }]), TypeError);
+  }
+  await store.flush();
+  assert.deepEqual(createStore(dir).getShifts(), { a: 60 });
+});
+
+test('addCopy writes the history and remembers where the copy is', async (t) => {
+  const dir = await tempDir(t);
+  const store = createStore(dir);
+  store.addCopy({ dest: 'backup', key: 'k', name: 'A.RAF', dst: '/b/A.RAF', size: 10, copySize: 8, shiftMin: 60 });
+  store.addCopy({ dest: 'backup', key: 'k', name: 'A.HIF', dst: '/b/A.HIF', size: 5, copySize: 5 });
+  await store.flush();
+  const again = createStore(dir);
+  assert.deepEqual(again.getHistory().backup, { k: ['A.RAF', 'A.HIF'] });
+  assert.deepEqual(again.getCopies(), { backup: { k: {
+    'A.RAF': { dst: '/b/A.RAF', sourceSize: 10, size: 8, shiftMin: 60 },
+    'A.HIF': { dst: '/b/A.HIF', sourceSize: 5, size: 5, shiftMin: 0 },
+  } } });
+});
+
+test('marks: null clears, unknown flags are dropped, keep wins over reject', async (t) => {
+  const store = createStore(await tempDir(t));
+  store.setMarks([{ key: 'a', mark: { reject: true, keep: true } }, { key: 'b', mark: { reject: 'yes', foo: true } }]);
+  assert.deepEqual(store.getMarks(), { a: { keep: true } });
+  store.setMarks([{ key: 'a', mark: null }]);
+  assert.deepEqual(store.getMarks(), {});
+  await store.flush();
+});
+
+test('changes are written without an explicit flush', async (t) => {
+  const dir = await tempDir(t);
+  createStore(dir).setMarks([{ key: 'a', mark: { reject: true } }]);
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, 'marks.json'), 'utf8')), { a: { reject: true } });
+});
+
+test('a damaged file is set aside, not overwritten', async (t) => {
+  const dir = await tempDir(t);
+  await fs.writeFile(path.join(dir, 'marks.json'), '{"a": {"rej');
+  assert.deepEqual(createStore(dir).getMarks(), {});
+  assert.ok((await fs.readdir(dir)).some((name) => name.startsWith('marks.json.corrupt-')));
+});
+
+test('flush reports a failed write and succeeds on retry', async (t) => {
+  const dir = path.join(await tempDir(t), 'data');
+  const store = createStore(dir);
+  await fs.rmdir(dir);
+  store.setMarks([{ key: 'a', mark: { keep: true } }]);
+  await assert.rejects(store.flush(), { code: 'ENOENT' });
+  await fs.mkdir(dir);
+  await store.flush();
+  assert.deepEqual(createStore(dir).getMarks(), { a: { keep: true } });
+});

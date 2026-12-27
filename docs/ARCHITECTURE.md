@@ -1,0 +1,238 @@
+# Fototresor architecture
+
+Fototresor is a culling and import tool for Fujifilm X photographers. It reads a memory card, shows the newest
+photos first (HIF/JPEG and RAF with the same name are one photo), lets the photographer mark photos by keyboard,
+and then, after one confirmation pop-up, copies, verifies and only then deletes.
+
+## Rules that must never be broken
+
+1. **The card is read-only until the user confirms the pop-up.** Scanning, previews, metadata and marks never write
+   to the source volume. Marks, caches and history live in the app's user-data folder.
+2. **Delete is the last step and depends on verified copies.** If any copy or verification fails, nothing is deleted.
+3. **The core only deletes files it listed in the confirmed plan**, and re-checks each one (inside the source root,
+   regular file, same size and modification time as scanned) immediately before `unlink`.
+4. **The renderer never touches the file system.** It sends photo ids and options; the main process decides.
+5. No photo data ever leaves the machine. No telemetry.
+
+## Layers
+
+```
+src/core/       pure Node.js, no Electron imports, fully unit-tested (node --test)
+src/main/       Electron main process: window, IPC, custom protocol, dialogs, preview helper
+src/renderer/   UI (plain HTML/CSS/ES modules, no build step, no framework)
+native/macos/   fototresor-helper (Swift, ImageIO): full-resolution decode and fallback previews
+```
+
+Plain JavaScript (CommonJS in core/main, ES modules in the renderer) with JSDoc types. No bundler, no transpiler.
+
+## Core modules (`src/core`)
+
+| Module | Responsibility |
+|---|---|
+| `scan.js` | Walk a source folder, ignore hidden/system entries, group files into photos |
+| `heif.js` | Find the JPEG thumbnail items embedded in Fujifilm HIF files and return their bytes + rotation |
+| `raf.js` | Read the RAF header and return the embedded JPEG preview bytes |
+| `meta.js` | Capture data via ExifTool (`exiftool-vendored`): time, lens, exposure, film simulation, rating |
+| `fuji.js` | Pure mapping from raw MakerNote values to display names (film simulation etc.) |
+| `store.js` | Small JSON stores in the user-data folder (settings, marks, history), atomic writes |
+| `plan.js` | Pure function: photos + marks + history + options -> plan (copy jobs, delete list, totals) |
+| `transfer.js` | Execute a plan: copy to `.part`, hash, fsync, re-read and compare, rename; then delete |
+| `volumes.js` | Find memory cards (folders containing `DCIM`), eject |
+
+### Data shapes
+
+```js
+// A file on the source
+File  = { path, name, ext /* upper case, no dot */, kind /* 'image' | 'raw' | 'video' */, size, mtimeMs }
+
+// One photo = image + RAW in the same folder with the same base name (case-insensitive). A video is always its own
+// photo. An HIF and a JPG with the same base name stay two photos (the RAW goes with the HIF), so that nothing is
+// hidden behind another picture.
+Photo = {
+  id,            // stable within one scan: index after sorting
+  key,           // stable across scans: `${baseName}|${primary.size}|${round(primary.mtimeMs)}`, see "Photo key"
+  name,          // base name, e.g. DSCF2470
+  dir,           // absolute folder
+  image, raw, video,   // File | undefined   (image = HIF/HEIF/HEIC/JPG/JPEG, raw = RAF, video = MOV/MP4)
+  files,         // all Files of the photo
+  time,          // ms; camera clock when known, else primary file mtime, plus shiftMin; see "Camera clock"
+  shiftMin,      // correction of the camera clock in minutes, 0 when none
+  size,          // total bytes
+}
+
+Mark = { reject?: true, keep?: true, raw?: true, edit?: true }   // per photo key; reject and keep exclude each other
+
+Meta = { wallClock, time, offset, make, model, lens, focal, focal35, fnumber, exposure, iso, expComp, width, height,
+         orientation, rating, filmSim, dynamicRange, grain, colorChrome, colorChromeBlue, whiteBalance,
+         highlight, shadow, driveMode, sequence }
+```
+
+Sorting is newest first by `time`, ties by name descending.
+
+**Photo key.** Name, size and modification time of the primary file (image, else RAW, else video), never the capture
+time: that is only known after metadata was read, and a key must not change under marks that are already set.
+Identical copies in several folders also get their relative path added, so that a mark applies to one of them only.
+
+**Camera clock.** `Meta.wallClock` is the date and time the camera wrote (`2026-12-25T16:35:57`). `time` is that
+reading taken as local time of this computer, so formatting it locally shows exactly what the camera showed, in any
+time zone; `offset` is information only. Day headings and day folders both come from `Photo.time` and always agree.
+`time` depends on the computer's time zone, so the store derives it from `wallClock` again on every start.
+
+**Time correction.** When the camera clock was wrong, the photographer sets a shift in minutes per photo. It is stored
+by key in the user-data folder (`shifts.json`); the card is never changed and `Meta` keeps what the camera wrote.
+`Photo.time` includes the shift, so sorting, headings and day folders follow at once. The correction is written into
+the copies for backup, upload and edit. Kept rejects stay identical to the original.
+
+### Plan rules
+
+Options: `{ backup, upload, edit, del, delUnmarkedRaw, keepRejects, uploadVideos, backupVideos, uploadAsHeic }`
+plus the folders from settings (`backupDir`, `uploadDir`, `editDir`, `rejectsDir`).
+
+- A photo is **kept** unless it is marked `reject`.
+- "Wanted files" of a kept photo: its `image`; its `raw` when marked `raw` **or** when it has no `image`
+  (a RAW-only photo is the photo); its `video` when the destination includes videos.
+- **backup**: wanted files -> `backupDir/YYYY/YYYY-MM-DD/<original name>` (camera day, from `time`).
+- **upload** (Google Photos staging folder): wanted files not yet in the upload history -> `uploadDir/<name>`;
+  with `uploadAsHeic`, `.HIF` copies are named `.HEIC` (content unchanged).
+- **edit**: photos marked `edit` and not rejected -> their `raw` (or `image` when there is no raw) -> `editDir/<name>`.
+- **del**: all files of rejected photos. With `delUnmarkedRaw` also the `raw` of kept photos that have an `image`
+  and are neither `raw`- nor `edit`-marked. With `keepRejects`, files to delete are first copied (and verified)
+  to `rejectsDir/YYYY-MM-DD/` (camera day). An existing copy there is compared again before the original goes.
+- **Purge** on app start: `.fototresor-rejects` in each of these folders lists the files the app put there and since
+  when. Only listed files are removed, 30 days after they were put aside (not after they were taken).
+- A destination file with the same name and same size counts as already there (skipped). Same name, different
+  size: the new copy gets a ` (2)`, ` (3)` ... suffix. Nothing is ever overwritten.
+- **Copies made earlier.** Correcting the time can change the size of a file, so size alone would not recognise such a
+  copy and create a ` (2)`. The store therefore records every finished copy (`copies.json`: destination, key and
+  source file name -> path, size of the original, size of the copy, shift). The plan consults this first: if the
+  recorded file is still inside the destination folder with its recorded size, it is already there, whatever day
+  folder the photo belongs to now. Only without a valid record the name and size rule applies. If `copies.json` is
+  lost, corrected copies whose size changed are copied once more as ` (2)`; nothing is lost.
+- **A shift that changes after the copy was made** does not touch the copy: files in the backup are never rewritten or
+  moved. `summary.shifted.outdated` counts such copies so that the interface can say so. To get a corrected copy,
+  the user removes the old one from the destination (for upload, the history also prevents a second copy).
+- `summary.shifted = { photos, files, outdated }`: photos and copies that this run will correct, and see above.
+- The plan reports, per destination: file count by kind, bytes to copy, files skipped, free space on the target.
+- `summary.warnings` holds codes that the renderer translates. `noFolder:<dest>` (none chosen, or drive not
+  connected) and `insideSource:<dest>` are also in `plan.blocked`; `runPlan` refuses a blocked plan and neither
+  copies nor deletes. `notEnoughSpace:<dest>` only warns.
+
+### Transfer
+
+First, stale `<dest>.part` files of a crashed run are removed, only at the names this run uses and never inside the
+source. Then, per copy job: open source read-only; write `<dest>.part` with flag `wx`; hash while copying (SHA-256 from
+`node:crypto`); set mtime; `sync()`; re-read the destination and compare the hash; rename to the final name; record
+in history. Progress callback with bytes done / total. Cancellable between files. Errors are collected per file.
+
+For a job with `shiftMin` the dates inside the `.part` file are corrected after its hash was compared with the original
+and before it gets its final name; its modification time becomes the corrected time. `shiftDates` checks its own
+result: every date moved by exactly the shift, and ExifTool's hash of the picture, sound and film data is unchanged.
+A failed correction is a failed job, so nothing is deleted. A plan with such jobs but no `shiftDates` function fails
+with `shiftUnavailable` before anything is copied. Changed are DateTimeOriginal, CreateDate and ModifyDate in EXIF and
+XMP and the create and modify dates of a video and its tracks; not the time zone fields, GPS time or MakerNotes.
+ExifTool rewrites the whole file, so the destination briefly needs room for a second copy of it.
+
+Deletion runs only when `del` was confirmed **and** every copy job of the run succeeded. Each file is re-checked
+(rule 3) and removed with `fs.unlink` (not the trash: on memory cards the trash keeps the space occupied).
+
+A rejected photo is deleted **completely or not at all**: all its files are checked before the first one goes. If one
+is read-only or fails the check, all stay and the photo appears once in `deleteSkipped`, with the path of that file.
+Reasons: `outsideSource`, `missing`, `notAFile`, `changed`, `readOnly`, `noCopy`, `error:<code>`. Only a card that
+fails between two files can still leave half a photo. Cancelling takes effect between photos.
+
+## Main process (`src/main`)
+
+- One fullscreen, dark `BrowserWindow`; `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`, strict CSP.
+- Custom protocol `ft://`:
+  - `ft://img/thumb/<id>` 640 px, `ft://img/preview/<id>` 1920 px, `ft://img/full/<id>` original size
+  - `ft://video/<id>` with HTTP range support
+  Thumb and preview come from the embedded JPEGs (`heif.js` / `raf.js`), rotated if needed; fallbacks and `full`
+  go through `fototresor-helper` on macOS (at most two full decodes at a time, newest request first) and are
+  cached as JPEG in the user-data cache folder.
+- The delete confirmation is a **native dialog shown by the main process itself** (default button: Cancel),
+  in addition to the summary pop-up in the renderer. No IPC call can delete without it.
+
+### IPC contract (`window.ft` in the renderer, exposed by `preload.js`)
+
+| Call | Returns |
+|---|---|
+| `ft.init()` | `{ settings, locale, platform, version }` |
+| `ft.listSources()` | `[{ path, name, isCard }]` |
+| `ft.chooseFolder(title, defaultPath?)` | `path \| null` |
+| `ft.scan(path)` | `{ root, name, photos: PhotoLite[], marks, history }` |
+| `ft.getMeta(id)` | `Meta` |
+| `ft.setMarks([{ key, mark }])` | `void` (a `null` mark clears it) |
+| `ft.setSettings(patch)` | new settings |
+| `ft.previewPlan(options)` | plan summary (counts, bytes, free space, warnings) |
+| `ft.runPlan(options)` | result summary; emits progress events |
+| `ft.cancelRun()` | `void` |
+| `ft.reveal(target)`, `ft.openGooglePhotos()`, `ft.openRawStudio()`, `ft.eject()` | `void` |
+| `ft.on('progress' \| 'meta' \| 'sources', cb)` | unsubscribe function |
+
+`PhotoLite = { id, key, name, time, size, image: ext \| null, raw: bool, video: bool, files: [{ name, size, kind }] }`.
+Metadata for all photos is read in the background after a scan and pushed in batches via the `meta` event
+(`[{ id, meta }]`); results are cached by photo key.
+
+## Renderer (`src/renderer`)
+
+- **Grid**: virtualised, day headings, within a day groups split where the gap between shots exceeds a setting
+  (default 30 min). Newest first.
+- **Loupe**: one photo fullscreen, filmstrip, neighbours preloaded in browsing direction, full resolution loaded
+  after a short dwell and for zoom.
+- **Keys**: arrows browse, `X`/Delete reject and advance, `P` keep and advance, `U` clear, `F` RAW flag, `E` edit
+  flag, Space/`Z` zoom, Enter/Esc switch grid and loupe, `I` info, Cmd/Ctrl+`Z` undo, `?` help.
+- **Finish dialog**: the full summary of what will be copied where and what will be deleted, including photos
+  hidden by the current filter. Cancel is the default.
+- UI strings in German and English (`i18n.js`), chosen from the system locale.
+- File names and metadata are inserted with `textContent`, never `innerHTML`.
+
+## Development hooks (not for end users)
+
+- `FOTOTRESOR_USERDATA=<dir>` use a separate user-data folder.
+- `FOTOTRESOR_SOURCE=<dir>` open this folder on start.
+- `FOTOTRESOR_SHOT=<file.png>` windowed 1600x1000, capture a screenshot once idle and quit;
+  `FOTOTRESOR_EVAL=<js>` run this in the renderer before the screenshot.
+
+## Core API (what `src/main` calls)
+
+```js
+// scan.js
+scanSource(root)                         // -> Promise<{ root, photos: Photo[] }>   sorted newest first, ids assigned
+applyCaptureTimes(photos, metaByKey, shiftsByKey)
+                                         // -> photos, in place: sets `time` and `shiftMin`, sorts, re-assigns ids; keys stay
+setCaptureTime(photo, meta, shiftMin)    // the same for one photo, without changing order and ids
+
+// heif.js   (never throws on unknown layouts: returns null so the caller can fall back)
+readEmbeddedJpeg(path, minLongEdge)      // -> Promise<{ data: Buffer, width, height, rotation /* 0|90|180|270 cw */ } | null>
+                                         //    smallest embedded JPEG whose long edge >= minLongEdge, else the largest
+// raf.js
+readRafPreview(path)                     // -> Promise<Buffer | null>   the embedded JPEG (has its own EXIF orientation)
+
+// meta.js
+createMetaReader()                       // -> { read(photo): Promise<Meta>, readMany(photos): Promise<Meta[]>,
+                                         //      shiftDates(path, minutes): Promise<void>, close(): Promise<void> }
+
+// store.js
+createStore(dir)                         // -> { getSettings(), setSettings(patch), getMarks(), setMarks([{key, mark}]),
+                                         //      getHistory(), addHistory(dest, key, fileNames),
+                                         //      addCopy(job) /* history + record */, getCopies(), getShifts(), setShifts([{key, minutes}]),
+                                         //      getMetaCache(), putMeta(key, meta), flush() }
+                                         //    history shape: { upload: { [key]: [fileName] }, backup: {...}, edit: {...} }
+
+// plan.js
+buildPlan({ root, photos, marks, history, copies, shifts, settings, options })
+                                         // -> Promise<Plan>  { jobs: [{ dest: 'backup'|'upload'|'edit'|'rejects', key, src, name, dst, size, mtimeMs, kind, verifyOnly?,
+                                         //                              shiftMin?, correctedTime? }],
+                                         //                     deletes: [{ key, path, size, mtimeMs, reason: 'reject'|'unmarkedRaw', needsCopy }],
+                                         //                     blocked: [code],
+                                         //                     summary: { backup, upload, edit, rejects: { files, images, raws, videos, bytes, skipped, freeBytes, dir },
+                                         //                                del: { photos, files, bytes }, shifted: { photos, files, outdated }, warnings: [string] } }
+// transfer.js
+runPlan(plan, { root, allowDelete, onProgress, signal, onCopied, shiftDates })
+                                         // -> Promise<{ copied, skipped, failed: [{ path, error }], deleted, deleteSkipped: [{ path, reason }],
+                                         //              deletedKeys: [key] /* rejected photos completely gone */, aborted: bool }>
+purgeOldRejects(rejectsDir, now?)        // -> Promise<[folder]>
+// volumes.js
+listSources()                            // -> Promise<[{ path, name, isCard }]>
+eject(path)                              // -> Promise<void>
+```

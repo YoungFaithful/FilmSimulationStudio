@@ -1,0 +1,35 @@
+import { h } from './dom.js';
+import { t } from './i18n.js';
+import { state } from './state.js';
+
+const dialog = h('dialog.sheet.help');
+
+export function initHelp() {
+  document.body.append(dialog);
+  dialog.addEventListener('click', () => dialog.close());
+}
+
+export function toggleHelp() {
+  if (dialog.open) return dialog.close();
+  const key = t('key');
+  const mac = state.env.platform === 'darwin';
+  const mod = mac ? '⌘' : key.ctrl;
+  const table = (title, rows) => h('section', null, h('h3', null, title),
+    h('dl', null, rows.map(([keys, label]) => [
+      h('dt', null, keys.map((k) => h('kbd', null, k))), h('dd', null, label)])));
+  dialog.replaceChildren(
+    h('header', null, h('h2', null, t('helpTitle'))),
+    h('div.sheet-body.columns', null,
+      table(t('helpMark'), [
+        [['X', key.delete], t('kReject')], [['P'], t('kKeep')], [['F'], t('kRaw')], [['E'], t('kEdit')], [['T'], t('kShift')],
+        [['U'], t('kClear')], [[`${mod} Z`], t('kUndo')], [[`${mod} ${key.shift} Z`], t('kRedo')]]),
+      h('div', null,
+        table(t('helpBrowse'), [
+          [['←', '→'], t('kArrows')], [['↑', '↓'], t('kRows')], [[key.home, key.end], t('kHome')],
+          [[`${mod} ${key.click}`, `${key.shift} ${key.click}`], t('kSelect')]]),
+        table(t('helpView'), [
+          [[key.enter, key.esc], t('kEnter')], [[key.space, 'Z'], t('kZoom')], [['I'], t('kInfo')],
+          [[`${mod} ${key.enter}`], t('kFinish')], [['?'], t('kHelp')]]))),
+    h('footer', null, h('p.note', null, t('helpNote'))));
+  dialog.showModal();
+}

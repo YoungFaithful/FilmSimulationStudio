@@ -1,0 +1,68 @@
+{
+  "name": "fototresor",
+  "productName": "Fototresor",
+  "version": "0.1.0",
+  "description": "Fast culling, import and backup for Fujifilm X photographers: HIF/JPEG + RAF stacks, newest first, nothing touches the card without confirmation.",
+  "main": "src/main/main.js",
+  "license": "MIT",
+  "author": "Fototresor contributors",
+  "homepage": "https://github.com/YoungFaithful/fototresor",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/YoungFaithful/fototresor.git"
+  },
+  "scripts": {
+    "start": "electron .",
+    "build:helper": "node scripts/build-helper.mjs",
+    "postinstall": "node scripts/build-helper.mjs --optional",
+    "test": "node --test \"test/*.test.js\"",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "io.github.youngfaithful.fototresor",
+    "productName": "Fototresor",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/exiftool-vendored.*/**"
+    ],
+    "mac": {
+      "category": "public.app-category.photography",
+      "target": [
+        "dmg"
+      ],
+      "extraResources": [
+        {
+          "from": "native/macos/build/fototresor-helper",
+          "to": "fototresor-helper"
+        }
+      ],
+      "extendInfo": {
+        "NSRemovableVolumesUsageDescription": "Fototresor reads photos from your memory card and copies them to the folders you choose."
+      },
+      "identity": "-",
+      "hardenedRuntime": false
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Graphics"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    }
+  },
+  "dependencies": {
+    "exiftool-vendored": "^39.6.0"
+  }
+}

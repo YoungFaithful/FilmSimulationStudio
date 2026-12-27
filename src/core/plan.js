@@ -1,0 +1,273 @@
+'use strict';
+/**
+ * Decides what a run would copy and delete. Reads the destinations (stat/statfs), changes nothing.
+ *
+ * @typedef {'backup'|'upload'|'edit'|'rejects'} Dest
+ * @typedef {{ dest: Dest, key: string, src: string, name: string, dst: string, size: number, mtimeMs: number,
+ *             kind: 'image'|'raw'|'video', verifyOnly?: true, shiftMin?: number, correctedTime?: number }} Job
+ *   `name` is the file name on the source: this is what belongs into the history.
+ *   `verifyOnly`: the copy seems to exist already and only has to be compared (not part of the summary's `files`).
+ *   `shiftMin`: minutes to add to the dates inside the copy; `correctedTime` becomes its modification time.
+ * @typedef {{ key: string, path: string, size: number, mtimeMs: number, reason: 'reject'|'unmarkedRaw',
+ *             needsCopy: boolean }} Delete
+ *   `needsCopy`: may only be deleted after its `rejects` copy was verified in the same run.
+ *
+ * Warnings are codes, the interface translates them (<dest> is one of the Dest values):
+ *   noFolder:<dest>       blocks the run: no folder chosen, or its drive is not connected
+ *   insideSource:<dest>   blocks the run: the folder lies on the source that is being imported
+ *   notEnoughSpace:<dest> does not block: free space is an estimate, and a full disk only means nothing is deleted
+ */
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { shiftTime } = require('./wall-clock');
+
+const DESTS = ['backup', 'upload', 'edit', 'rejects'];
+const COUNTER_BY_KIND = { image: 'images', raw: 'raws', video: 'videos' };
+
+/**
+ * @param {object} input
+ * @param {Record<string, number>} [input.shifts] minutes per photo key, from store.getShifts()
+ * @param {object} [input.copies]                 from store.getCopies()
+ */
+async function buildPlan({ root, photos: scanned, marks = {}, history = {}, copies = {}, shifts = {}, settings = {}, options = {} }) {
+  const photos = scanned.map((photo) => withShift(photo, shifts[photo.key] || 0));
+  const deletes = options.del ? listDeletes(photos, marks, options) : [];
+  const wanted = listCopies({ photos, marks, history, options, deletes });
+  const isActive = { ...options, rejects: deletes.some((d) => d.needsCopy) };
+
+  const plan = { jobs: [], deletes, blocked: [], summary: { shifted: null, warnings: [] } };
+  const claimed = new Map(); // destinations taken by this plan -> source file
+  const targets = [];
+  let outdated = 0;
+  for (const dest of DESTS) {
+    const dir = settings[`${dest}Dir`] || '';
+    const stats = { files: 0, images: 0, raws: 0, videos: 0, bytes: 0, skipped: 0, freeBytes: null, dir };
+    plan.summary[dest] = stats;
+    if (!isActive[dest]) continue;
+
+    const problem = await folderProblem(root, dir);
+    if (problem) {
+      plan.blocked.push(`${problem}:${dest}`);
+      continue;
+    }
+    const target = await inspectTarget(dir);
+    stats.freeBytes = target.freeBytes;
+
+    const recorded = dest === 'rejects' ? new Map() : await findRecorded(wanted[dest], copies[dest], dir);
+    // Known copies take their places first: another photo of the same name must not mistake one for its own.
+    for (const [file, copy] of recorded) claimed.set(claimOf(copy.dst), file.path);
+    for (const { photo, file } of wanted[dest]) {
+      if (recorded.has(file)) {
+        stats.skipped += 1;
+        if (recorded.get(file).shiftMin !== photo.shiftMin) outdated += 1;
+        continue;
+      }
+      const folder = targetFolder(dest, dir, photo);
+      const place = await findPlace(folder, targetName(dest, file, options), file, claimed);
+      if (place.duplicate) continue;
+      if (place.exists) stats.skipped += 1;
+      else count(stats, file);
+      // Before a file is deleted, "same name and size" is not proof enough that its copy is good.
+      if (!place.exists || dest === 'rejects') plan.jobs.push(toJob(dest, photo, file, place));
+    }
+    targets.push({ dest, device: target.device, stats });
+  }
+
+  const shiftedJobs = plan.jobs.filter((j) => j.shiftMin);
+  plan.summary.shifted = { photos: new Set(shiftedJobs.map((j) => j.key)).size, files: shiftedJobs.length, outdated };
+  plan.summary.del = summariseDeletes(deletes);
+  plan.summary.warnings = [...plan.blocked, ...spaceWarnings(targets)];
+  return plan;
+}
+
+/** `shifts` decides. Should `time` have been computed with another shift, only the difference is applied. */
+function withShift(photo, shiftMin) {
+  return { ...photo, shiftMin, time: shiftTime(photo.time, shiftMin - (photo.shiftMin || 0)) };
+}
+
+/** A contradictory mark means "keep": when in doubt, do not delete. */
+const isRejected = (mark) => Boolean(mark?.reject && !mark.keep);
+
+function listDeletes(photos, marks, options) {
+  const deletes = [];
+  const add = (photo, file, reason) => deletes.push({
+    key: photo.key, path: file.path, size: file.size, mtimeMs: file.mtimeMs, reason, needsCopy: Boolean(options.keepRejects),
+  });
+  for (const photo of photos) {
+    const mark = marks[photo.key];
+    if (isRejected(mark)) {
+      for (const file of photo.files) add(photo, file, 'reject');
+    } else if (options.delUnmarkedRaw && photo.raw && photo.image && !mark?.raw && !mark?.edit) {
+      add(photo, photo.raw, 'unmarkedRaw');
+    }
+  }
+  return deletes;
+}
+
+/** Which files go to which destination, before looking at what is already there. */
+function listCopies({ photos, marks, history, options, deletes }) {
+  const copies = { backup: [], upload: [], edit: [], rejects: [] };
+  const toBeDeleted = new Set(deletes.filter((d) => d.needsCopy).map((d) => d.path));
+  for (const photo of photos) {
+    const mark = marks[photo.key];
+    for (const file of photo.files) {
+      if (toBeDeleted.has(file.path)) copies.rejects.push({ photo, file });
+    }
+    if (isRejected(mark)) continue;
+
+    const stills = [photo.image, (mark?.raw || !photo.image) && photo.raw].filter(Boolean);
+    const withVideo = (include) => (include && photo.video ? [...stills, photo.video] : stills);
+    for (const file of withVideo(options.backupVideos)) copies.backup.push({ photo, file });
+
+    const uploaded = history.upload?.[photo.key] || [];
+    for (const file of withVideo(options.uploadVideos)) {
+      if (!uploaded.includes(file.name)) copies.upload.push({ photo, file });
+    }
+
+    const forEditing = photo.raw || photo.image;
+    if (mark?.edit && forEditing) copies.edit.push({ photo, file: forEditing });
+  }
+  return copies;
+}
+
+/** Day folders use the same `time` the interface groups by: the camera's clock. */
+function targetFolder(dest, dir, photo) {
+  const day = dayName(new Date(photo.time));
+  if (dest === 'backup') return path.join(dir, day.slice(0, 4), day);
+  return dest === 'rejects' ? path.join(dir, day) : dir;
+}
+
+/** Local date as YYYY-MM-DD */
+function dayName(date) {
+  const pad = (n, width) => String(n).padStart(width, '0');
+  return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1, 2)}-${pad(date.getDate(), 2)}`;
+}
+
+function targetName(dest, file, options) {
+  // Google Photos lists .heic but not .hif; the content is the same.
+  return dest === 'upload' && options.uploadAsHeic && file.ext === 'HIF'
+    ? `${path.parse(file.name).name}.HEIC`
+    : file.name;
+}
+
+// Most disks treat upper and lower case as the same name.
+const claimOf = (dst) => dst.toLowerCase();
+
+/**
+ * Copies this app made earlier and that are still there unchanged: file -> record. Found by record and not by name,
+ * because a later change of the shift can move the photo to another day folder, while its copy stays where it is.
+ */
+async function findRecorded(items, byKey = {}, dir) {
+  const found = new Map();
+  for (const { photo, file } of items) {
+    const copy = byKey[photo.key]?.[file.name];
+    if (!copy || copy.sourceSize !== file.size || !isInside(path.resolve(dir), copy.dst)) continue;
+    const existing = await lstatOrNull(copy.dst);
+    if (existing?.isFile() && existing.size === copy.size) found.set(file, copy);
+  }
+  return found;
+}
+
+/**
+ * Finds the final path in `folder`: the plain name, or ` (2)`, ` (3)` ... when that is taken by something else.
+ * An existing file of the same size counts as this file, already copied. Two files of the SAME plan never share
+ * a path, whatever their size.
+ */
+async function findPlace(folder, name, file, claimed) {
+  const { name: base, ext } = path.parse(name);
+  for (let n = 1; ; n++) {
+    const dst = path.join(folder, n === 1 ? name : `${base} (${n})${ext}`);
+    const claim = claimOf(dst);
+    // Two destinations can be set to the same folder; one copy there is enough.
+    if (claimed.get(claim) === file.path) return { duplicate: true };
+    if (claimed.has(claim)) continue;
+    const existing = await lstatOrNull(dst);
+    if (existing && !(existing.isFile() && existing.size === file.size)) continue;
+    claimed.set(claim, file.path);
+    return { dst, exists: Boolean(existing) };
+  }
+}
+
+function toJob(dest, photo, file, place) {
+  const job = {
+    dest, key: photo.key, src: file.path, name: file.name, dst: place.dst,
+    size: file.size, mtimeMs: file.mtimeMs, kind: file.kind,
+  };
+  if (place.exists) job.verifyOnly = true;
+  // Kept rejects stay identical to the original: they are its replacement, not an edited copy.
+  if (photo.shiftMin && dest !== 'rejects') {
+    job.shiftMin = photo.shiftMin;
+    job.correctedTime = photo.time;
+  }
+  return job;
+}
+
+function count(stats, file) {
+  stats.files += 1;
+  stats[COUNTER_BY_KIND[file.kind]] += 1;
+  stats.bytes += file.size;
+}
+
+function summariseDeletes(deletes) {
+  return {
+    photos: new Set(deletes.map((d) => d.key)).size,
+    files: deletes.length,
+    bytes: deletes.reduce((sum, d) => sum + d.size, 0),
+  };
+}
+
+/** Why a destination folder cannot be used, or null. */
+async function folderProblem(root, dir) {
+  if (!dir || !path.isAbsolute(dir)) return 'noFolder';
+  // Without this check an unplugged disk would look like a new folder on the system disk.
+  const volume = /^\/Volumes\/[^/]+/.exec(dir)?.[0];
+  if (volume && !(await lstatOrNull(volume))) return 'noFolder';
+  const realDir = await realPathOfExistingPart(dir);
+  return isInside(await fs.realpath(root), realDir) ? 'insideSource' : null;
+}
+
+/** Resolves symlinks in the part of `dir` that exists and appends the rest. */
+async function realPathOfExistingPart(dir) {
+  const existing = await nearestExisting(dir);
+  return path.join(await fs.realpath(existing), path.relative(existing, dir));
+}
+
+async function nearestExisting(dir) {
+  let current = path.resolve(dir);
+  while (!(await lstatOrNull(current)) && path.dirname(current) !== current) current = path.dirname(current);
+  return current;
+}
+
+/** True when `child` is `parent` itself or lies below it. Both must be resolved paths. */
+function isInside(parent, child) {
+  const relative = path.relative(parent, child);
+  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
+async function inspectTarget(dir) {
+  const existing = await nearestExisting(dir);
+  const [{ dev }, { bavail, bsize }] = await Promise.all([fs.stat(existing), fs.statfs(existing)]);
+  return { device: dev, freeBytes: bavail * bsize };
+}
+
+/** Destinations on the same disk share its free space, so their bytes are added up. */
+function spaceWarnings(targets) {
+  const neededByDevice = new Map();
+  for (const { device, stats } of targets) {
+    neededByDevice.set(device, (neededByDevice.get(device) || 0) + stats.bytes);
+  }
+  return targets
+    .filter(({ device, stats }) => stats.bytes > 0 && neededByDevice.get(device) > stats.freeBytes)
+    .map(({ dest }) => `notEnoughSpace:${dest}`);
+}
+
+async function lstatOrNull(file) {
+  try {
+    return await fs.lstat(file);
+  } catch (err) {
+    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return null;
+    throw err;
+  }
+}
+
+module.exports = { buildPlan, isInside, dayName };

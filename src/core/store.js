@@ -1,0 +1,169 @@
+'use strict';
+/**
+ * Small JSON stores in the user-data folder. Reads are synchronous from memory; writes happen shortly after a
+ * change, atomically (temporary file + rename), so a crash leaves either the old or the new state.
+ */
+const fs = require('node:fs');
+const path = require('node:path');
+const { wallClockToTime } = require('./wall-clock');
+
+const WRITE_DELAY_MS = 200;
+const MARK_FLAGS = ['reject', 'keep', 'raw', 'edit'];
+
+function createStore(dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const settings = jsonFile(path.join(dir, 'settings.json'));
+  const marks = jsonFile(path.join(dir, 'marks.json'));
+  const history = jsonFile(path.join(dir, 'history.json'));
+  const shifts = jsonFile(path.join(dir, 'shifts.json'));
+  const copies = jsonFile(path.join(dir, 'copies.json'));
+  const metaCache = jsonFile(path.join(dir, 'meta-cache.json'));
+  refreshTimes(metaCache.data);
+
+  const store = {
+    getSettings: () => ({ ...settings.data }),
+    setSettings(patch) {
+      Object.assign(settings.data, patch);
+      settings.changed();
+      return { ...settings.data };
+    },
+
+    getMarks: () => ({ ...marks.data }),
+    /** @param {{ key: string, mark: object | null }[]} changes  null (or an empty mark) clears */
+    setMarks(changes) {
+      for (const { key, mark } of changes) {
+        const clean = cleanMark(mark);
+        if (clean) marks.data[key] = clean;
+        else delete marks.data[key];
+      }
+      marks.changed();
+    },
+
+    /** { upload: { [key]: [fileName] }, backup: {...}, edit: {...} } with the file names as on the source */
+    getHistory: () => ({ upload: {}, backup: {}, edit: {}, ...structuredClone(history.data) }),
+    addHistory(dest, key, fileNames) {
+      const byKey = (history.data[dest] ??= {});
+      byKey[key] = [...new Set([...(byKey[key] || []), ...fileNames])];
+      history.changed();
+    },
+
+    /**
+     * Records a finished copy: in the history, and where it is. A copy with a corrected time differs from its
+     * original, so later plans cannot recognise it by its size and look it up here.
+     * @param {object} job as passed to onCopied by runPlan()
+     */
+    addCopy({ dest, key, name, dst, size, copySize, shiftMin = 0 }) {
+      store.addHistory(dest, key, [name]);
+      const byKey = (copies.data[dest] ??= {});
+      (byKey[key] ??= {})[name] = { dst, sourceSize: size, size: copySize, shiftMin };
+      copies.changed();
+    },
+    /** { [dest]: { [key]: { [file name on the source]: { dst, sourceSize, size, shiftMin } } } } */
+    getCopies: () => structuredClone(copies.data),
+
+    /** { [key]: minutes }, corrections of the camera clock */
+    getShifts: () => ({ ...shifts.data }),
+    /** @param {{ key: string, minutes: number | null }[]} changes  0 or null clears */
+    setShifts(changes) {
+      for (const { minutes } of changes) {
+        if (minutes !== null && !Number.isInteger(minutes)) throw new TypeError(`Not a number of minutes: ${minutes}`);
+      }
+      for (const { key, minutes } of changes) {
+        if (minutes) shifts.data[key] = minutes;
+        else delete shifts.data[key];
+      }
+      shifts.changed();
+    },
+
+    /** { [key]: Meta }. The live object, not a copy: treat as read-only. */
+    getMetaCache: () => metaCache.data,
+    putMeta(key, meta) {
+      metaCache.data[key] = meta;
+      metaCache.changed();
+    },
+
+    /** Resolves when everything is on disk; rejects when a write failed. Call before quitting. */
+    async flush() {
+      await Promise.all([settings, marks, history, copies, shifts, metaCache].map((f) => f.flush()));
+    },
+  };
+  return store;
+}
+
+/** `time` belongs to the time zone the computer was in when it was cached, so it is derived again on start. */
+function refreshTimes(cache) {
+  for (const [key, meta] of Object.entries(cache)) {
+    if (meta.wallClock) meta.time = wallClockToTime(meta.wallClock);
+    else if (meta.time !== undefined) delete cache[key]; // unknown origin: read the photo again
+  }
+}
+
+/** Keeps known flags only. A contradictory mark counts as "keep": when in doubt, do not delete. */
+function cleanMark(mark) {
+  const clean = Object.fromEntries(MARK_FLAGS.filter((f) => mark?.[f] === true).map((f) => [f, true]));
+  if (clean.keep) delete clean.reject;
+  return Object.keys(clean).length ? clean : null;
+}
+
+function jsonFile(file) {
+  let timer = null;
+  let dirty = false;
+  let writing = Promise.resolve();
+
+  const self = {
+    data: load(file),
+    changed() {
+      dirty = true;
+      // A failed background write keeps the data dirty: the next change or flush() tries again.
+      timer ??= setTimeout(() => self.flush().catch(() => {}), WRITE_DELAY_MS);
+    },
+    flush() {
+      clearTimeout(timer);
+      timer = null;
+      // One write at a time, otherwise an older state could overwrite a newer one.
+      writing = writing.catch(() => {}).then(async () => {
+        if (!dirty) return;
+        dirty = false;
+        try {
+          await writeAtomically(file, JSON.stringify(self.data));
+        } catch (err) {
+          dirty = true;
+          throw err;
+        }
+      });
+      return writing;
+    },
+  };
+  return self;
+}
+
+function load(file) {
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    if (err.code === 'ENOENT') return {};
+    throw err; // e.g. no permission: starting empty would overwrite good data later
+  }
+  try {
+    const data = JSON.parse(text);
+    if (data && typeof data === 'object' && !Array.isArray(data)) return data;
+  } catch { /* handled below */ }
+  // Damaged file: start empty, but keep the old one for inspection.
+  fs.renameSync(file, `${file}.corrupt-${Date.now()}`);
+  return {};
+}
+
+async function writeAtomically(file, text) {
+  const tmp = `${file}.tmp`;
+  const handle = await fs.promises.open(tmp, 'w');
+  try {
+    await handle.writeFile(text);
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+  await fs.promises.rename(tmp, file);
+}
+
+module.exports = { createStore };

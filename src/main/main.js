@@ -1,0 +1,218 @@
+'use strict';
+
+const { app, BrowserWindow, Menu, dialog, session: electronSession } = require('electron');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { createMetaReader } = require('../core/meta');
+const { createStore } = require('../core/store');
+const { purgeOldRejects } = require('../core/transfer');
+const { listSources } = require('../core/volumes');
+const { ImageHelper } = require('./helper');
+const { registerIpc } = require('./ipc');
+const { Previews } = require('./previews');
+const { handleScheme, registerScheme } = require('./protocol');
+const { takeScreenshot } = require('./screenshot');
+const { Session } = require('./session');
+const { stringsFor } = require('./strings');
+
+const SOURCE_POLL_MS = 3000;
+const PAGE = path.join(__dirname, '../renderer/index.html');
+const PAGE_URL = pathToFileURL(PAGE).href;
+
+const env = process.env;
+const openOnStart = env.FOTOTRESOR_SOURCE ? path.resolve(env.FOTOTRESOR_SOURCE) : null;
+// Scripts and screenshots are for development only and do not work in the packaged app.
+const shotFile = !app.isPackaged && env.FOTOTRESOR_SHOT ? path.resolve(env.FOTOTRESOR_SHOT) : null;
+
+if (env.FOTOTRESOR_USERDATA) app.setPath('userData', path.resolve(env.FOTOTRESOR_USERDATA));
+registerScheme();
+
+let window = null;
+let closing = false;
+const cleanup = []; // functions to run before quitting
+
+// Two instances would overwrite each other's marks.
+if (app.requestSingleInstanceLock()) {
+  app.on('second-instance', () => {
+    if (window?.isMinimized()) window.restore();
+    window?.focus();
+  });
+  app.whenReady().then(start).catch((error) => {
+    dialog.showErrorBox('Fototresor', String(error?.message || error));
+    app.exit(1);
+  });
+} else {
+  app.quit();
+}
+
+async function start() {
+  const locale = app.commandLine.getSwitchValue('lang') || app.getPreferredSystemLanguages()[0] || app.getLocale() || 'en';
+  const strings = stringsFor(locale);
+  const userData = app.getPath('userData');
+  const store = createStore(userData);
+  const pictures = path.join(app.getPath('pictures'), 'Fototresor');
+  const defaults = {
+    ...Object.fromEntries(Object.entries(strings.folders).map(([key, name]) => [key, path.join(pictures, name)])),
+    groupGapMinutes: 30,
+    thumbSize: 240,
+  };
+  const getSettings = () => ({ ...defaults, ...store.getSettings() });
+
+  // Permission requests, pop-ups and navigation have no place in this app.
+  electronSession.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  app.on('web-contents-created', (_event, contents) => {
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    contents.on('will-navigate', (event) => event.preventDefault());
+    contents.on('will-attach-webview', (event) => event.preventDefault());
+  });
+
+  const helper = new ImageHelper(app.isPackaged
+    ? path.join(process.resourcesPath, 'fototresor-helper')
+    : path.join(__dirname, '../../native/macos/build/fototresor-helper'));
+  // Not 'cache': on case-insensitive disks that is the folder Chromium itself uses.
+  const previews = new Previews(path.join(userData, 'previews'), helper);
+  await previews.prepare();
+  const playbackDir = path.join(userData, 'playback');
+  await fs.rm(playbackDir, { recursive: true, force: true });
+  const metaReader = createMetaReader();
+
+  window = createWindow();
+  const send = (event, payload) => {
+    if (!window.isDestroyed()) window.webContents.send(`ft:${event}`, payload);
+  };
+  const session = new Session({
+    store, metaReader, previews, getSettings, send, confirmDelete: (plan, name) => confirmDelete(plan, name, locale, strings),
+  });
+  handleScheme((scan, id) => session.findPhoto(scan, id), previews);
+  registerIpc({
+    window, pageUrl: PAGE_URL, session, store, getSettings,
+    playbackDir,
+    allowedPaths: new Set([openOnStart].filter(Boolean)),
+    info: () => ({ locale, platform: process.platform, version: app.getVersion(), openOnStart, fullscreen: window.isFullScreen() }),
+  });
+  Menu.setApplicationMenu(buildMenu(strings, send));
+  window.on('enter-full-screen', () => send('fullscreen', true));
+  window.on('leave-full-screen', () => send('fullscreen', false));
+  const stopPolling = pollSources(send);
+
+  cleanup.push(stopPolling, () => helper.close(), () => metaReader.close(), () => store.flush());
+  app.on('before-quit', (event) => {
+    if (closing) return;
+    event.preventDefault();
+    closing = true;
+    finishAndQuit(session);
+  });
+  window.on('close', (event) => {
+    if (closing) return;
+    event.preventDefault();
+    app.quit();
+  });
+
+  purgeOldRejects(getSettings().rejectsDir).catch(() => {}); // tidying up must never keep the app from starting
+  await window.loadFile(PAGE);
+  if (shotFile) {
+    try {
+      await takeScreenshot(window, shotFile, env.FOTOTRESOR_EVAL);
+    } catch (error) {
+      console.error(error);
+      process.exitCode = 1;
+    }
+    app.quit();
+  }
+}
+
+function createWindow() {
+  const created = new BrowserWindow({
+    width: 1600,
+    height: 1000,
+    minWidth: 1000,
+    minHeight: 640,
+    fullscreen: !shotFile,
+    useContentSize: true,
+    show: false,
+    backgroundColor: '#1a1a1a',
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    trafficLightPosition: { x: 14, y: 14 },
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      webviewTag: false,
+      spellcheck: false,
+      backgroundThrottling: !shotFile,
+      devTools: !app.isPackaged,
+    },
+  });
+  created.once('ready-to-show', () => (shotFile ? created.showInactive() : created.show()));
+  return created;
+}
+
+/** The last word before anything is deleted. Deliberately not part of the web page. */
+async function confirmDelete(plan, source, locale, strings) {
+  const { del } = plan.summary;
+  const [amount, unit] = del.bytes >= 1e9 ? [del.bytes / 1e9, 'GB'] : [del.bytes / 1e6, 'MB'];
+  const size = `${new Intl.NumberFormat(locale, { maximumFractionDigits: unit === 'GB' ? 1 : 0 }).format(amount)} ${unit}`;
+  const { response } = await dialog.showMessageBox(window, {
+    type: 'warning',
+    message: strings.deleteTitle(del.files),
+    detail: strings.deleteDetail({
+      photos: del.photos, size, source, copies: plan.jobs.length, kept: plan.deletes.every((d) => d.needsCopy),
+    }),
+    buttons: [strings.cancel, plan.jobs.length ? strings.deleteConfirm : strings.deleteOnly],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  });
+  return response === 1;
+}
+
+function pollSources(send) {
+  let last = '';
+  const timer = setInterval(async () => {
+    const sources = await listSources().catch(() => null);
+    const signature = JSON.stringify(sources);
+    if (!sources || signature === last) return;
+    last = signature;
+    send('sources', sources);
+  }, SOURCE_POLL_MS);
+  return () => clearInterval(timer);
+}
+
+/** Lets a running copy finish its current file and saves everything before the app goes away. */
+async function finishAndQuit(session) {
+  session.cancelRun();
+  while (session.run) await new Promise((resolve) => setTimeout(resolve, 100));
+  for (const step of cleanup) {
+    try {
+      await step();
+    } catch (error) {
+      console.error(error);
+    }
+  }
+  app.quit();
+}
+
+function buildMenu(strings, send) {
+  const command = (label, name, accelerator) => ({ label, accelerator, click: () => send('command', name) });
+  return Menu.buildFromTemplate([
+    ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
+    {
+      label: strings.file,
+      submenu: [
+        command(strings.openFolder, 'open', 'CmdOrCtrl+O'),
+        command(strings.shiftTime, 'shift'),
+        command(strings.finish, 'finish', 'CmdOrCtrl+Return'),
+        { type: 'separator' },
+        { role: process.platform === 'darwin' ? 'close' : 'quit' },
+      ],
+    },
+    {
+      label: strings.view,
+      submenu: [{ role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' }])],
+    },
+    { label: strings.window, submenu: [{ role: 'minimize' }, { role: 'zoom' }] },
+    { label: strings.help, submenu: [command(strings.shortcuts, 'help')] },
+  ]);
+}

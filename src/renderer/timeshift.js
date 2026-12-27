@@ -1,0 +1,125 @@
+// "Adjust capture time…": corrects a camera clock that was set wrong. Only the app remembers the correction; the
+// card stays as it is and the corrected time is written into the copies.
+import { h } from './dom.js';
+import { dayKey, formatMinute, formatShift, shiftClock } from './format.js';
+import { t } from './i18n.js';
+import { changeShifts, state } from './state.js';
+
+const MAX_MINUTES = 14 * 24 * 60;
+const dialog = h('dialog.sheet.timeshift');
+let onChanged = () => {};
+
+/** @param {(count: number, minutes: number) => void} changed called after a correction was applied */
+export function initTimeShift(changed) {
+  onChanged = changed;
+  document.body.append(dialog);
+}
+
+const cameraTime = (photo) => shiftClock(photo.time, -(photo.shiftMin || 0));
+
+/** Neighbours of the photo without a pause longer than the group setting, within the same day. */
+function groupOf(photo) {
+  const { photos } = state;
+  const gap = (state.settings.groupGapMinutes || 30) * 60_000;
+  const joined = (a, b) => dayKey(a.time) === dayKey(b.time) && Math.abs(a.time - b.time) <= gap;
+  let from = photos.indexOf(photo);
+  let to = from;
+  while (from > 0 && joined(photos[from - 1], photos[from])) from--;
+  while (to < photos.length - 1 && joined(photos[to], photos[to + 1])) to++;
+  return photos.slice(from, to + 1);
+}
+
+function scopesFor(photo) {
+  const selected = state.mode === 'grid' && state.selection.size > 1 ? state.photos.filter((p) => state.selection.has(p.id)) : null;
+  return [
+    selected ? ['selection', selected] : ['photo', [photo]],
+    ['group', groupOf(photo)],
+    ['day', state.photos.filter((p) => dayKey(p.time) === dayKey(photo.time))],
+    ['all', state.photos],
+  ];
+}
+
+export function openTimeShift() {
+  const photo = state.current;
+  if (!photo || dialog.open) return;
+  const scopes = scopesFor(photo);
+  let photos = scopes[0][1];
+  let minutes = commonShift(photos);
+
+  const sign = h('button.sign', { type: 'button', onclick: () => set(-minutes || 0, !negative) });
+  const hours = h('input', { type: 'number', min: 0, max: 336, step: 1, aria: t('hours'), oninput: read });
+  const mins = h('input', { type: 'number', min: 0, max: 59, step: 1, aria: t('minutes'), oninput: read });
+  const preview = h('div.shift-preview');
+  const apply = h('button.primary', { type: 'submit' }, t('apply'));
+  const reset = h('button', { type: 'button', onclick: () => finish(0) }, t('shiftReset'));
+  let negative = minutes < 0;
+
+  function read() {
+    const value = Math.round(Number(hours.value) || 0) * 60 + Math.round(Number(mins.value) || 0);
+    minutes = Math.min(MAX_MINUTES, Math.max(0, value)) * (negative ? -1 : 1);
+    draw();
+  }
+
+  function set(value, isNegative = value < 0) {
+    minutes = Math.max(-MAX_MINUTES, Math.min(MAX_MINUTES, value));
+    negative = isNegative;
+    hours.value = Math.floor(Math.abs(minutes) / 60);
+    mins.value = Math.abs(minutes) % 60;
+    draw();
+  }
+
+  function draw() {
+    sign.textContent = negative ? '−' : '+';
+    const ordered = [...photos].sort((a, b) => cameraTime(a) - cameraTime(b));
+    const ends = ordered.length > 1 ? [ordered[0], ordered.at(-1)] : ordered;
+    preview.replaceChildren(
+      h('span.dim', null), h('span.dim', null, t('shiftCamera')), h('span'), h('span.dim', null, t('shiftCorrected')),
+      ...ends.flatMap((p) => [
+        h('span.name', null, p.name), h('span', null, formatMinute(cameraTime(p))), h('span.dim', null, '→'),
+        h('strong', null, formatMinute(shiftClock(cameraTime(p), minutes))),
+      ]));
+    apply.disabled = photos.every((p) => (p.shiftMin || 0) === (minutes || 0));
+    reset.disabled = !photos.some((p) => p.shiftMin);
+  }
+
+  async function finish(value) {
+    dialog.close();
+    const changed = photos.filter((p) => (p.shiftMin || 0) !== value);
+    await changeShifts(changed.map((p) => ({ id: p.id, minutes: value })));
+    onChanged(changed.length, value);
+  }
+
+  const scopeList = scopes.map(([name, members], i) => h('label.check', null,
+    h('input', {
+      type: 'radio', name: 'scope', checked: i === 0,
+      onchange: () => {
+        photos = members;
+        draw();
+      },
+    }),
+    h('span', null, t(`scope_${name}`)), h('span.dim', null, t('photos', members.length))));
+
+  dialog.replaceChildren(h('form', { method: 'dialog', onsubmit: (e) => { e.preventDefault(); finish(minutes || 0); } },
+    h('header', null, h('h2', null, t('shiftTitle')), h('p.dim', null, t('shiftLead'))),
+    h('div.sheet-body', null,
+      h('div.shift-scopes', null, scopeList),
+      state.view.length < state.photos.length && h('p.note', null, t('shiftHidden')),
+      h('div.shift-value', null,
+        h('button', { type: 'button', onclick: () => set(minutes - 60) }, '−1 h'),
+        sign, hours, h('span', null, 'h'), mins, h('span', null, 'min'),
+        h('button', { type: 'button', onclick: () => set(minutes + 60) }, '+1 h')),
+      preview),
+    h('footer', null, h('p.note', null, t('shiftNote')),
+      reset, h('button', { type: 'button', onclick: () => dialog.close() }, t('cancel')), apply)));
+  set(minutes);
+  dialog.showModal();
+  hours.focus();
+  hours.select();
+}
+
+const commonShift = (photos) => {
+  const first = photos[0].shiftMin || 0;
+  return photos.every((p) => (p.shiftMin || 0) === first) ? first : 0;
+};
+
+export const shiftLabel = (photo) => t('shifted', formatShift(photo.shiftMin));
