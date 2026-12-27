@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');
+const { promisify } = require('node:util');
 const { listSources } = require('../core/volumes');
 
 const GOOGLE_PHOTOS_URL = 'https://photos.google.com/';
@@ -14,7 +15,6 @@ const FOLDER_SETTINGS = ['backupDir', 'uploadDir', 'editDir', 'rejectsDir'];
 const PLAN_OPTIONS = [
   'backup', 'upload', 'edit', 'del', 'delUnmarkedRaw', 'keepRejects', 'uploadVideos', 'backupVideos', 'uploadAsHeic',
 ];
-const MARK_FLAGS = ['reject', 'keep', 'raw', 'edit'];
 const MAX_TEXT = 4096;
 const MAX_SHIFT_MINUTES = 14 * 24 * 60;
 
@@ -24,6 +24,13 @@ const isWithin = (v, min, max) => Number.isFinite(v) && v >= min && v <= max;
 
 function check(condition, what) {
   if (!condition) throw new TypeError(`invalid argument: ${what}`);
+}
+
+const checkId = (id) => check(Number.isInteger(id) && id >= 0, 'id');
+
+async function openPath(target) {
+  const problem = await shell.openPath(target);
+  if (problem) throw new Error(problem);
 }
 
 /**
@@ -68,17 +75,16 @@ function registerIpc({ window, page, session, store, getSettings, info, allowedP
   });
 
   handle('getMeta', (id) => {
-    check(Number.isInteger(id) && id >= 0, 'id');
+    checkId(id);
     return session.getMeta(id);
   });
 
   handle('setMarks', (changes) => {
     check(Array.isArray(changes) && changes.length <= 100_000, 'marks');
-    session.setMarks(changes.map((change) => {
+    for (const change of changes) {
       check(isObject(change) && isText(change.key) && (change.mark === null || isObject(change.mark)), 'mark');
-      const mark = change.mark && Object.fromEntries(MARK_FLAGS.filter((f) => change.mark[f] === true).map((f) => [f, true]));
-      return { key: change.key, mark };
-    }));
+    }
+    session.setMarks(changes); // the store keeps known flags only
   });
 
   handle('setTimeShift', (ids, minutes) => {
@@ -95,8 +101,7 @@ function registerIpc({ window, page, session, store, getSettings, info, allowedP
       if (FOLDER_SETTINGS.includes(key)) check(allowedPaths.has(value), key);
       else if (key === 'groupGapMinutes') check(isWithin(value, 1, 1440), key);
       else if (key === 'thumbSize') check(isWithin(value, 80, 1000), key);
-      else if (key === 'finishOptions') check(isObject(value), key);
-      else check(false, key);
+      else check(key === 'finishOptions', key);
       clean[key] = key === 'finishOptions' ? planOptions(value) : value;
     }
     store.setSettings(clean);
@@ -115,29 +120,28 @@ function registerIpc({ window, page, session, store, getSettings, info, allowedP
   handle('cancelRun', () => session.cancelRun());
   handle('eject', () => session.eject());
 
-  handle('reveal', async (target) => {
+  handle('reveal', (target) => {
     check(FOLDER_SETTINGS.includes(`${target}Dir`), 'target');
-    const problem = await shell.openPath(getSettings()[`${target}Dir`]);
-    if (problem) throw new Error(problem);
+    return openPath(getSettings()[`${target}Dir`]);
   });
 
   handle('openGooglePhotos', () => shell.openExternal(GOOGLE_PHOTOS_URL));
 
-  handle('openRawStudio', () => new Promise((resolve, reject) => {
-    if (!findRawStudio()) return reject(new Error('not installed'));
-    execFile('/usr/bin/open', ['-a', RAW_STUDIO], (error) => (error ? reject(error) : resolve()));
-  }));
+  handle('openRawStudio', async () => {
+    if (!findRawStudio()) throw new Error('not installed');
+    await promisify(execFile)('/usr/bin/open', ['-a', RAW_STUDIO]);
+  });
 
   handle('openVideo', async (id) => {
-    check(Number.isInteger(id) && id >= 0, 'id');
+    checkId(id);
     const video = session.source?.photos[id]?.video;
     check(video, 'id');
     // macOS notes "last opened" next to a file it opens, which would write to the card. So a copy is opened.
-    await clearFolder(playbackDir);
+    await fs.promises.rm(playbackDir, { recursive: true, force: true });
+    await fs.promises.mkdir(playbackDir, { recursive: true });
     const copy = path.join(playbackDir, path.basename(video.path));
     await fs.promises.copyFile(video.path, copy);
-    const problem = await shell.openPath(copy);
-    if (problem) throw new Error(problem);
+    await openPath(copy);
   });
 }
 
@@ -147,11 +151,6 @@ function isPage(frame, page) {
   } catch {
     return false;
   }
-}
-
-async function clearFolder(dir) {
-  await fs.promises.rm(dir, { recursive: true, force: true });
-  await fs.promises.mkdir(dir, { recursive: true });
 }
 
 function planOptions(options) {

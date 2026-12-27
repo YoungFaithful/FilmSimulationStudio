@@ -14,11 +14,6 @@ export function h(tag, props, ...children) {
     else if (key === 'aria') el.setAttribute('aria-label', value);
     else el[key] = value;
   }
-  append(el, children);
-  return el;
-}
-
-export function append(el, children) {
   for (const child of children.flat(Infinity)) {
     if (child === null || child === undefined || child === false) continue;
     el.append(child instanceof Node ? child : String(child));

@@ -56,7 +56,7 @@ async function scanFolder(dir, isRoot, photos) {
 
 async function toFile(dir, name) {
   const ext = path.extname(name).slice(1).toUpperCase();
-  const kind = Object.hasOwn(KIND_BY_EXT, ext) ? KIND_BY_EXT[ext] : null;
+  const kind = KIND_BY_EXT[ext]; // upper case, so names every object inherits cannot match
   if (!kind) return null;
   const full = path.join(dir, name);
   const st = await fs.lstat(full);
@@ -66,10 +66,10 @@ async function toFile(dir, name) {
 /** Groups the files of ONE folder. Files with the same base name in different folders are never paired. */
 function groupFiles(dir, files) {
   const order = (f) => EXT_PRIORITY.indexOf(f.ext);
-  const sorted = [...files].sort((a, b) => order(a) - order(b) || compare(a.name, b.name));
+  files.sort((a, b) => order(a) - order(b) || compare(a.name, b.name));
   const byName = new Map();
   const photos = [];
-  for (const file of sorted) {
+  for (const file of files) {
     const base = path.parse(file.name).name;
     let photo = file.kind === 'video' ? null : byName.get(base.toLowerCase());
     // A slot that is already taken (HIF + JPG of the same name) starts a photo of its own. Tucking the extra
@@ -93,9 +93,11 @@ function finishPhoto(photo) {
     ...photo,
     time: primary.mtimeMs,
     shiftMin: 0,
-    size: photo.files.reduce((sum, f) => sum + f.size, 0),
+    size: totalSize(photo.files),
   };
 }
+
+const totalSize = (files) => files.reduce((sum, f) => sum + f.size, 0);
 
 /** The file that represents the photo: picture before RAW before video. */
 const primaryFile = (photo) => photo.image || photo.raw || photo.video;
@@ -132,9 +134,11 @@ function makeKeysUnique(photos, root) {
 const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Newest first, ties by name descending (bursts share a second); path last, so the order is always the same. */
+const newestFirst = (a, b) =>
+  b.time - a.time || compare(b.name, a.name) || compare(primaryFile(a).path, primaryFile(b).path);
+
 function sortAndNumber(photos) {
-  photos.sort((a, b) =>
-    b.time - a.time || compare(b.name, a.name) || compare(primaryFile(a).path, primaryFile(b).path));
+  photos.sort(newestFirst);
   photos.forEach((p, i) => { p.id = i; });
   return photos;
 }
@@ -163,4 +167,4 @@ function setCaptureTime(photo, meta, shiftMin = 0) {
   photo.time = shiftTime(uncorrected, shiftMin);
 }
 
-module.exports = { scanSource, applyCaptureTimes, setCaptureTime, photoKey, primaryFile };
+module.exports = { scanSource, applyCaptureTimes, setCaptureTime, photoKey, primaryFile, newestFirst, totalSize };

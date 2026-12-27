@@ -1,7 +1,7 @@
 'use strict';
 
 const path = require('node:path');
-const { scanSource, applyCaptureTimes, setCaptureTime, photoKey } = require('../core/scan');
+const { scanSource, applyCaptureTimes, setCaptureTime, photoKey, newestFirst } = require('../core/scan');
 const { buildPlan, isInside } = require('../core/plan');
 const { runPlan } = require('../core/transfer');
 const { listSources, eject } = require('../core/volumes');
@@ -45,11 +45,12 @@ class Session {
       card: card?.path || null,
     };
     this.source = source;
+    const marks = this.store.getMarks(absRoot);
     // After the reply, so the renderer knows the photos before their metadata arrives.
     setImmediate(() => this.#readAhead(source));
     return {
       root: absRoot, name: source.name, card: source.card, scan: number,
-      photos: photos.map(toLite), marks: this.#marksOf(absRoot, photos), history: this.store.getHistory(),
+      photos: photos.map(toLite), marks: Object.fromEntries(photos.filter((p) => marks[p.key]).map((p) => [p.key, marks[p.key]])), history: this.store.getHistory(),
     };
   }
 
@@ -76,9 +77,8 @@ class Session {
     const stills = source.photos.filter((p) => p.image);
     const others = source.photos.filter((p) => !p.image);
     const cache = this.store.getMetaCache();
-    const known = [];
-    const unknown = [];
-    source.photos.forEach((photo) => (cache[photo.key] ? known : unknown).push(photo));
+    const known = source.photos.filter((p) => cache[p.key]);
+    const unknown = source.photos.filter((p) => !cache[p.key]);
     const push = (photos, metas) => {
       const shifts = this.store.getShifts(source.root);
       this.send('meta', photos.map((photo, i) => {
@@ -103,11 +103,6 @@ class Session {
     await this.previews.warm(others, current);
   }
 
-  #marksOf(root, photos) {
-    const all = this.store.getMarks(root);
-    return Object.fromEntries(photos.filter((p) => all[p.key]).map((p) => [p.key, all[p.key]]));
-  }
-
   setMarks(changes) {
     if (!this.source) return;
     const photos = new Map(this.source.photos.map((p) => [p.key, p]));
@@ -128,19 +123,19 @@ class Session {
     const cache = this.store.getMetaCache();
     this.store.setShifts(root, ids.map((id) => ({ key: photos[id].key, minutes })));
     for (const id of ids) setCaptureTime(photos[id], cache[photos[id].key], minutes);
-    const byName = (a, b) => (a.name < b.name ? 1 : a.name > b.name ? -1 : 0);
-    return [...photos].sort((a, b) => b.time - a.time || byName(a, b)).map(toLite);
+    return [...photos].sort(newestFirst).map(toLite);
   }
 
-  #plan(options) {
+  async #plan(options) {
     if (!this.source) throw new Error('no source is open');
+    const { root, photos } = this.source;
     return buildPlan({
-      root: this.source.root,
-      photos: this.source.photos,
-      marks: this.store.getMarks(this.source.root),
+      root,
+      photos,
+      marks: this.store.getMarks(root),
       history: this.store.getHistory(),
       copies: this.store.getCopies(),
-      shifts: this.store.getShifts(this.source.root),
+      shifts: this.store.getShifts(root),
       settings: this.getSettings(),
       options,
       isRawWanted: this.store.rawWantedCheck(),

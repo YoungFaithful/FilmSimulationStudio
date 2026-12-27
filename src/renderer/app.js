@@ -6,7 +6,7 @@ import { formatShift } from './format.js';
 import { setLocale, t } from './i18n.js';
 import { initLoupe, leaveZoom, toggleInfo, toggleZoom } from './loupe.js';
 import {
-  addMeta, changeMarks, clearSource, FILTERS, markOf, on, redo, setCurrent, setFilter, setMode, setSource, state, step, undo,
+  addMeta, changeMarks, clearSelection, clearSource, FILTERS, markOf, on, redo, setCurrent, setFilter, setMode, setSource, state, step, undo,
 } from './state.js';
 import { initTimeShift, openTimeShift } from './timeshift.js';
 import { renderWelcome } from './welcome.js';
@@ -79,6 +79,9 @@ const gapSelect = h('select', { onchange: (e) => { updateSettings({ groupGapMinu
 const sizeSlider = h('input', { type: 'range', min: 140, max: 480, step: 20 });
 const statusText = h('div.grid-status');
 
+const iconButton = (name, label, key, onclick) =>
+  h('button.quiet.icon-only', { onclick, title: `${label} (${key})`, aria: label }, icon(name));
+
 function initToolbar() {
   sizeSlider.addEventListener('input', () => {
     state.settings.thumbSize = Number(sizeSlider.value);
@@ -88,19 +91,19 @@ function initToolbar() {
     ft.setSettings({ thumbSize: state.settings.thumbSize });
     sizeSlider.blur();
   });
-  sizeSlider.value = state.settings.thumbSize || 240;
+  sizeSlider.value = state.settings.thumbSize;
   sizeSlider.title = t('thumbSize');
   sourceButton.title = t('closeSource');
   gapSelect.title = t('gap');
-  const gap = state.settings.groupGapMinutes || 30;
+  const gap = state.settings.groupGapMinutes;
   const choices = [...new Set([...GAP_CHOICES, gap])].sort((a, b) => a - b);
   gapSelect.replaceChildren(...choices.map((n) => h('option', { value: n, selected: n === gap }, t('gapMinutes', n))));
   toolbar.append(
     sourceButton,
     h('nav.filters', null, chips),
     h('div.toolbar-right', null, filmSelect, gapSelect, sizeSlider,
-      h('button.quiet.icon-only', { onclick: whenIdle(openTimeShift), title: `${t('shiftButton')} (T)`, aria: t('shiftButton') }, icon('clock')),
-      h('button.quiet.icon-only', { onclick: toggleHelp, title: `${t('help')} (?)`, aria: t('help') }, icon('help')),
+      iconButton('clock', t('shiftButton'), 'T', whenIdle(openTimeShift)),
+      iconButton('help', t('help'), '?', toggleHelp),
       h('button.finish-button', { onclick: whenIdle(openFinish) }, t('finish'))));
   toolbar.after(statusText);
 }
@@ -219,13 +222,6 @@ function browseRow(delta, event) {
   setCurrent(next, delta);
 }
 
-function clearSelection() {
-  if (!state.selection.size) return false;
-  state.selection.clear();
-  document.dispatchEvent(new Event('selectionchanged'));
-  return true;
-}
-
 const KEYS = {
   ArrowLeft: (e) => browse(-1, e),
   ArrowRight: (e) => browse(1, e),
@@ -319,7 +315,7 @@ async function start() {
     drawFilms();
     drawStatus();
   });
-  document.addEventListener('selectionchanged', drawStatus);
+  on('selection', drawStatus);
   document.addEventListener('keydown', onKey);
   document.addEventListener('close', () => onSources(sources), true);
   // Buttons keep no focus, so Space and Enter always act on the photo.

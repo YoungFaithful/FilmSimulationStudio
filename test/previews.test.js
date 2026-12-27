@@ -5,6 +5,7 @@ const path = require('node:path');
 const { readEmbeddedJpeg } = require('../src/core/heif');
 const { readRafPreview } = require('../src/core/raf');
 const { jpegSize } = require('../src/core/jpeg');
+const { withRotation, readRotation } = require('../src/main/jpeg');
 const { tempDir, writeFile } = require('./helpers/files');
 
 const u8 = (n) => Buffer.from([n]);
@@ -135,4 +136,14 @@ test('jpegSize', () => {
   assert.deepEqual(jpegSize(jpeg(640, 480)), { width: 640, height: 480 });
   assert.equal(jpegSize(Buffer.from('no')), null);
   assert.equal(jpegSize(Buffer.from([0xff, 0xd8, 0xff, 0xd9])), null);
+});
+
+test('the rotation added to a preview is read back, and the picture size stays readable', () => {
+  const picture = jpeg(640, 480);
+  for (const rotation of [0, 90, 180, 270]) {
+    const rotated = withRotation(picture, rotation);
+    assert.equal(readRotation(rotated), rotation);
+    assert.deepEqual(jpegSize(rotated), { width: 640, height: 480 });
+  }
+  assert.equal(readRotation(Buffer.from('no')), 0);
 });

@@ -17,9 +17,8 @@ const wallClockToTime = (wallClock) => Date.parse(wallClock); // no zone suffix 
  */
 function shiftTime(time, minutes) {
   if (!minutes) return time;
-  const d = new Date(time);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours(), d.getMinutes() + minutes,
-    d.getSeconds(), d.getMilliseconds()).getTime();
+  const date = new Date(time);
+  return date.setMinutes(date.getMinutes() + minutes);
 }
 
 module.exports = { wallClockToTime, shiftTime };

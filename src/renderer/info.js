@@ -5,7 +5,7 @@ import { isBackedUp, isStaged } from './state.js';
 
 /** Content of the info panel for one photo. */
 export function infoPanel(photo, meta = {}) {
-  const signed = (v) => (typeof v === 'number' ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)}` : v);
+  const signed = (v) => v !== undefined && `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)}`;
   const camera = [meta.make && !String(meta.model).includes(meta.make) ? meta.make : '', meta.model].filter(Boolean).join(' ');
   const focal = meta.focal && meta.focal35 && meta.focal35 !== meta.focal
     ? `${formatFocal(meta.focal)} ${t('equiv', Math.round(meta.focal35))}` : formatFocal(meta.focal);
@@ -46,7 +46,7 @@ export function infoPanel(photo, meta = {}) {
 }
 
 function section(title, rows) {
-  const filled = rows.filter(([, value]) => value !== undefined && value !== null && value !== '' && value !== false);
+  const filled = rows.filter(([, value]) => value || value === 0);
   if (!filled.length) return null;
   return h('section', null,
     h('h3', null, title),

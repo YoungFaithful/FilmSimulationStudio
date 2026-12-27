@@ -30,8 +30,6 @@ const EFFECT_STRENGTHS = { 0: 'Off', 32: 'Weak', 64: 'Strong' };
 const GRAIN_SIZES = { 16: 'Small', 32: 'Large' };
 const DRIVE_MODES = { 0: 'Single', 1: 'Continuous Low', 2: 'Continuous High' };
 
-const isNumber = (v) => typeof v === 'number' && Number.isFinite(v);
-
 /** The monochrome names win: such files either lack FilmMode or carry a meaningless one. */
 const filmSimulation = (filmMode, saturation) => MONOCHROME_MODES[saturation] ?? FILM_MODES[filmMode];
 
@@ -48,10 +46,10 @@ function grainEffect(roughness, size) {
 }
 
 /** Shadow/highlight value as shown in the camera menu: -2 ... +4 */
-const tone = (raw) => (isNumber(raw) ? 0 - raw / 16 : undefined);
+const tone = (raw) => (Number.isFinite(raw) ? 0 - raw / 16 : undefined);
 
 /** Only the lowest byte is the mode; the rest of 0x1103 encodes the speed. */
-const driveMode = (raw) => (isNumber(raw) ? DRIVE_MODES[raw & 0xff] : undefined);
+const driveMode = (raw) => (Number.isFinite(raw) ? DRIVE_MODES[raw & 0xff] : undefined);
 
 /** 'DR200' etc. The camera writes one tag for a manual setting and the other for DR Auto. */
 function dynamicRange(manualPercent, autoPercent) {

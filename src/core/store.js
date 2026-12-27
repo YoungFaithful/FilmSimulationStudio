@@ -14,12 +14,8 @@ function createStore(dir) {
   fs.mkdirSync(dir, { recursive: true });
   const damaged = {};
   const open = (name) => jsonFile(path.join(dir, `${name}.json`), (keptAs) => { damaged[name] = keptAs; });
-  const settings = open('settings');
-  const marks = open('marks');
-  const history = open('history');
-  const shifts = open('shifts');
-  const copies = open('copies');
-  const metaCache = open('meta-cache');
+  const files = ['settings', 'marks', 'history', 'shifts', 'copies', 'meta-cache'].map(open);
+  const [settings, marks, history, shifts, copies, metaCache] = files;
   refreshTimes(metaCache.data);
   dropFlatFormat(marks);
   dropFlatFormat(shifts);
@@ -37,14 +33,7 @@ function createStore(dir) {
     getMarks: (root) => ({ ...marks.data[root] }),
     /** @param {string} root source folder @param {{ key: string, mark: object | null }[]} changes  null (or an empty mark) clears */
     setMarks(root, changes) {
-      const ofRoot = (marks.data[root] ??= {});
-      for (const { key, mark } of changes) {
-        const clean = cleanMark(mark);
-        if (clean) ofRoot[key] = clean;
-        else delete ofRoot[key];
-      }
-      if (!Object.keys(ofRoot).length) delete marks.data[root];
-      marks.changed();
+      patchRoot(marks, root, changes.map(({ key, mark }) => [key, cleanMark(mark)]));
     },
 
     rawWantedCheck() {
@@ -82,13 +71,7 @@ function createStore(dir) {
       for (const { minutes } of changes) {
         if (minutes !== null && !Number.isInteger(minutes)) throw new TypeError(`Not a number of minutes: ${minutes}`);
       }
-      const ofRoot = (shifts.data[root] ??= {});
-      for (const { key, minutes } of changes) {
-        if (minutes) ofRoot[key] = minutes;
-        else delete ofRoot[key];
-      }
-      if (!Object.keys(ofRoot).length) delete shifts.data[root];
-      shifts.changed();
+      patchRoot(shifts, root, changes.map(({ key, minutes }) => [key, minutes]));
     },
 
     /** { [key]: Meta }. The live object, not a copy: treat as read-only. */
@@ -100,7 +83,7 @@ function createStore(dir) {
 
     /** Resolves when everything is on disk; rejects when a write failed. Call before quitting. */
     async flush() {
-      await Promise.all([settings, marks, history, copies, shifts, metaCache].map((f) => f.flush()));
+      await Promise.all(files.map((f) => f.flush()));
     },
   };
   return store;
@@ -118,6 +101,17 @@ const withoutFolder = (key) => /^.*?\|\d+\|-?\d+/.exec(key)?.[0] ?? key;
 
 function dropFlatFormat(file) {
   if (!Object.keys(file.data).every((root) => path.isAbsolute(root))) file.data = {};
+}
+
+/** Sets the values of one source folder; an empty value clears, and a folder without values disappears. */
+function patchRoot(file, root, entries) {
+  const ofRoot = (file.data[root] ??= {});
+  for (const [key, value] of entries) {
+    if (value) ofRoot[key] = value;
+    else delete ofRoot[key];
+  }
+  if (!Object.keys(ofRoot).length) delete file.data[root];
+  file.changed();
 }
 
 /** Keeps known flags only. A contradictory mark counts as "keep": when in doubt, do not delete. */
@@ -180,13 +174,7 @@ function load(file, onDamaged) {
 
 async function writeAtomically(file, text) {
   const tmp = `${file}.tmp`;
-  const handle = await fs.promises.open(tmp, 'w');
-  try {
-    await handle.writeFile(text);
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
+  await fs.promises.writeFile(tmp, text, { flush: true }); // on disk before it replaces the old file
   await fs.promises.rename(tmp, file);
 }
 

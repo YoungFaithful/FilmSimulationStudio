@@ -94,9 +94,9 @@ async function start() {
   Menu.setApplicationMenu(buildMenu(strings, send));
   window.on('enter-full-screen', () => send('fullscreen', true));
   window.on('leave-full-screen', () => send('fullscreen', false));
-  const stopPolling = pollSources(send);
+  pollSources(send);
 
-  cleanup.push(stopPolling, () => helper.close(), () => metaReader.close(), () => store.flush());
+  cleanup.push(() => helper.close(), () => metaReader.close(), () => store.flush());
   app.on('before-quit', (event) => {
     if (closing) return;
     event.preventDefault();
@@ -178,14 +178,13 @@ async function confirmDelete(plan, source, locale, strings) {
 
 function pollSources(send) {
   let last = '';
-  const timer = setInterval(async () => {
+  setInterval(async () => {
     const sources = await listSources().catch(() => null);
     const signature = JSON.stringify(sources);
     if (!sources || signature === last) return;
     last = signature;
     send('sources', sources);
   }, SOURCE_POLL_MS);
-  return () => clearInterval(timer);
 }
 
 /** Lets a running copy finish its current file and saves everything before the app goes away. */

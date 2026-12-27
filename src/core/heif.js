@@ -3,8 +3,7 @@
  * Fujifilm HIF files carry finished JPEG previews (1920x1280, 640x480, 160x120) next to the HEVC picture.
  * This is a minimal ISOBMFF/HEIF reader that finds and returns them. No decoding, no dependencies.
  */
-const fs = require('node:fs/promises');
-const { readExactly } = require('./read-exactly');
+const { readExactly, readOrNull } = require('./read-exactly');
 const { jpegSize } = require('./jpeg');
 
 const HEAD_BYTES = 256 * 1024;
@@ -22,34 +21,23 @@ const MAX_EXTENTS = 4096;
  * @param {number} minLongEdge
  * @returns {Promise<{ data: Buffer, width: number, height: number, rotation: 0|90|180|270 } | null>}
  */
-async function readEmbeddedJpeg(file, minLongEdge) {
-  let handle;
-  try {
-    handle = await fs.open(file, 'r');
-    const fileSize = (await handle.stat()).size;
-    const { head, meta } = await readMetaBox(handle, fileSize);
-    const { rotation, thumbs } = parseMeta(meta);
-    const chosen = chooseThumb(thumbs, minLongEdge);
+function readEmbeddedJpeg(file, minLongEdge) {
+  return readOrNull(file, async (handle, fileSize) => {
+    const head = await readExactly(handle, 0, Math.min(HEAD_BYTES, fileSize));
+    const read = (offset, length) =>
+      (offset + length <= head.length ? head.subarray(offset, offset + length) : readExactly(handle, offset, length));
+    const { rotation, thumbs } = parseMeta(await readMetaBox(head, fileSize, read));
+    thumbs.sort((a, b) => a.longEdge - b.longEdge);
+    const chosen = thumbs.find((t) => t.longEdge >= minLongEdge) || thumbs.at(-1);
     if (!chosen) return null;
-    const data = await readItem(handle, head, fileSize, chosen);
+    const data = await readItem(chosen.extents, fileSize, read);
     const size = jpegSize(data);
-    return size && { data, width: size.width, height: size.height, rotation };
-  } catch {
-    return null;
-  } finally {
-    await handle?.close().catch(() => {});
-  }
+    return size && { data, ...size, rotation };
+  });
 }
 
-function chooseThumb(thumbs, minLongEdge) {
-  const longEdge = (t) => Math.max(t.width, t.height);
-  const ascending = [...thumbs].sort((a, b) => longEdge(a) - longEdge(b));
-  return ascending.find((t) => longEdge(t) >= minLongEdge) || ascending.at(-1);
-}
-
-/** Reads the start of the file and returns the contents of its top-level `meta` box. */
-async function readMetaBox(handle, fileSize) {
-  const head = await readExactly(handle, 0, Math.min(HEAD_BYTES, fileSize));
+/** Contents of the top-level `meta` box. `head` is the start of the file, `read` returns any part of it. */
+async function readMetaBox(head, fileSize, read) {
   if (head.toString('latin1', 4, 8) !== 'ftyp') throw new Error('not an ISOBMFF file');
   let pos = 0;
   while (pos + 16 <= head.length) {
@@ -57,10 +45,7 @@ async function readMetaBox(handle, fileSize) {
     if (box.type === 'meta') {
       const length = box.end - box.start;
       if (length > MAX_META_BYTES) throw new Error('meta box too large');
-      const meta = box.end <= head.length
-        ? head.subarray(box.start, box.end)
-        : await readExactly(handle, box.start, length);
-      return { head, meta };
+      return read(box.start, length);
     }
     pos = box.end;
   }
@@ -95,6 +80,13 @@ function childBoxes(buf, from = 0) {
   return boxes;
 }
 
+/** Payload of the first box of this type; a missing one makes the whole file "unknown". */
+function dataOf(boxes, type) {
+  const box = boxes.find((b) => b.type === type);
+  if (!box) throw new Error(`no ${type} box`);
+  return box.data;
+}
+
 /** Sequential big-endian reader; reading past the end throws, which makes the whole file "unknown". */
 class Reader {
   constructor(buf, pos = 0) { this.buf = buf; this.pos = pos; }
@@ -112,28 +104,18 @@ class Reader {
 
 function parseMeta(meta) {
   const boxes = childBoxes(meta, 4); // 4 = version and flags
-  const find = (type) => {
-    const box = boxes.find((b) => b.type === type);
-    if (!box) throw new Error(`no ${type} box`);
-    return box.data;
-  };
-  const primary = parsePitm(find('pitm'));
-  const types = parseIinf(find('iinf'));
-  const locations = parseIloc(find('iloc'));
-  const properties = parseIprp(find('iprp'));
-  const thumbs = parseThumbRefs(find('iref'), primary)
+  const pitm = new Reader(dataOf(boxes, 'pitm'));
+  const primary = pitm.uint(pitm.versionAndFlags().version === 0 ? 2 : 4);
+  const types = parseIinf(dataOf(boxes, 'iinf'));
+  const locations = parseIloc(dataOf(boxes, 'iloc'));
+  const properties = parseIprp(dataOf(boxes, 'iprp'));
+  const thumbs = parseThumbRefs(dataOf(boxes, 'iref'), primary)
     .filter((id) => types.get(id) === 'jpeg' && locations.has(id))
     .map((id) => {
-      const ispe = properties(id).find((p) => p.type === 'ispe');
-      if (!ispe) throw new Error('preview without dimensions');
-      return { width: ispe.data.readUInt32BE(4), height: ispe.data.readUInt32BE(8), extents: locations.get(id) };
+      const ispe = dataOf(properties(id), 'ispe');
+      return { longEdge: Math.max(ispe.readUInt32BE(4), ispe.readUInt32BE(8)), extents: locations.get(id) };
     });
   return { rotation: parseRotation(properties(primary)), thumbs };
-}
-
-function parsePitm(buf) {
-  const r = new Reader(buf);
-  return r.uint(r.versionAndFlags().version === 0 ? 2 : 4);
 }
 
 /** Item id -> item type ('grid', 'hvc1', 'jpeg', ...) */
@@ -202,7 +184,7 @@ function parseThumbRefs(buf, primary) {
 /** Returns a lookup: item id -> its property boxes. */
 function parseIprp(buf) {
   const boxes = childBoxes(buf);
-  const container = childBoxes(boxes.find((b) => b.type === 'ipco').data);
+  const container = childBoxes(dataOf(boxes, 'ipco'));
   const byItem = new Map();
   for (const { data } of boxes.filter((b) => b.type === 'ipma')) {
     const r = new Reader(data);
@@ -233,17 +215,15 @@ function parseRotation(properties) {
   return (360 - counterClockwise) % 360;
 }
 
-async function readItem(handle, head, fileSize, { extents }) {
+async function readItem(extents, fileSize, read) {
   const total = extents.reduce((sum, e) => sum + e.length, 0);
   if (!total || total > MAX_JPEG_BYTES) throw new Error('implausible preview size');
   const parts = [];
   for (const { offset, length } of extents) {
     if (offset + length > fileSize) throw new Error('preview outside the file');
-    parts.push(offset + length <= head.length
-      ? Buffer.from(head.subarray(offset, offset + length))
-      : await readExactly(handle, offset, length));
+    parts.push(await read(offset, length));
   }
-  return parts.length === 1 ? parts[0] : Buffer.concat(parts);
+  return Buffer.concat(parts);
 }
 
 module.exports = { readEmbeddedJpeg };

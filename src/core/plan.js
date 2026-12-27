@@ -21,11 +21,11 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
+const { totalSize } = require('./scan');
 const { shiftTime } = require('./wall-clock');
 
 const DESTS = ['backup', 'upload', 'edit', 'rejects'];
 const CHUNK_BYTES = 4 * 1024 * 1024;
-const COUNTER_BY_KIND = { image: 'images', raw: 'raws', video: 'videos' };
 
 /**
  * @param {object} input
@@ -52,13 +52,12 @@ async function buildPlan({
     plan.summary[dest] = stats;
     if (!isActive[dest]) continue;
 
-    const problem = await folderProblem(root, dir);
+    const { problem, device, freeBytes } = await inspectTarget(root, dir);
     if (problem) {
       plan.blocked.push(`${problem}:${dest}`);
       continue;
     }
-    const target = await inspectTarget(dir);
-    stats.freeBytes = target.freeBytes;
+    stats.freeBytes = freeBytes;
 
     const recorded = dest === 'rejects' ? new Map() : await findRecorded(wanted[dest], copies[dest], dir);
     // Known copies take their places first: another photo of the same name must not mistake one for its own.
@@ -77,12 +76,12 @@ async function buildPlan({
       // Before a file is deleted, its copy is compared once more in the run itself.
       if (!place.exists || dest === 'rejects') plan.jobs.push(toJob(dest, photo, file, place));
     }
-    targets.push({ dest, device: target.device, stats });
+    targets.push({ dest, device, stats });
   }
 
   const shiftedJobs = plan.jobs.filter((j) => j.shiftMin);
-  plan.summary.shifted = { photos: new Set(shiftedJobs.map((j) => j.key)).size, files: shiftedJobs.length, outdated };
-  plan.summary.del = summariseDeletes(deletes);
+  plan.summary.shifted = { photos: countPhotos(shiftedJobs), files: shiftedJobs.length, outdated };
+  plan.summary.del = { photos: countPhotos(deletes), files: deletes.length, bytes: totalSize(deletes) };
   plan.summary.warnings = [...plan.blocked, ...spaceWarnings(targets)];
   return plan;
 }
@@ -211,16 +210,25 @@ async function cachedHash(file, hashes, hash) {
   return hashes.get(key);
 }
 
-async function hashFile(file, fsp) {
+/**
+ * SHA-256 of a file.
+ * @param {(chunk: Buffer) => Promise<void>} [onChunk] receives everything that was read, in order
+ * @param {(st: import('node:fs').Stats) => void} [onEnd] can reject the file by throwing, before it is closed
+ */
+async function hashFile(file, fsp, onChunk, onEnd) {
   const handle = await fsp.open(file, 'r');
   try {
     const hash = createHash('sha256');
     const buffer = Buffer.allocUnsafe(CHUNK_BYTES);
     for (;;) {
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
-      if (!bytesRead) return hash.digest('hex');
-      hash.update(buffer.subarray(0, bytesRead));
+      if (!bytesRead) break;
+      const chunk = buffer.subarray(0, bytesRead);
+      hash.update(chunk);
+      await onChunk?.(chunk);
     }
+    onEnd?.(await handle.stat());
+    return hash.digest('hex');
   } finally {
     await handle.close();
   }
@@ -242,32 +250,24 @@ function toJob(dest, photo, file, place) {
 
 function count(stats, file) {
   stats.files += 1;
-  stats[COUNTER_BY_KIND[file.kind]] += 1;
+  stats[`${file.kind}s`] += 1;
   stats.bytes += file.size;
 }
 
-function summariseDeletes(deletes) {
-  return {
-    photos: new Set(deletes.map((d) => d.key)).size,
-    files: deletes.length,
-    bytes: deletes.reduce((sum, d) => sum + d.size, 0),
-  };
-}
+const countPhotos = (items) => new Set(items.map((i) => i.key)).size;
 
-/** Why a destination folder cannot be used, or null. */
-async function folderProblem(root, dir) {
-  if (!dir || !path.isAbsolute(dir)) return 'noFolder';
+/** Disk and free space of a destination folder, or the `problem` why it cannot be used. */
+async function inspectTarget(root, dir) {
+  if (!path.isAbsolute(dir)) return { problem: 'noFolder' };
   // Without this check an unplugged disk would look like a new folder on the system disk.
   const volume = /^\/Volumes\/[^/]+/.exec(dir)?.[0];
-  if (volume && !(await lstatOrNull(volume))) return 'noFolder';
-  const realDir = await realPathOfExistingPart(dir);
-  return isInside(await fs.realpath(root), realDir) ? 'insideSource' : null;
-}
-
-/** Resolves symlinks in the part of `dir` that exists and appends the rest. */
-async function realPathOfExistingPart(dir) {
+  if (volume && !(await lstatOrNull(volume))) return { problem: 'noFolder' };
   const existing = await nearestExisting(dir);
-  return path.join(await fs.realpath(existing), path.relative(existing, dir));
+  // Symlinks are resolved in the part that exists.
+  const realDir = path.join(await fs.realpath(existing), path.relative(existing, dir));
+  if (isInside(await fs.realpath(root), realDir)) return { problem: 'insideSource' };
+  const [{ dev }, { bavail, bsize }] = await Promise.all([fs.stat(existing), fs.statfs(existing)]);
+  return { device: dev, freeBytes: bavail * bsize };
 }
 
 async function nearestExisting(dir) {
@@ -282,12 +282,6 @@ function isInside(parent, child) {
   return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
-async function inspectTarget(dir) {
-  const existing = await nearestExisting(dir);
-  const [{ dev }, { bavail, bsize }] = await Promise.all([fs.stat(existing), fs.statfs(existing)]);
-  return { device: dev, freeBytes: bavail * bsize };
-}
-
 /** Destinations on the same disk share its free space, so their bytes are added up. */
 function spaceWarnings(targets) {
   const neededByDevice = new Map();
@@ -299,13 +293,16 @@ function spaceWarnings(targets) {
     .map(({ dest }) => `notEnoughSpace:${dest}`);
 }
 
-async function lstatOrNull(file) {
+const lstatOrNull = (file) => unlessMissing(fs.lstat(file));
+
+/** The promise's result, or null when the file or folder does not exist. */
+async function unlessMissing(promise) {
   try {
-    return await fs.lstat(file);
+    return await promise;
   } catch (err) {
     if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return null;
     throw err;
   }
 }
 
-module.exports = { buildPlan, isInside, dayName, hashFile };
+module.exports = { buildPlan, isInside, dayName, hashFile, unlessMissing, DESTS };

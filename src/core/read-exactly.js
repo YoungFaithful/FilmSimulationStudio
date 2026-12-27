@@ -1,4 +1,5 @@
 'use strict';
+const fs = require('node:fs/promises');
 
 /** Reads exactly `length` bytes at `offset`; throws when the file is shorter. */
 async function readExactly(handle, offset, length) {
@@ -12,4 +13,17 @@ async function readExactly(handle, offset, length) {
   return buf;
 }
 
-module.exports = { readExactly };
+/** Result of `read(handle, fileSize)`, or null when anything about the file is unexpected: the caller can fall back. */
+async function readOrNull(file, read) {
+  let handle;
+  try {
+    handle = await fs.open(file, 'r');
+    return await read(handle, (await handle.stat()).size);
+  } catch {
+    return null;
+  } finally {
+    await handle?.close().catch(() => {});
+  }
+}
+
+module.exports = { readExactly, readOrNull };

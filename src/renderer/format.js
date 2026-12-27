@@ -1,26 +1,21 @@
 import { getLocale, t, tv } from './i18n.js';
 
-const cache = new Map();
-function dateFormat(name, options) {
-  const id = `${getLocale()}|${name}`;
-  if (!cache.has(id)) cache.set(id, new Intl.DateTimeFormat(getLocale(), options));
-  return cache.get(id);
+/** The formatter is expensive to create, so it is made once, at the first call: the locale is known by then. */
+function dateFormat(options) {
+  let format;
+  return (ms) => (format ??= new Intl.DateTimeFormat(getLocale(), options)).format(ms);
 }
 
-export const formatDay = (ms) =>
-  dateFormat('day', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(ms);
-export const formatTime = (ms) => dateFormat('time', { hour: 'numeric', minute: '2-digit' }).format(ms);
-export const formatStamp = (ms) =>
-  dateFormat('stamp', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(ms);
-
-export const formatMinute = (ms) =>
-  dateFormat('minute', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(ms);
+export const formatDay = dateFormat({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+export const formatTime = dateFormat({ hour: 'numeric', minute: '2-digit' });
+export const formatStamp = dateFormat(
+  { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+export const formatMinute = dateFormat({ day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 /** Moves the clock reading, also across a change to or from summer time. */
 export function shiftClock(ms, minutes) {
   const date = new Date(ms);
-  date.setMinutes(date.getMinutes() + minutes);
-  return date.getTime();
+  return date.setMinutes(date.getMinutes() + minutes);
 }
 
 /** 90 -> "+1 h 30 min" */
@@ -49,8 +44,7 @@ export function formatBytes(bytes) {
 }
 
 export function formatShutter(value) {
-  if (typeof value !== 'number') return value ? `${value} s` : '';
-  if (value <= 0) return '';
+  if (!(value > 0)) return '';
   if (value < 0.3) return `1/${formatNumber(Math.round(1 / value))} s`;
   return `${formatNumber(value, value < 10 && value % 1 ? 1 : 0)} s`;
 }
@@ -60,30 +54,23 @@ const trimmed = (n) => new Intl.NumberFormat(getLocale(), { maximumFractionDigit
 export const formatAperture = (value) => (value ? `f/${trimmed(value)}` : '');
 export const formatFocal = (value) => (value ? `${trimmed(value)} mm` : '');
 export function formatComp(value) {
-  if (typeof value !== 'number') return '';
+  if (value === undefined) return '';
   const rounded = Math.round(value * 10) / 10;
   if (!rounded) return '±0 EV';
   return `${rounded > 0 ? '+' : '−'}${trimmed(Math.abs(rounded))} EV`;
 }
 
-/** Off-like values say nothing worth showing next to a photo. */
-export const isSet = (value) => value !== undefined && value !== null && value !== '' && !/^(off|none|0)$/i.test(String(value));
+/** Effects that are off say nothing worth showing next to a photo. */
+export const isSet = (value) => Boolean(value) && value !== 'Off';
 
 /** 'Weak Small' -> 'weak/small' */
 export const grainText = (grain) => grain.split(' ').map(tv).join('/');
 
 /** The line photographers look for: "Classic Chrome · DR200 · Grain weak/small". */
-export function filmLine(meta) {
-  if (!meta) return [];
-  const parts = [];
-  if (meta.filmSim) parts.push(meta.filmSim);
-  if (isSet(meta.dynamicRange)) parts.push(String(meta.dynamicRange));
-  if (isSet(meta.grain)) parts.push(`${t('grain')} ${grainText(meta.grain)}`);
-  return parts;
-}
+export const filmLine = (meta = {}) =>
+  [meta.filmSim, meta.dynamicRange, isSet(meta.grain) && `${t('grain')} ${grainText(meta.grain)}`].filter(Boolean);
 
-export function exposureLine(meta) {
-  if (!meta) return [];
+export function exposureLine(meta = {}) {
   return [
     formatFocal(meta.focal),
     formatAperture(meta.fnumber),

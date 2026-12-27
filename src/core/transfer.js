@@ -7,10 +7,9 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { constants } = require('node:fs');
-const { createHash } = require('node:crypto');
-const { isInside, dayName, hashFile } = require('./plan');
+const { isInside, dayName, hashFile, unlessMissing, DESTS } = require('./plan');
+const { totalSize } = require('./scan');
 
-const CHUNK_BYTES = 4 * 1024 * 1024;
 // In each kept-rejects folder, one JSON line per file this app put there:
 // { name, since: 'YYYY-MM-DD', size, mtimeMs }.
 // The folder is named after the day of the photo, so the 30 days have to be counted from `since`.
@@ -58,21 +57,23 @@ async function runPlan(plan, { root, allowDelete, onProgress, signal, onCopied, 
     },
   };
   const { result } = run;
+  const fail = (file, error) => {
+    result.failed.push({ path: file, error });
+    return result;
+  };
   if (plan.blocked?.length) {
     result.failed = plan.blocked.map((code) => ({ path: '', error: code }));
     return result;
   }
   if (!shiftDates && plan.jobs.some((j) => j.shiftMin)) {
-    result.failed.push({ path: '', error: 'shiftUnavailable' }); // rather nothing than copies with the wrong time
-    return result;
+    return fail('', 'shiftUnavailable'); // rather nothing than copies with the wrong time
   }
-  for (const dest of ['backup', 'upload', 'edit', 'rejects']) result.skipped += plan.summary?.[dest]?.skipped || 0;
+  for (const dest of DESTS) result.skipped += plan.summary?.[dest]?.skipped || 0;
 
   try {
     await removeStaleParts(plan.jobs, root, run.fsp);
   } catch (err) {
-    result.failed.push({ path: root, error: err.message });
-    return result;
+    return fail(root, err.message);
   }
   await copyAll(plan.jobs, run);
   if (allowDelete === true && result.failed.length === 0 && !result.aborted) {
@@ -80,10 +81,9 @@ async function runPlan(plan, { root, allowDelete, onProgress, signal, onCopied, 
       // When the history cannot be written something is wrong with this computer's disk: also a reason not to delete.
       await beforeDelete?.();
     } catch (err) {
-      result.failed.push({ path: '', error: err.message });
-      return result;
+      return fail('', err.message);
     }
-    await deleteAll(plan.deletes, root, run);
+    await deleteAll(plan.deletes, run);
   }
   return result;
 }
@@ -114,7 +114,7 @@ async function removeStaleParts(jobs, root, fsp) {
 
 async function copyAll(jobs, run) {
   const { result } = run;
-  const bytesTotal = jobs.reduce((sum, j) => sum + j.size, 0);
+  const bytesTotal = totalSize(jobs);
   let bytesBefore = 0;
   for (const [index, job] of jobs.entries()) {
     if (shouldStop(run)) return;
@@ -153,7 +153,7 @@ async function copyVerified(job, { fsp, root, today, shiftDates }, onBytes) {
   await fsp.mkdir(folder, { recursive: true });
   if (isInside(await fsp.realpath(root), await fsp.realpath(folder))) throw new Error(`Destination lies on the source: ${folder}`);
 
-  if (await exists(job.dst, fsp)) {
+  if (await unlessMissing(fsp.lstat(job.dst))) {
     if (await isSameFile(job.src, job.dst, fsp)) throw new Error(`The destination is the original itself: ${job.dst}`);
     const [source, existing] = [await hashFile(job.src, fsp), await hashFile(job.dst, fsp)];
     if (source !== existing) throw new Error(`A different file already exists: ${job.dst}`);
@@ -213,29 +213,17 @@ async function listReject(file, since, fsp) {
 const isUnchanged = (entry, st) => st.isFile() && st.size === entry.size && st.mtimeMs === entry.mtimeMs;
 
 /** Streams the source into `target` and returns the SHA-256 of what was read. */
-async function copyInto(target, job, fsp, onBytes) {
-  const source = await fsp.open(job.src, 'r');
-  try {
-    const hash = createHash('sha256');
-    const buffer = Buffer.allocUnsafe(CHUNK_BYTES);
-    let total = 0;
-    for (;;) {
-      const { bytesRead } = await source.read(buffer, 0, buffer.length, null);
-      if (!bytesRead) break;
-      const chunk = buffer.subarray(0, bytesRead);
-      hash.update(chunk);
-      await writeFully(target, chunk);
-      total += bytesRead;
-      onBytes(total);
-    }
-    const st = await source.stat();
+function copyInto(target, job, fsp, onBytes) {
+  let total = 0;
+  return hashFile(job.src, fsp, async (chunk) => {
+    await writeFully(target, chunk);
+    total += chunk.length;
+    onBytes(total);
+  }, (st) => {
     if (total !== job.size || st.size !== job.size || st.mtimeMs !== job.mtimeMs) {
       throw new Error('The original changed since it was scanned');
     }
-    return hash.digest('hex');
-  } finally {
-    await source.close();
-  }
+  });
 }
 
 async function writeFully(handle, chunk) {
@@ -255,7 +243,7 @@ async function publish(part, dst, fsp) {
   try {
     await fsp.link(part, dst);
   } catch (err) {
-    if (err.code === 'EEXIST' || (await exists(dst, fsp))) throw new Error(`Appeared during the copy: ${dst}`);
+    if (err.code === 'EEXIST' || (await unlessMissing(fsp.lstat(dst)))) throw new Error(`Appeared during the copy: ${dst}`);
     await fsp.rename(part, dst);
     return;
   }
@@ -278,84 +266,58 @@ async function isSameFile(a, b, fsp) {
   return first.dev === second.dev && first.ino === second.ino;
 }
 
-async function exists(file, fsp) {
-  try {
-    await fsp.lstat(file);
-    return true;
-  } catch (err) {
-    if (err.code === 'ENOENT') return false;
-    throw err;
-  }
-}
-
 // ---------------------------------------------------------------- deleting
 
-async function deleteAll(deletes, root, run) {
+async function deleteAll(deletes, run) {
   const { result } = run;
-  const bytesTotal = deletes.reduce((sum, d) => sum + d.size, 0);
+  const bytesTotal = totalSize(deletes);
   let filesDone = 0;
   let bytesDone = 0;
-  for (const group of groupByPhoto(deletes)) {
+  for (const group of Map.groupBy(deletes, (d) => d.key).values()) {
     if (shouldStop(run)) return;
-    const { deleted, problem } = await deletePhoto(group, root, run);
-    result.deleted += deleted;
+    const problem = await deletePhoto(group, run);
     if (problem) result.deleteSkipped.push(problem);
     else if (group[0].reason === 'reject') result.deletedKeys.push(group[0].key);
     filesDone += group.length;
-    bytesDone += group.reduce((sum, d) => sum + d.size, 0);
+    bytesDone += totalSize(group);
     run.progress({
       phase: 'delete', filesDone, filesTotal: deletes.length, bytesDone, bytesTotal, file: path.basename(group[0].path),
     });
   }
 }
 
-function groupByPhoto(deletes) {
-  const groups = new Map();
-  for (const item of deletes) {
-    if (!groups.has(item.key)) groups.set(item.key, []);
-    groups.get(item.key).push(item);
-  }
-  return groups.values();
-}
-
 /**
  * Deletes all files of a photo or none: half a pair would come back as a new, unmarked photo. So every file is
  * checked before the first one goes. What remains is a drive that fails between two files; then we stop there.
+ * @returns {Promise<{ path: string, reason: string } | null>} what stood in the way
  */
-async function deletePhoto(files, root, run) {
-  for (const item of files) {
-    const reason = await reasonFor(() => findObstacle(item, root, run));
-    if (reason) return { deleted: 0, problem: { path: item.path, reason } };
+async function deletePhoto(files, run) {
+  for (const step of [findObstacle, deleteFile]) {
+    for (const item of files) {
+      const reason = await step(item, run).catch(reasonOf);
+      if (reason) return { path: item.path, reason };
+    }
   }
-  let deleted = 0;
-  for (const item of files) {
-    const reason = await reasonFor(() => deleteFile(item, root, run));
-    if (reason) return { deleted, problem: { path: item.path, reason } };
-    deleted += 1;
-  }
-  return { deleted };
+  return null;
 }
 
 /** Deletes one file for good, or returns why not. Checks again, so nothing gets between check and unlink. */
-async function deleteFile(item, root, run) {
-  const obstacle = await findObstacle(item, root, run);
-  if (!obstacle) await run.fsp.unlink(item.path);
-  return obstacle;
+async function deleteFile(item, run) {
+  const obstacle = await findObstacle(item, run);
+  if (obstacle) return obstacle;
+  await run.fsp.unlink(item.path);
+  run.result.deleted += 1;
+  return null;
 }
 
-/** Result of `action` (a reason or null), with errors translated into reasons. */
-async function reasonFor(action) {
-  try {
-    return await action();
-  } catch (err) {
-    if (err.code === 'ENOENT') return 'missing';
-    if (['EACCES', 'EPERM', 'EROFS'].includes(err.code)) return 'readOnly';
-    return `error:${err.code || err.message}`;
-  }
+function reasonOf(err) {
+  if (err.code === 'ENOENT') return 'missing';
+  if (['EACCES', 'EPERM', 'EROFS'].includes(err.code)) return 'readOnly';
+  return `error:${err.code || err.message}`;
 }
 
 /** Is this still exactly the file the user confirmed? */
-async function findObstacle(item, root, { fsp, verifiedRejects }) {
+async function findObstacle(item, { fsp, root, verifiedRejects }) {
   if (item.needsCopy && !verifiedRejects.has(item.path)) return 'noCopy';
   const st = await fsp.lstat(item.path);
   if (!st.isFile()) return 'notAFile'; // includes symlinks
@@ -448,16 +410,6 @@ async function removeIfEmpty(folder) {
   if (rest.some((name) => name !== '.DS_Store')) return;
   await unlessMissing(fs.unlink(path.join(folder, '.DS_Store'))); // Finder's view settings
   await fs.rmdir(folder);
-}
-
-/** The promise's result, or null when the file or folder does not exist. */
-async function unlessMissing(promise) {
-  try {
-    return await promise;
-  } catch (err) {
-    if (err.code === 'ENOENT') return null;
-    throw err;
-  }
 }
 
 module.exports = { runPlan, purgeOldRejects };

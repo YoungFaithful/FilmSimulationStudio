@@ -1,5 +1,7 @@
 'use strict';
 
+const { segments } = require('../core/jpeg');
+
 /** Rotation in degrees clockwise -> EXIF orientation value. */
 const ORIENTATION = { 90: 6, 180: 3, 270: 8 };
 
@@ -31,11 +33,8 @@ function withRotation(jpeg, rotation) {
  */
 function readRotation(jpeg) {
   const end = Math.min(jpeg.length, 128 * 1024);
-  let pos = 2;
-  while (pos + 10 < end && jpeg[pos] === 0xff) {
-    const marker = jpeg[pos + 1];
+  for (const { marker, pos } of segments(jpeg.subarray(0, end))) {
     if (marker === 0xda) break;
-    const length = jpeg.readUInt16BE(pos + 2);
     if (marker === 0xe1 && jpeg.toString('latin1', pos + 4, pos + 8) === 'Exif') {
       const tiff = pos + 10;
       if (tiff + 8 > end) return 0;
@@ -51,7 +50,6 @@ function readRotation(jpeg) {
       }
       return 0;
     }
-    pos += 2 + length;
   }
   return 0;
 }

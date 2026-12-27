@@ -20,12 +20,12 @@ export function initTimeShift(changed, failed) {
   document.body.append(dialog);
 }
 
-const cameraTime = (photo) => shiftClock(photo.time, -(photo.shiftMin || 0));
+const cameraTime = (photo) => shiftClock(photo.time, -photo.shiftMin);
 
 /** Neighbours of the photo without a pause longer than the group setting, within the same day. */
 function groupOf(photo) {
   const { photos } = state;
-  const gap = (state.settings.groupGapMinutes || 30) * 60_000;
+  const gap = state.settings.groupGapMinutes * 60_000;
   const joined = (a, b) => dayKey(a.time) === dayKey(b.time) && Math.abs(a.time - b.time) <= gap;
   let from = photos.indexOf(photo);
   let to = from;
@@ -83,13 +83,13 @@ export function openTimeShift() {
         h('span.name', null, p.name), h('span', null, formatMinute(cameraTime(p))), h('span.dim', null, '→'),
         h('strong', null, formatMinute(shiftClock(cameraTime(p), minutes))),
       ]));
-    apply.disabled = photos.every((p) => (p.shiftMin || 0) === (minutes || 0));
+    apply.disabled = photos.every((p) => p.shiftMin === (minutes || 0));
     reset.disabled = !photos.some((p) => p.shiftMin);
   }
 
   async function finish(value) {
     dialog.close();
-    const changed = photos.filter((p) => (p.shiftMin || 0) !== value);
+    const changed = photos.filter((p) => p.shiftMin !== value);
     try {
       await changeShifts(changed.map((p) => ({ id: p.id, minutes: value })));
     } catch {
@@ -127,6 +127,6 @@ export function openTimeShift() {
 }
 
 const commonShift = (photos) => {
-  const first = photos[0].shiftMin || 0;
-  return photos.every((p) => (p.shiftMin || 0) === first) ? first : 0;
+  const first = photos[0].shiftMin;
+  return photos.every((p) => p.shiftMin === first) ? first : 0;
 };

@@ -2,7 +2,7 @@
 import { h } from './dom.js';
 import { dayKey, formatDay, formatTime } from './format.js';
 import { t } from './i18n.js';
-import { on, setCurrent, setFilter, setMode, state } from './state.js';
+import { emit, on, setCurrent, setFilter, setMode, state } from './state.js';
 import { createTile, dropTile, fitFrame, updateTile } from './thumb.js';
 
 const GUTTER = 74;
@@ -56,7 +56,7 @@ export function initGrid() {
     if (state.mode === 'grid') reveal();
   });
   on('meta', () => {
-    for (const el of live.values()) for (const tile of el.tiles || []) fitFrame(tile);
+    liveTiles().forEach(fitFrame);
   });
   on('mode', (mode) => {
     if (mode === 'grid') {
@@ -66,17 +66,19 @@ export function initGrid() {
   });
 }
 
+const liveTiles = () => [...live.values()].flatMap((el) => el.tiles || []);
+
 /** Recomputes all positions. Cheap enough (a few ms for thousands of photos) to run on every change. */
 export function relayout(contentChanged = false) {
   const width = root.clientWidth;
   if (!width) return;
   const keep = contentChanged ? null : topPhoto();
   const usable = width - GUTTER - PAD;
-  const size = state.settings.thumbSize || 240;
+  const size = state.settings.thumbSize;
   const columns = Math.max(1, Math.round((usable + GAP) / (size + GAP)));
   const w = Math.floor((usable + GAP) / columns) - GAP;
   cell = { w, h: Math.round((w * 2) / 3) + CAPTION, columns };
-  const gapMs = (state.settings.groupGapMinutes || 30) * 60_000;
+  const gapMs = state.settings.groupGapMinutes * 60_000;
 
   blocks = [];
   days = [];
@@ -111,10 +113,8 @@ export function relayout(contentChanged = false) {
     previous = photo;
   }
   canvas.style.height = `${y + PAD}px`;
-  for (const el of live.values()) {
-    for (const tile of el.tiles || []) spare.set(tile.photo, tile);
-    el.remove();
-  }
+  for (const tile of liveTiles()) spare.set(tile.photo, tile);
+  canvas.replaceChildren();
   live = new Map();
   if (keep && position.has(keep.photo)) root.scrollTop = rows[position.get(keep.photo).row].y - keep.offset;
   showEmpty();
@@ -147,12 +147,11 @@ function render() {
   const height = root.clientHeight;
   const from = top - height * 0.75;
   const to = top + height * 1.75;
-  let index = firstBlockAt(from);
-  const visible = new Set();
-  for (; index < blocks.length && blocks[index].y < to; index++) visible.add(blocks[index]);
+  const visible = new Set(blocks.filter((b) => b.y + b.h >= from && b.y < to));
   for (const [block, el] of live) {
     if (visible.has(block)) continue;
-    removeBlock(el);
+    el.tiles?.forEach(dropTile);
+    el.remove();
     live.delete(block);
   }
   // Rows on screen first: their images are requested before those just outside.
@@ -170,17 +169,6 @@ function render() {
     sticky.dataset.key = `${day.key}|${day.count}`;
     sticky.replaceChildren(...dayLabel(day));
   }
-}
-
-function firstBlockAt(y) {
-  let low = 0;
-  let high = blocks.length;
-  while (low < high) {
-    const mid = (low + high) >> 1;
-    if (blocks[mid].y + blocks[mid].h < y) low = mid + 1;
-    else high = mid;
-  }
-  return low;
 }
 
 const dayLabel = (day) => [h('span.day-name', null, formatDay(day.time)), h('span.day-count', null, t('photos', day.count))];
@@ -204,30 +192,22 @@ function rowElement(row) {
   return el;
 }
 
-function removeBlock(el) {
-  for (const tile of el.tiles || []) dropTile(tile);
-  el.remove();
-}
+const refresh = () => liveTiles().forEach(updateTile);
 
-function refresh() {
-  for (const el of live.values()) for (const tile of el.tiles || []) updateTile(tile);
-}
+const currentRow = () => rows[position.get(state.current)?.row];
 
 function isCurrentVisible() {
-  const pos = position.get(state.current);
-  if (!pos) return false;
-  const row = rows[pos.row];
-  return row.y + row.h > root.scrollTop + DAY_HEIGHT && row.y < root.scrollTop + root.clientHeight;
+  const row = currentRow();
+  return row && row.y + row.h > root.scrollTop + DAY_HEIGHT && row.y < root.scrollTop + root.clientHeight;
 }
 
 /** Scrolls the current photo into view if necessary. */
 export function reveal() {
-  const pos = position.get(state.current);
-  if (!pos) return;
-  const row = rows[pos.row];
+  const row = currentRow();
+  if (!row) return;
   const top = root.scrollTop + DAY_HEIGHT;
   const bottom = root.scrollTop + root.clientHeight;
-  if (pos.row === 0) root.scrollTop = 0;
+  if (row === rows[0]) root.scrollTop = 0;
   else if (row.y < top) root.scrollTop = row.y - DAY_HEIGHT;
   else if (row.y + row.h > bottom) root.scrollTop = row.y + row.h - root.clientHeight + GAP;
 }
@@ -258,7 +238,7 @@ function onClick(event) {
   }
   setCurrent(photo);
   refresh();
-  document.dispatchEvent(new Event('selectionchanged'));
+  emit('selection');
 }
 
 /** Selects everything between the selection start and the given photo. */
@@ -268,5 +248,5 @@ export function extendSelection(photo) {
   const end = state.view.indexOf(photo);
   state.selection = new Set(state.view.slice(Math.min(start, end), Math.max(start, end) + 1).map((p) => p.id));
   setCurrent(photo);
-  document.dispatchEvent(new Event('selectionchanged'));
+  emit('selection');
 }

@@ -1,13 +1,13 @@
 // All view state and the rules for marks, filters and undo. Views subscribe to the events they care about.
 const events = new EventTarget();
-/** Events: 'photos' (list or order changed), 'view' (filter result changed), 'current', 'marks', 'meta', 'mode', 'shifts' */
+/** Events: 'photos' (list or order changed), 'view' (filter result changed), 'current', 'marks', 'meta', 'mode', 'shifts', 'selection' */
 export const on = (type, listener) => events.addEventListener(type, (e) => listener(e.detail));
-const emit = (type, detail) => events.dispatchEvent(new CustomEvent(type, { detail }));
+export const emit = (type, detail) => events.dispatchEvent(new CustomEvent(type, { detail }));
 
 export const state = {
   env: {},
   settings: {},
-  source: null, // { root, name, scan }
+  source: null, // result of ft.scan()
   photos: [], // newest first
   byId: new Map(),
   view: [], // photos that pass the filter
@@ -25,15 +25,15 @@ const undoStack = [];
 const redoStack = [];
 
 export const markOf = (photo) => state.marks.get(photo.key) || {};
-export const isBackedUp = (photo) => Boolean(state.history.backup?.[photo.key]);
-export const isStaged = (photo) => Boolean(state.history.upload?.[photo.key]);
+export const isBackedUp = (photo) => Boolean(state.history.backup[photo.key]);
+export const isStaged = (photo) => Boolean(state.history.upload[photo.key]);
 
 export const FILTERS = {
   all: () => true,
   open: (p) => !markOf(p).reject && !markOf(p).keep,
-  rejected: (p) => Boolean(markOf(p).reject),
-  raw: (p) => Boolean(markOf(p).raw),
-  edit: (p) => Boolean(markOf(p).edit),
+  rejected: (p) => markOf(p).reject,
+  raw: (p) => markOf(p).raw,
+  edit: (p) => markOf(p).edit,
   video: (p) => p.video,
   new: (p) => !isBackedUp(p),
 };
@@ -58,24 +58,29 @@ export function aspectOf(photo) {
 export function setMode(mode) {
   if (state.mode === mode) return;
   state.mode = mode;
-  if (mode === 'loupe' && state.selection.size) {
-    state.selection.clear();
-    document.dispatchEvent(new Event('selectionchanged'));
-  }
+  if (mode === 'loupe') clearSelection();
   emit('mode', mode);
 }
 
-export function setSource(result) {
-  state.source = { root: result.root, name: result.name, scan: result.scan, card: result.card };
-  state.photos = result.photos;
-  state.byId = new Map(result.photos.map((p) => [p.id, p]));
-  state.marks = new Map(Object.entries(result.marks || {}));
-  state.history = result.history;
-  state.meta = new Map();
-  state.filter = 'all';
-  state.film = '';
+export function clearSelection() {
+  if (!state.selection.size) return;
   state.selection.clear();
-  state.current = state.photos[0] || null;
+  emit('selection');
+}
+
+export function setSource(result) {
+  Object.assign(state, {
+    source: result,
+    photos: result.photos,
+    byId: new Map(result.photos.map((p) => [p.id, p])),
+    marks: new Map(Object.entries(result.marks)),
+    history: result.history,
+    meta: new Map(),
+    filter: 'all',
+    film: '',
+    current: result.photos[0] || null,
+  });
+  state.selection.clear();
   undoStack.length = redoStack.length = 0;
   refilter();
   emit('photos');
@@ -83,11 +88,7 @@ export function setSource(result) {
 }
 
 export function clearSource() {
-  state.source = null;
-  state.photos = state.view = [];
-  state.byId = new Map();
-  state.meta = new Map();
-  state.current = null;
+  Object.assign(state, { source: null, photos: [], view: [], byId: new Map(), meta: new Map(), current: null });
   state.selection.clear();
   setMode('welcome');
 }
@@ -104,15 +105,13 @@ function updateView() {
   refilter();
   const visible = new Set(state.view);
   for (const id of state.selection) if (!visible.has(state.byId.get(id))) state.selection.delete(id);
-  if (!visible.has(state.current)) {
-    const next = before.slice(oldIndex + 1).find((p) => visible.has(p)) ||
-      before.slice(0, Math.max(oldIndex, 0)).reverse().find((p) => visible.has(p));
-    state.current = next || state.view[0] || null;
-    emit('view');
-    emit('current');
-  } else {
-    emit('view');
+  const isLost = !visible.has(state.current);
+  if (isLost) {
+    state.current = before.slice(oldIndex + 1).find((p) => visible.has(p)) ||
+      before.slice(0, Math.max(oldIndex, 0)).findLast((p) => visible.has(p)) || state.view[0] || null;
   }
+  emit('view');
+  if (isLost) emit('current');
 }
 
 export function setFilter(filter, film = state.film) {
@@ -143,7 +142,7 @@ export function step(delta) {
  */
 export async function changeShifts(after) {
   if (!after.length) return;
-  const before = after.map(({ id }) => ({ id, minutes: state.byId.get(id).shiftMin || 0 }));
+  const before = after.map(({ id }) => ({ id, minutes: state.byId.get(id).shiftMin }));
   await writeShifts(after);
   undoStack.push({ current: state.current, shifts: true, before, after });
   redoStack.length = 0;

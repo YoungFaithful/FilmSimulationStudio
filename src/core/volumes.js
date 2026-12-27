@@ -47,8 +47,7 @@ const hasDcim = (dir) => fs.stat(path.join(dir, 'DCIM')).then((st) => st.isDirec
 async function eject(volume) {
   const known = (await listSources()).find((s) => s.path === path.resolve(volume));
   if (!known) throw new Error(`Not a mounted drive: ${volume}`);
-  const [command, args] = ejectCommand(known.path);
-  await execFile(command, args);
+  await execFile(...ejectCommand(known.path));
 }
 
 /** Always program + argument list, never a shell line: a volume name can contain anything. */

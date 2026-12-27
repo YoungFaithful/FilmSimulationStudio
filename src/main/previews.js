@@ -6,6 +6,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { readEmbeddedJpeg } = require('../core/heif');
 const { readRafPreview } = require('../core/raf');
+const { primaryFile } = require('../core/scan');
 const { withRotation, readRotation } = require('./jpeg');
 
 const LONG_EDGE = { thumb: 640, preview: 1920 };
@@ -78,7 +79,7 @@ class Previews {
    * @returns {Promise<Buffer>} JPEG
    */
   async get(photo, size, signal) {
-    const file = photo.image || photo.raw || photo.video;
+    const file = primaryFile(photo);
     const id = this.#cacheName(file, size);
     const hit = this.memory.get(id);
     if (hit) {
@@ -123,38 +124,31 @@ class Previews {
     return this.#rendered(photo, file, size, id, signal);
   }
 
-  /** A scaled JPEG made by the helper (macOS) or by Electron itself (elsewhere), kept in the disk cache. */
-  async #rendered(photo, file, size, id, signal) {
-    const cached = await this.#fromDisk(id);
-    if (cached) return cached;
-    const dst = path.join(this.cacheDir, id);
-    if (this.helper.available) {
-      // The preview embedded in a JPEG is only 160 px wide, so JPEGs are always scaled from the full image.
-      const mode = JPEG_EXT.has(file.ext) ? 'f' : 'e';
-      await this.renders.run(() => this.helper.render({ src: file.path, dst, maxPx: LONG_EDGE[size], mode }), signal);
-      return this.#readRendered(dst);
-    }
-    const source = await this.reads.run(() => this.#largestJpeg(photo, file), signal);
-    const image = nativeImage.createFromBuffer(source);
-    if (image.isEmpty()) throw new Error('cannot decode');
-    const { width, height } = image.getSize();
-    const scaled = image.resize(width >= height ? { width: LONG_EDGE[size] } : { height: LONG_EDGE[size] });
-    const data = withRotation(scaled.toJPEG(85), readRotation(source));
-    await this.#toDisk(dst, data);
-    return data;
+  /** A scaled JPEG made by the helper (macOS) or by Electron itself (elsewhere). */
+  #rendered(photo, file, size, id, signal) {
+    return this.#cached(id, async (dst) => {
+      if (this.helper.available) {
+        // The preview embedded in a JPEG is only 160 px wide, so JPEGs are always scaled from the full image.
+        const mode = JPEG_EXT.has(file.ext) ? 'f' : 'e';
+        return this.renders.run(() => this.helper.render({ src: file.path, dst, maxPx: LONG_EDGE[size], mode }), signal);
+      }
+      const source = await this.reads.run(() => this.#largestJpeg(photo, file), signal);
+      const image = nativeImage.createFromBuffer(source);
+      if (image.isEmpty()) throw new Error('cannot decode');
+      const { width, height } = image.getSize();
+      const scaled = image.resize(width >= height ? { width: LONG_EDGE[size] } : { height: LONG_EDGE[size] });
+      return withRotation(scaled.toJPEG(85), readRotation(source));
+    });
   }
 
-  async #full(photo, file, id, signal) {
+  #full(photo, file, id, signal) {
     // For RAW-only photos the large JPEG inside the RAF shows the camera's own rendering; a generic RAW
     // conversion would look different. A JPEG file is its own full-size version.
     if (file.kind === 'raw' || JPEG_EXT.has(file.ext) || !this.helper.available) {
       return this.reads.run(() => this.#largestJpeg(photo, file), signal);
     }
-    const cached = await this.#fromDisk(id);
-    if (cached) return cached;
-    const dst = path.join(this.cacheDir, id);
-    await this.fullDecodes.run(() => this.helper.render({ src: file.path, dst, maxPx: 0, mode: 'f' }), signal);
-    return this.#readRendered(dst);
+    return this.#cached(id, (dst) =>
+      this.fullDecodes.run(() => this.helper.render({ src: file.path, dst, maxPx: 0, mode: 'f' }), signal));
   }
 
   async #largestJpeg(photo, file) {
@@ -166,15 +160,13 @@ class Previews {
     throw new Error('no embedded preview');
   }
 
-  async #videoStill(file, id, signal) {
-    const cached = await this.#fromDisk(id);
-    if (cached) return cached;
-    if (process.platform === 'linux') throw new Error('no video stills on this platform');
-    const image = await this.renders.run(
-      () => nativeImage.createThumbnailFromPath(file.path, { width: 960, height: 960 }), signal);
-    const data = image.toJPEG(82);
-    await this.#toDisk(path.join(this.cacheDir, id), data);
-    return data;
+  #videoStill(file, id, signal) {
+    return this.#cached(id, async () => {
+      if (process.platform === 'linux') throw new Error('no video stills on this platform');
+      const image = await this.renders.run(
+        () => nativeImage.createThumbnailFromPath(file.path, { width: 960, height: 960 }), signal);
+      return image.toJPEG(82);
+    });
   }
 
   #cacheName(file, size) {
@@ -182,16 +174,20 @@ class Previews {
     return `${hash}.jpg`;
   }
 
-  async #fromDisk(id) {
-    const file = path.join(this.cacheDir, id);
-    try {
-      const data = await fs.readFile(file);
+  /** The image from the disk cache, else from `produce(dst)`, which returns the JPEG or writes it to `dst` itself. */
+  async #cached(id, produce) {
+    const dst = path.join(this.cacheDir, id);
+    const cached = await fs.readFile(dst).catch(() => null);
+    if (cached) {
       const now = new Date();
-      fs.utimes(file, now, now).catch(() => {}); // keeps recently used images when the cache is trimmed
-      return data;
-    } catch {
-      return null;
+      fs.utimes(dst, now, now).catch(() => {}); // keeps recently used images when the cache is trimmed
+      return cached;
     }
+    const made = await produce(dst);
+    if (made) await this.#toDisk(dst, made);
+    const data = made || (await fs.readFile(dst));
+    if (!made) this.#countWritten(data.length);
+    return data;
   }
 
   async #toDisk(dst, data) {
@@ -203,12 +199,6 @@ class Previews {
     } catch {
       await fs.unlink(tmp).catch(() => {});
     }
-  }
-
-  async #readRendered(file) {
-    const data = await fs.readFile(file);
-    this.#countWritten(data.length);
-    return data;
   }
 
   #countWritten(bytes) {

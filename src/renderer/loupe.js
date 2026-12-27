@@ -1,13 +1,12 @@
 // Single-photo view: instant thumbnail, then the 1920 px preview, then full resolution after a short dwell.
 import { h, icon } from './dom.js';
-import { exposureLine, filmLine, formatShift, formatStamp } from './format.js';
+import { exposureLine, filmLine, formatStamp } from './format.js';
 import { t } from './i18n.js';
 import { infoPanel } from './info.js';
-import { aspectOf, imageUrl, isBackedUp, isStaged, markOf, on, setCurrent, setMode, state, videoUrl } from './state.js';
-import { createTile, fitFrame, markChips, updateTile } from './thumb.js';
+import { aspectOf, imageUrl, markOf, on, setCurrent, setMode, state, videoUrl } from './state.js';
+import { createTile, fitFrame, markChips, statusOf, updateTile } from './thumb.js';
 
-const AHEAD = 5;
-const BEHIND = 2;
+const PRELOAD = [1, 2, 3, 4, 5, -1, -2]; // steps in browsing direction, most likely first
 const POOL_LIMIT = 14;
 const DWELL_MS = 350;
 const STRIP_GAP = 6;
@@ -60,7 +59,8 @@ export function initLoupe() {
     pool.clear();
     full = shown = zoom = null;
     direction = 1;
-    clearStrip();
+    stripTiles.clear();
+    stripTrack.replaceChildren();
   });
   const active = (fn) => () => state.mode === 'loupe' && fn();
   on('view', active(() => {
@@ -182,11 +182,8 @@ function previewOf(photo) {
 
 function preload() {
   const index = state.view.indexOf(state.current);
-  const order = [];
-  for (let i = 1; i <= AHEAD; i++) order.push(index + i * direction);
-  for (let i = 1; i <= BEHIND; i++) order.push(index - i * direction);
-  for (const i of order) {
-    const photo = state.view[i];
+  for (const steps of PRELOAD) {
+    const photo = state.view[index + steps * direction];
     if (photo && !photo.video) previewOf(photo);
   }
 }
@@ -369,15 +366,7 @@ function renderMarks() {
   const chips = markChips(mark);
   if (mark.reject) chips[0].append(t('rejected'));
   if (mark.keep) chips[0].append(t('kept'));
-  if (shown.shiftMin) chips.push(h('span.chip.chip-quiet', null, icon('clock'), t('shifted', formatShift(shown.shiftMin))));
-  if (isBackedUp(shown)) chips.push(h('span.chip.chip-quiet', null, icon('disk'), t('backedUp')));
-  if (isStaged(shown)) chips.push(h('span.chip.chip-quiet', null, icon('cloud'), t('staged')));
-  marksBox.replaceChildren(...chips);
-}
-
-function clearStrip() {
-  stripTiles.clear();
-  stripTrack.replaceChildren();
+  marksBox.replaceChildren(...chips, ...statusOf(shown).map(([name, text]) => h('span.chip.chip-quiet', null, icon(name), text)));
 }
 
 /** The filmstrip keeps the current photo in the centre and only holds the tiles that fit. */

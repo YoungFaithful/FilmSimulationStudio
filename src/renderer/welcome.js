@@ -1,4 +1,4 @@
-import { append, h, icon } from './dom.js';
+import { h, icon } from './dom.js';
 import { changeFolder, shortPath } from './finish.js';
 import { t } from './i18n.js';
 import { state } from './state.js';
@@ -9,7 +9,8 @@ const DESTINATIONS = ['backupDir', 'uploadDir', 'editDir'];
 /**
  * @param {{ sources: object[], status: string, openSource: (path: string) => void, pickFolder: () => void }} view
  */
-export function renderWelcome({ sources, status, openSource, pickFolder }) {
+export function renderWelcome(view) {
+  const { sources, status, openSource, pickFolder } = view;
   const cards = sources.filter((s) => s.isCard);
   const cardList = cards.length
     ? cards.map((source) => h('button.source', { onclick: () => openSource(source.path) },
@@ -20,10 +21,10 @@ export function renderWelcome({ sources, status, openSource, pickFolder }) {
     h('span.path', { title: state.settings[name] || '' }, shortPath(state.settings[name])),
     h('button.link', {
       onclick: async () => {
-        if (await changeFolder(name)) renderWelcome({ sources, status, openSource, pickFolder });
+        if (await changeFolder(name)) renderWelcome(view);
       },
     }, t('change'))));
-  root.replaceChildren(append(h('div.welcome-box'), [
+  root.replaceChildren(h('div.welcome-box', null,
     h('h1', null, t('welcomeTitle')),
     h('p.lead', null, t('welcomeLead')),
     status && h('p.status', { role: 'status' }, status),
@@ -31,6 +32,5 @@ export function renderWelcome({ sources, status, openSource, pickFolder }) {
     cardList,
     h('button', { onclick: pickFolder }, t('chooseFolder')),
     h('h3', null, t('destinations')),
-    folders,
-  ]));
+    folders));
 }

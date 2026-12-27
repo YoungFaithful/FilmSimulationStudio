@@ -3,6 +3,7 @@
 const { spawn, execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { promisify } = require('node:util');
 
 const JOB_TIMEOUT_MS = 60_000;
 
@@ -26,8 +27,8 @@ class ImageHelper {
    * @param {{ src: string, dst: string, maxPx: number, mode: 'e' | 'f' }} job maxPx 0 = original size
    * @returns {Promise<void>} resolves once dst exists
    */
-  render(job) {
-    if (!this.available) return Promise.reject(new Error('no image helper on this platform'));
+  async render(job) {
+    if (!this.available) throw new Error('no image helper on this platform');
     // The line protocol separates fields with tabs, so exotic names take the other route.
     if (this.useSips || /[\t\n\r]/.test(job.src + job.dst)) return this.#sips(job);
     return new Promise((resolve, reject) => {
@@ -79,16 +80,12 @@ class ImageHelper {
     else job.resolve();
   }
 
-  #sips({ src, dst, maxPx }) {
+  async #sips({ src, dst, maxPx }) {
     const tmp = path.join(path.dirname(dst), `sips-${process.pid}-${this.nextId++}.jpg`);
     const args = ['-s', 'format', 'jpeg', '-s', 'formatOptions', '85'];
     if (maxPx > 0) args.push('-Z', String(maxPx));
-    return new Promise((resolve, reject) => {
-      execFile('/usr/bin/sips', [...args, src, '--out', tmp], { timeout: JOB_TIMEOUT_MS }, (error) => {
-        if (error) return reject(error);
-        fs.rename(tmp, dst, (e) => (e ? reject(e) : resolve()));
-      });
-    });
+    await promisify(execFile)('/usr/bin/sips', [...args, src, '--out', tmp], { timeout: JOB_TIMEOUT_MS });
+    await fs.promises.rename(tmp, dst);
   }
 }
 

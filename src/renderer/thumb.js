@@ -4,6 +4,13 @@ import { formatShift } from './format.js';
 import { t } from './i18n.js';
 import { aspectOf, imageUrl, isBackedUp, isStaged, markOf, state, typeLabel } from './state.js';
 
+/** Icon and text for everything the app knows about a photo besides its marks. */
+export const statusOf = (photo) => [
+  photo.shiftMin && ['clock', t('shifted', formatShift(photo.shiftMin))],
+  isBackedUp(photo) && ['disk', t('backedUp')],
+  isStaged(photo) && ['cloud', t('staged')],
+].filter(Boolean);
+
 /** @param {object} photo @param {{ caption: boolean }} options */
 export function createTile(photo, { caption }) {
   const img = h('img', { alt: '', draggable: false, decoding: 'async' });
@@ -53,20 +60,18 @@ export function updateTile(tile) {
   tile.classList.toggle('selected', state.selection.has(photo.id));
   tile.marks.replaceChildren(...markChips(mark));
   if (!tile.badges) return;
-  tile.badges.replaceChildren();
-  if (photo.shiftMin) tile.badges.append(h('span.badge.badge-time', { title: t('shifted', formatShift(photo.shiftMin)) }, icon('clock')));
-  if (isBackedUp(photo)) tile.badges.append(h('span.badge', { title: t('backedUp') }, icon('disk')));
-  if (isStaged(photo)) tile.badges.append(h('span.badge', { title: t('staged') }, icon('cloud')));
-  tile.badges.append(h('span.type', null, typeLabel(photo)));
+  tile.badges.replaceChildren(
+    ...statusOf(photo).map(([name, title]) => h(name === 'clock' ? 'span.badge.badge-time' : 'span.badge', { title }, icon(name))),
+    h('span.type', null, typeLabel(photo)));
 }
 
 export function markChips(mark) {
-  const chips = [];
-  if (mark.reject) chips.push(h('span.chip.chip-reject', { title: t('rejected') }, icon('reject')));
-  if (mark.keep) chips.push(h('span.chip.chip-keep', { title: t('kept') }, icon('keep')));
-  if (mark.raw) chips.push(h('span.chip.chip-raw', { title: t('rawTaken') }, 'RAW'));
-  if (mark.edit) chips.push(h('span.chip.chip-edit', { title: t('edit') }, t('edit')));
-  return chips;
+  return [
+    mark.reject && h('span.chip.chip-reject', { title: t('rejected') }, icon('reject')),
+    mark.keep && h('span.chip.chip-keep', { title: t('kept') }, icon('keep')),
+    mark.raw && h('span.chip.chip-raw', { title: t('rawTaken') }, 'RAW'),
+    mark.edit && h('span.chip.chip-edit', { title: t('edit') }, t('edit')),
+  ].filter(Boolean);
 }
 
 /** Stops loading an image that scrolled out of view, so visible ones are served first. */
