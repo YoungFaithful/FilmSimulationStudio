@@ -1,6 +1,4 @@
 // All view state and the rules for marks, filters and undo. Views subscribe to the events they care about.
-import { dayKey } from './format.js';
-
 const events = new EventTarget();
 /** Events: 'photos' (list or order changed), 'view' (filter result changed), 'current', 'marks', 'meta', 'mode', 'shifts' */
 export const on = (type, listener) => events.addEventListener(type, (e) => listener(e.detail));
@@ -60,6 +58,10 @@ export function aspectOf(photo) {
 export function setMode(mode) {
   if (state.mode === mode) return;
   state.mode = mode;
+  if (mode === 'loupe' && state.selection.size) {
+    state.selection.clear();
+    document.dispatchEvent(new Event('selectionchanged'));
+  }
   emit('mode', mode);
 }
 
@@ -101,6 +103,7 @@ function updateView() {
   const oldIndex = before.indexOf(state.current);
   refilter();
   const visible = new Set(state.view);
+  for (const id of state.selection) if (!visible.has(state.byId.get(id))) state.selection.delete(id);
   if (!visible.has(state.current)) {
     const next = before.slice(oldIndex + 1).find((p) => visible.has(p)) ||
       before.slice(0, Math.max(oldIndex, 0)).reverse().find((p) => visible.has(p));
@@ -117,6 +120,7 @@ export function setFilter(filter, film = state.film) {
   state.film = film;
   state.selection.clear();
   updateView();
+  emit('current');
   emit('marks');
 }
 
@@ -229,11 +233,12 @@ function sortPhotos() {
 }
 
 function resort() {
-  const before = state.photos;
+  const current = state.current;
+  const wasFirst = current === state.photos[0];
   sortPhotos();
-  const moved = state.photos.some((p, i) => p !== before[i] || dayKey(p.time) !== dayKey(before[i].time));
-  if (!moved) return;
   // Until the photographer has started, "newest first" also means starting at the newest photo.
-  if (state.current === before[0] && state.mode === 'grid') state.current = state.photos[0];
+  const untouched = !undoStack.length && !state.selection.size;
+  if (wasFirst && state.mode === 'grid' && untouched) state.current = state.photos[0];
   updateView();
+  if (state.current !== current) emit('current');
 }

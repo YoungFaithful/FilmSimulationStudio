@@ -10,6 +10,7 @@ const FILM_MODES = {
   0x120: 'Astia', 0x130: 'Studio Portrait Increased Sharpness', 0x200: 'Velvia', 0x300: 'Studio Portrait Ex',
   0x400: 'Velvia', 0x500: 'Pro Neg. Std', 0x501: 'Pro Neg. Hi', 0x600: 'Classic Chrome', 0x700: 'Eterna',
   0x800: 'Classic Negative', 0x900: 'Eterna Bleach Bypass', 0xa00: 'Nostalgic Neg', 0xb00: 'Reala ACE',
+  0xc00: 'Forte Chrome',
 };
 
 // 0x1003 Saturation doubles as the film simulation for everything without colour.

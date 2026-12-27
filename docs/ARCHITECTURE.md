@@ -35,7 +35,7 @@ Plain JavaScript (CommonJS in core/main, ES modules in the renderer) with JSDoc 
 | `meta.js` | Capture data via ExifTool (`exiftool-vendored`): time, lens, exposure, film simulation, rating |
 | `fuji.js` | Pure mapping from raw MakerNote values to display names (film simulation etc.) |
 | `store.js` | Small JSON stores in the user-data folder (settings, marks, history), atomic writes |
-| `plan.js` | Pure function: photos + marks + history + options -> plan (copy jobs, delete list, totals) |
+| `plan.js` | Photos + marks + history + options -> plan (copy jobs, delete list, totals); reads destinations, changes nothing |
 | `transfer.js` | Execute a plan: copy to `.part`, hash, fsync, re-read and compare, rename; then delete |
 | `volumes.js` | Find memory cards (folders containing `DCIM`), eject |
 
@@ -72,6 +72,14 @@ Sorting is newest first by `time`, ties by name descending.
 **Photo key.** Name, size and modification time of the primary file (image, else RAW, else video), never the capture
 time: that is only known after metadata was read, and a key must not change under marks that are already set.
 Identical copies in several folders also get their relative path added, so that a mark applies to one of them only.
+Marking such a photo clears an older mark under its plain key, which would otherwise return once the duplicate is gone.
+
+**Marks and time corrections belong to one source folder.** `marks.json` and `shifts.json` hold
+`{ [root]: { [key]: value } }` with the absolute path that was opened, so rejecting a photo on the card does not reject
+its backup copy. The consequence: marks and corrections do not follow a card that mounts under another name, nor a
+subfolder that is opened on its own. History and copy records stay keyed by photo alone. Files without the root level
+(development builds) are discarded. If either file is damaged, it is kept as `<name>.json.corrupt-<time>`, the app
+starts without that data and says so in a native message.
 
 **Camera clock.** `Meta.wallClock` is the date and time the camera wrote (`2026-12-25T16:35:57`). `time` is that
 reading taken as local time of this computer, so formatting it locally shows exactly what the camera showed, in any
@@ -79,7 +87,7 @@ time zone; `offset` is information only. Day headings and day folders both come 
 `time` depends on the computer's time zone, so the store derives it from `wallClock` again on every start.
 
 **Time correction.** When the camera clock was wrong, the photographer sets a shift in minutes per photo. It is stored
-by key in the user-data folder (`shifts.json`); the card is never changed and `Meta` keeps what the camera wrote.
+by source folder and key in the user-data folder (`shifts.json`); the card is never changed and `Meta` keeps what the camera wrote.
 `Photo.time` includes the shift, so sorting, headings and day folders follow at once. The correction is written into
 the copies for backup, upload and edit. Kept rejects stay identical to the original.
 
@@ -99,15 +107,17 @@ plus the folders from settings (`backupDir`, `uploadDir`, `editDir`, `rejectsDir
   and are neither `raw`- nor `edit`-marked. With `keepRejects`, files to delete are first copied (and verified)
   to `rejectsDir/YYYY-MM-DD/` (camera day). An existing copy there is compared again before the original goes.
 - **Purge** on app start: `.fototresor-rejects` in each of these folders lists the files the app put there and since
-  when. Only listed files are removed, 30 days after they were put aside (not after they were taken).
-- A destination file with the same name and same size counts as already there (skipped). Same name, different
-  size: the new copy gets a ` (2)`, ` (3)` ... suffix. Nothing is ever overwritten.
-- **Copies made earlier.** Correcting the time can change the size of a file, so size alone would not recognise such a
+  when, with size and modification time. Only listed files that still have exactly these are removed, 30 days after
+  they were put aside (not after they were taken). Others, and entries of older lists without these fields, are dropped
+  from the list and the file stays. A file that cannot be deleted stays listed and does not stop the clean-up.
+- A destination file with the same name and the same content (equal size, then SHA-256) counts as already there
+  (skipped). Same name, different content: the new copy gets a ` (2)`, ` (3)` ... suffix. Nothing is ever overwritten.
+- **Copies made earlier.** Correcting the time changes the content of a file, so comparing would not recognise such a
   copy and create a ` (2)`. The store therefore records every finished copy (`copies.json`: destination, key and
   source file name -> path, size of the original, size of the copy, shift). The plan consults this first: if the
   recorded file is still inside the destination folder with its recorded size, it is already there, whatever day
-  folder the photo belongs to now. Only without a valid record the name and size rule applies. If `copies.json` is
-  lost, corrected copies whose size changed are copied once more as ` (2)`; nothing is lost.
+  folder the photo belongs to now. Only without a valid record the name and content rule applies. If `copies.json` is
+  lost, corrected copies are copied once more as ` (2)`; nothing is lost.
 - **A shift that changes after the copy was made** does not touch the copy: files in the backup are never rewritten or
   moved. `summary.shifted.outdated` counts such copies so that the interface can say so. To get a corrected copy,
   the user removes the old one from the destination (for upload, the history also prevents a second copy).
@@ -122,7 +132,8 @@ plus the folders from settings (`backupDir`, `uploadDir`, `editDir`, `rejectsDir
 First, stale `<dest>.part` files of a crashed run are removed, only at the names this run uses and never inside the
 source. Then, per copy job: open source read-only; write `<dest>.part` with flag `wx`; hash while copying (SHA-256 from
 `node:crypto`); set mtime; `sync()`; re-read the destination and compare the hash; rename to the final name; record
-in history. Progress callback with bytes done / total. Cancellable between files. Errors are collected per file.
+in history, which has to be on disk before the next file. A job fails when its day folder really lies inside the source
+or when the destination is the original itself (same device and inode). Progress callback with bytes done / total. Cancellable between files. Errors are collected per file.
 
 For a job with `shiftMin` the dates inside the `.part` file are corrected after its hash was compared with the original
 and before it gets its final name; its modification time becomes the corrected time. `shiftDates` checks its own
@@ -144,34 +155,43 @@ fails between two files can still leave half a photo. Cancelling takes effect be
 
 - One fullscreen, dark `BrowserWindow`; `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`, strict CSP.
 - Custom protocol `ft://`:
-  - `ft://img/thumb/<id>` 640 px, `ft://img/preview/<id>` 1920 px, `ft://img/full/<id>` original size
-  - `ft://video/<id>` with HTTP range support
-  Thumb and preview come from the embedded JPEGs (`heif.js` / `raf.js`), rotated if needed; fallbacks and `full`
-  go through `fototresor-helper` on macOS (at most two full decodes at a time, newest request first) and are
-  cached as JPEG in the user-data cache folder.
+  - `ft://img/thumb/<id>?s=<scan>` 640 px, `ft://img/preview/<id>?s=<scan>` 1920 px, `ft://img/full/<id>?s=<scan>`
+    original size
+  - `ft://video/<id>?s=<scan>` with HTTP range support
+
+  `s` is the scan number from `ft.scan()`: ids are only valid within one scan, others give 404.
+  Thumb and preview of HIF files come from the embedded JPEGs (`heif.js`), rotated if needed. RAW-only photos, JPEGs,
+  other HEIC files and `full` go through `fototresor-helper` on macOS; elsewhere Electron scales the embedded JPEG.
+  `full` of a RAW-only photo is the JPEG inside the RAF (`raf.js`), that of a JPEG the file itself.
+  Newest request first, with at most 8 reads, 4 renderings and 2 full decodes at a time (3 more full decodes may wait).
+  Rendered images are cached as JPEG in the user-data folder (`previews`), trimmed to 3 GB at start and after every
+  512 MB written.
 - The delete confirmation is a **native dialog shown by the main process itself** (default button: Cancel),
-  in addition to the summary pop-up in the renderer. No IPC call can delete without it.
+  in addition to the summary pop-up in the renderer. No IPC call can delete without it. It names the RAW files of kept
+  photos that `delUnmarkedRaw` removes.
 
 ### IPC contract (`window.ft` in the renderer, exposed by `preload.js`)
 
 | Call | Returns |
 |---|---|
-| `ft.init()` | `{ settings, locale, platform, version }` |
+| `ft.init()` | `{ settings, locale, platform, version, openOnStart, fullscreen, rawStudio }` |
 | `ft.listSources()` | `[{ path, name, isCard }]` |
 | `ft.chooseFolder(title, defaultPath?)` | `path \| null` |
-| `ft.scan(path)` | `{ root, name, photos: PhotoLite[], marks, history }` |
+| `ft.scan(path)` | `{ root, name, card: path \| null, scan, photos: PhotoLite[], marks, history }`; rejects when a newer scan started |
 | `ft.getMeta(id)` | `Meta` |
 | `ft.setMarks([{ key, mark }])` | `void` (a `null` mark clears it) |
+| `ft.setTimeShift(ids, minutes)` | all photos as `PhotoLite[]`, newest first (`minutes` is the total correction, 0 removes it) |
 | `ft.setSettings(patch)` | new settings |
-| `ft.previewPlan(options)` | plan summary (counts, bytes, free space, warnings) |
-| `ft.runPlan(options)` | result summary; emits progress events |
+| `ft.previewPlan(options)` | plan summary (counts, bytes, free space, warnings) plus `blocked: bool` |
+| `ft.runPlan(options)` | `{ status: 'done' \| 'cancelled' \| 'changed', result?, saveError? }`; `result` as from `transfer.js`, `saveError` when history and marks could not be saved at the end; emits progress events |
 | `ft.cancelRun()` | `void` |
+| `ft.openVideo(id)` | `void`; opens a copy in the default player |
 | `ft.reveal(target)`, `ft.openGooglePhotos()`, `ft.openRawStudio()`, `ft.eject()` | `void` |
-| `ft.on('progress' \| 'meta' \| 'sources', cb)` | unsubscribe function |
+| `ft.on('progress' \| 'meta' \| 'sources' \| 'fullscreen' \| 'command', cb)` | unsubscribe function; `fullscreen` carries a bool, `command` the menu command `open`, `shift`, `finish` or `help` |
 
-`PhotoLite = { id, key, name, time, size, image: ext \| null, raw: bool, video: bool, files: [{ name, size, kind }] }`.
+`PhotoLite = { id, key, name, time, shiftMin, size, image: ext \| null, raw: bool, video: bool, files: [{ name, size, kind }] }`.
 Metadata for all photos is read in the background after a scan and pushed in batches via the `meta` event
-(`[{ id, meta }]`); results are cached by photo key.
+(`[{ id, meta, time }]`); results are cached by photo key.
 
 ## Renderer (`src/renderer`)
 
@@ -179,8 +199,9 @@ Metadata for all photos is read in the background after a scan and pushed in bat
   (default 30 min). Newest first.
 - **Loupe**: one photo fullscreen, filmstrip, neighbours preloaded in browsing direction, full resolution loaded
   after a short dwell and for zoom.
-- **Keys**: arrows browse, `X`/Delete reject and advance, `P` keep and advance, `U` clear, `F` RAW flag, `E` edit
-  flag, Space/`Z` zoom, Enter/Esc switch grid and loupe, `I` info, Cmd/Ctrl+`Z` undo, `?` help.
+- **Keys**: arrows browse, Home/End newest and oldest photo, `X`/Delete reject and advance, `P` keep and advance, `U` clear, `F` RAW flag, `E` edit
+  flag, Space/`Z` zoom, Enter/Esc switch grid and loupe, `I` info, `T` adjust capture time, Cmd/Ctrl+`Z` undo, Cmd/Ctrl+Shift+`Z` redo, `?` help.
+  While a folder is being scanned, keys, time correction and Finish are blocked.
 - **Finish dialog**: the full summary of what will be copied where and what will be deleted, including photos
   hidden by the current filter. Cancel is the default.
 - UI strings in German and English (`i18n.js`), chosen from the system locale.
@@ -213,9 +234,10 @@ createMetaReader()                       // -> { read(photo): Promise<Meta>, rea
                                          //      shiftDates(path, minutes): Promise<void>, close(): Promise<void> }
 
 // store.js
-createStore(dir)                         // -> { getSettings(), setSettings(patch), getMarks(), setMarks([{key, mark}]),
+createStore(dir)                         // -> { getSettings(), setSettings(patch), getMarks(root), setMarks(root, [{key, mark}]),
                                          //      getHistory(), addHistory(dest, key, fileNames),
-                                         //      addCopy(job) /* history + record */, getCopies(), getShifts(), setShifts([{key, minutes}]),
+                                         //      addCopy(job) /* history + record */, getCopies(), getShifts(root),
+                                         //      setShifts(root, [{key, minutes}]), damagedFiles() /* { [name]: path where it was kept } */,
                                          //      getMetaCache(), putMeta(key, meta), flush() }
                                          //    history shape: { upload: { [key]: [fileName] }, backup: {...}, edit: {...} }
 

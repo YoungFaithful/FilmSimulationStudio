@@ -1,7 +1,7 @@
 'use strict';
 
 const { nativeImage } = require('electron');
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { readEmbeddedJpeg } = require('../core/heif');
@@ -12,6 +12,7 @@ const LONG_EDGE = { thumb: 640, preview: 1920 };
 const JPEG_EXT = new Set(['JPG', 'JPEG']);
 const MEMORY_LIMIT = 200 * 1024 * 1024;
 const DISK_LIMIT = 3 * 1024 ** 3;
+const TRIM_AFTER_BYTES = 512 * 1024 * 1024;
 const WARM_BATCH = 4; // leaves room in the queues for what is on screen
 const IMMUTABLE = 'max-age=31536000, immutable';
 
@@ -62,6 +63,8 @@ class Previews {
     this.helper = helper;
     this.memory = new Map();
     this.memoryBytes = 0;
+    this.untrimmedBytes = 0;
+    this.trimming = false;
     this.inFlight = new Map();
     this.reads = new NewestFirstQueue(8);
     this.renders = new NewestFirstQueue(4);
@@ -72,7 +75,7 @@ class Previews {
    * @param {object} photo core Photo
    * @param {'thumb' | 'preview' | 'full'} size
    * @param {AbortSignal} [signal]
-   * @returns {Promise<Buffer>} JPEG (or PNG for video stills)
+   * @returns {Promise<Buffer>} JPEG
    */
   async get(photo, size, signal) {
     const file = photo.image || photo.raw || photo.video;
@@ -129,7 +132,7 @@ class Previews {
       // The preview embedded in a JPEG is only 160 px wide, so JPEGs are always scaled from the full image.
       const mode = JPEG_EXT.has(file.ext) ? 'f' : 'e';
       await this.renders.run(() => this.helper.render({ src: file.path, dst, maxPx: LONG_EDGE[size], mode }), signal);
-      return fs.readFile(dst);
+      return this.#readRendered(dst);
     }
     const source = await this.reads.run(() => this.#largestJpeg(photo, file), signal);
     const image = nativeImage.createFromBuffer(source);
@@ -137,7 +140,7 @@ class Previews {
     const { width, height } = image.getSize();
     const scaled = image.resize(width >= height ? { width: LONG_EDGE[size] } : { height: LONG_EDGE[size] });
     const data = withRotation(scaled.toJPEG(85), readRotation(source));
-    await fs.writeFile(dst, data);
+    await this.#toDisk(dst, data);
     return data;
   }
 
@@ -151,7 +154,7 @@ class Previews {
     if (cached) return cached;
     const dst = path.join(this.cacheDir, id);
     await this.fullDecodes.run(() => this.helper.render({ src: file.path, dst, maxPx: 0, mode: 'f' }), signal);
-    return fs.readFile(dst);
+    return this.#readRendered(dst);
   }
 
   async #largestJpeg(photo, file) {
@@ -170,7 +173,7 @@ class Previews {
     const image = await this.renders.run(
       () => nativeImage.createThumbnailFromPath(file.path, { width: 960, height: 960 }), signal);
     const data = image.toJPEG(82);
-    await fs.writeFile(path.join(this.cacheDir, id), data);
+    await this.#toDisk(path.join(this.cacheDir, id), data);
     return data;
   }
 
@@ -189,6 +192,31 @@ class Previews {
     } catch {
       return null;
     }
+  }
+
+  async #toDisk(dst, data) {
+    const tmp = `${dst}.${randomUUID()}.tmp`;
+    try {
+      await fs.writeFile(tmp, data);
+      await fs.rename(tmp, dst);
+      this.#countWritten(data.length);
+    } catch {
+      await fs.unlink(tmp).catch(() => {});
+    }
+  }
+
+  async #readRendered(file) {
+    const data = await fs.readFile(file);
+    this.#countWritten(data.length);
+    return data;
+  }
+
+  #countWritten(bytes) {
+    this.untrimmedBytes += bytes;
+    if (this.trimming || this.untrimmedBytes < TRIM_AFTER_BYTES) return;
+    this.untrimmedBytes = 0;
+    this.trimming = true;
+    this.prepare().catch(() => {}).finally(() => { this.trimming = false; });
   }
 
   #remember(id, data) {

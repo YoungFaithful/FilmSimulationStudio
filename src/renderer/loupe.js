@@ -140,6 +140,7 @@ function renderVideo(photo) {
   }, t('openPlayer'));
   const video = h('video', { controls: true, preload: 'metadata', poster: imageUrl(photo, 'thumb'), src: videoUrl(photo) });
   video.addEventListener('error', () => {
+    if (shown !== photo) return;
     frame.replaceChildren(h('div.no-preview', null, icon('play'), t('videoFailed'), openButton));
   });
   video.addEventListener('loadedmetadata', () => {

@@ -11,7 +11,7 @@ test('everything survives a restart', async (t) => {
   const store = createStore(dir);
   store.setSettings({ backupDir: '/a' });
   assert.deepEqual(store.setSettings({ gap: 30 }), { backupDir: '/a', gap: 30 });
-  store.setMarks([{ key: 'k1', mark: { reject: true } }, { key: 'k2', mark: { raw: true, edit: true } }]);
+  store.setMarks('/card', [{ key: 'k1', mark: { reject: true } }, { key: 'k2', mark: { raw: true, edit: true } }]);
   store.addHistory('upload', 'k1', ['A.HIF']);
   store.addHistory('upload', 'k1', ['A.HIF', 'A.RAF']);
   store.putMeta('k1', { iso: 400 });
@@ -19,7 +19,7 @@ test('everything survives a restart', async (t) => {
 
   const again = createStore(dir);
   assert.deepEqual(again.getSettings(), { backupDir: '/a', gap: 30 });
-  assert.deepEqual(again.getMarks(), { k1: { reject: true }, k2: { raw: true, edit: true } });
+  assert.deepEqual(again.getMarks('/card'), { k1: { reject: true }, k2: { raw: true, edit: true } });
   assert.deepEqual(again.getHistory(), { upload: { k1: ['A.HIF', 'A.RAF'] }, backup: {}, edit: {} });
   assert.deepEqual(again.getMetaCache(), { k1: { iso: 400 } });
 });
@@ -45,13 +45,13 @@ test('cached capture times follow the camera clock after the computer changed it
 test('shifts: whole minutes, 0 and null clear, survive a restart', async (t) => {
   const dir = await tempDir(t);
   const store = createStore(dir);
-  store.setShifts([{ key: 'a', minutes: 60 }, { key: 'b', minutes: -90 }, { key: 'c', minutes: 5 }]);
-  store.setShifts([{ key: 'b', minutes: 0 }, { key: 'c', minutes: null }]);
+  store.setShifts('/card', [{ key: 'a', minutes: 60 }, { key: 'b', minutes: -90 }, { key: 'c', minutes: 5 }]);
+  store.setShifts('/card', [{ key: 'b', minutes: 0 }, { key: 'c', minutes: null }]);
   for (const minutes of [1.5, NaN, '60', undefined]) {
-    assert.throws(() => store.setShifts([{ key: 'x', minutes: 1 }, { key: 'a', minutes }]), TypeError);
+    assert.throws(() => store.setShifts('/card', [{ key: 'x', minutes: 1 }, { key: 'a', minutes }]), TypeError);
   }
   await store.flush();
-  assert.deepEqual(createStore(dir).getShifts(), { a: 60 });
+  assert.deepEqual(createStore(dir).getShifts('/card'), { a: 60 });
 });
 
 test('addCopy writes the history and remembers where the copy is', async (t) => {
@@ -70,34 +70,71 @@ test('addCopy writes the history and remembers where the copy is', async (t) => 
 
 test('marks: null clears, unknown flags are dropped, keep wins over reject', async (t) => {
   const store = createStore(await tempDir(t));
-  store.setMarks([{ key: 'a', mark: { reject: true, keep: true } }, { key: 'b', mark: { reject: 'yes', foo: true } }]);
-  assert.deepEqual(store.getMarks(), { a: { keep: true } });
-  store.setMarks([{ key: 'a', mark: null }]);
-  assert.deepEqual(store.getMarks(), {});
+  store.setMarks('/card', [{ key: 'a', mark: { reject: true, keep: true } }, { key: 'b', mark: { reject: 'yes', foo: true } }]);
+  assert.deepEqual(store.getMarks('/card'), { a: { keep: true } });
+  store.setMarks('/card', [{ key: 'a', mark: null }]);
+  assert.deepEqual(store.getMarks('/card'), {});
   await store.flush();
 });
 
 test('changes are written without an explicit flush', async (t) => {
   const dir = await tempDir(t);
-  createStore(dir).setMarks([{ key: 'a', mark: { reject: true } }]);
+  createStore(dir).setMarks('/card', [{ key: 'a', mark: { reject: true } }]);
   await new Promise((resolve) => setTimeout(resolve, 600));
-  assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, 'marks.json'), 'utf8')), { a: { reject: true } });
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, 'marks.json'), 'utf8')), { '/card': { a: { reject: true } } });
 });
 
 test('a damaged file is set aside, not overwritten', async (t) => {
   const dir = await tempDir(t);
   await fs.writeFile(path.join(dir, 'marks.json'), '{"a": {"rej');
-  assert.deepEqual(createStore(dir).getMarks(), {});
+  assert.deepEqual(createStore(dir).getMarks('/card'), {});
   assert.ok((await fs.readdir(dir)).some((name) => name.startsWith('marks.json.corrupt-')));
+});
+
+test('damaged files are reported with the place where they were kept', async (t) => {
+  const dir = await tempDir(t);
+  await fs.writeFile(path.join(dir, 'marks.json'), '{"/card": {"a');
+  await fs.writeFile(path.join(dir, 'shifts.json'), '[]');
+  await fs.writeFile(path.join(dir, 'settings.json'), '{}');
+  const damaged = createStore(dir).damagedFiles();
+  assert.deepEqual(Object.keys(damaged).sort(), ['marks', 'shifts']);
+  assert.equal(await fs.readFile(damaged.marks, 'utf8'), '{"/card": {"a');
+  assert.deepEqual(createStore(dir).damagedFiles(), {}, 'reported once');
+});
+
+test('marks and shifts belong to one source folder', async (t) => {
+  const dir = await tempDir(t);
+  const store = createStore(dir);
+  store.setMarks('/card', [{ key: 'a', mark: { reject: true } }]);
+  store.setShifts('/card', [{ key: 'a', minutes: 60 }]);
+  assert.deepEqual([store.getMarks('/backup'), store.getShifts('/backup')], [{}, {}]);
+  store.setMarks('/backup', [{ key: 'a', mark: { keep: true } }, { key: 'a', mark: null }]);
+  await store.flush();
+  const again = createStore(dir);
+  assert.deepEqual([again.getMarks('/card'), again.getShifts('/card')], [{ a: { reject: true } }, { a: 60 }]);
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, 'marks.json'), 'utf8')), { '/card': { a: { reject: true } } });
+});
+
+test('the format without source folders is discarded and not reported as damaged', async (t) => {
+  const dir = await tempDir(t);
+  await fs.writeFile(path.join(dir, 'marks.json'), '{"A|5|1": {"reject": true}}');
+  await fs.writeFile(path.join(dir, 'shifts.json'), '{"A|5|1": 60}');
+  const store = createStore(dir);
+  assert.deepEqual(store.damagedFiles(), {});
+  store.setMarks('/card', [{ key: 'b', mark: { keep: true } }]);
+  store.setShifts('/card', [{ key: 'b', minutes: 5 }]);
+  await store.flush();
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, 'marks.json'), 'utf8')), { '/card': { b: { keep: true } } });
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(dir, 'shifts.json'), 'utf8')), { '/card': { b: 5 } });
 });
 
 test('flush reports a failed write and succeeds on retry', async (t) => {
   const dir = path.join(await tempDir(t), 'data');
   const store = createStore(dir);
   await fs.rmdir(dir);
-  store.setMarks([{ key: 'a', mark: { keep: true } }]);
+  store.setMarks('/card', [{ key: 'a', mark: { keep: true } }]);
   await assert.rejects(store.flush(), { code: 'ENOENT' });
   await fs.mkdir(dir);
   await store.flush();
-  assert.deepEqual(createStore(dir).getMarks(), { a: { keep: true } });
+  assert.deepEqual(createStore(dir).getMarks('/card'), { a: { keep: true } });
 });

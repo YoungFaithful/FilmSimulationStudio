@@ -3,7 +3,6 @@
 const { app, BrowserWindow, Menu, dialog, session: electronSession } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { pathToFileURL } = require('node:url');
 const { createMetaReader } = require('../core/meta');
 const { createStore } = require('../core/store');
 const { purgeOldRejects } = require('../core/transfer');
@@ -18,7 +17,6 @@ const { stringsFor } = require('./strings');
 
 const SOURCE_POLL_MS = 3000;
 const PAGE = path.join(__dirname, '../renderer/index.html');
-const PAGE_URL = pathToFileURL(PAGE).href;
 
 const env = process.env;
 const openOnStart = env.FOTOTRESOR_SOURCE ? path.resolve(env.FOTOTRESOR_SOURCE) : null;
@@ -74,8 +72,9 @@ async function start() {
   const previews = new Previews(path.join(userData, 'previews'), helper);
   await previews.prepare();
   const playbackDir = path.join(userData, 'playback');
-  await fs.rm(playbackDir, { recursive: true, force: true });
+  await fs.rm(playbackDir, { recursive: true, force: true }).catch(() => {});
   const metaReader = createMetaReader();
+  await reportDamagedFiles(store.damagedFiles(), strings);
 
   window = createWindow();
   const send = (event, payload) => {
@@ -86,7 +85,7 @@ async function start() {
   });
   handleScheme((scan, id) => session.findPhoto(scan, id), previews);
   registerIpc({
-    window, pageUrl: PAGE_URL, session, store, getSettings,
+    window, page: PAGE, session, store, getSettings,
     playbackDir,
     allowedPaths: new Set([openOnStart].filter(Boolean)),
     info: () => ({ locale, platform: process.platform, version: app.getVersion(), openOnStart, fullscreen: window.isFullScreen() }),
@@ -149,6 +148,11 @@ function createWindow() {
   return created;
 }
 
+async function reportDamagedFiles({ marks, shifts }, strings) {
+  const detail = [marks && strings.damagedMarks(marks), shifts && strings.damagedShifts(shifts)].filter(Boolean).join('\n\n');
+  if (detail) await dialog.showMessageBox({ type: 'warning', message: strings.damagedTitle, detail });
+}
+
 /** The last word before anything is deleted. Deliberately not part of the web page. */
 async function confirmDelete(plan, source, locale, strings) {
   const { del } = plan.summary;
@@ -159,6 +163,7 @@ async function confirmDelete(plan, source, locale, strings) {
     message: strings.deleteTitle(del.files),
     detail: strings.deleteDetail({
       photos: del.photos, size, source, copies: plan.jobs.length, kept: plan.deletes.every((d) => d.needsCopy),
+      raws: plan.deletes.filter((d) => d.reason === 'unmarkedRaw').length,
     }),
     buttons: [strings.cancel, plan.jobs.length ? strings.deleteConfirm : strings.deleteOnly],
     defaultId: 0,

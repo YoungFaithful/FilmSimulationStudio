@@ -1,17 +1,22 @@
 // "Adjust capture time…": corrects a camera clock that was set wrong. Only the app remembers the correction; the
 // card stays as it is and the corrected time is written into the copies.
 import { h } from './dom.js';
-import { dayKey, formatMinute, formatShift, shiftClock } from './format.js';
+import { dayKey, formatMinute, shiftClock } from './format.js';
 import { t } from './i18n.js';
 import { changeShifts, state } from './state.js';
 
 const MAX_MINUTES = 14 * 24 * 60;
 const dialog = h('dialog.sheet.timeshift');
 let onChanged = () => {};
+let onFailed = () => {};
 
-/** @param {(count: number, minutes: number) => void} changed called after a correction was applied */
-export function initTimeShift(changed) {
+/**
+ * @param {(count: number, minutes: number) => void} changed called after a correction was applied
+ * @param {() => void} failed called when it could not be applied
+ */
+export function initTimeShift(changed, failed) {
   onChanged = changed;
+  onFailed = failed;
   document.body.append(dialog);
 }
 
@@ -85,7 +90,11 @@ export function openTimeShift() {
   async function finish(value) {
     dialog.close();
     const changed = photos.filter((p) => (p.shiftMin || 0) !== value);
-    await changeShifts(changed.map((p) => ({ id: p.id, minutes: value })));
+    try {
+      await changeShifts(changed.map((p) => ({ id: p.id, minutes: value })));
+    } catch {
+      return onFailed();
+    }
     onChanged(changed.length, value);
   }
 
@@ -121,5 +130,3 @@ const commonShift = (photos) => {
   const first = photos[0].shiftMin || 0;
   return photos.every((p) => (p.shiftMin || 0) === first) ? first : 0;
 };
-
-export const shiftLabel = (photo) => t('shifted', formatShift(photo.shiftMin));

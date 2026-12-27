@@ -10,6 +10,7 @@ const { jpegSize } = require('./jpeg');
 const HEAD_BYTES = 256 * 1024;
 const MAX_META_BYTES = 4 * 1024 * 1024;
 const MAX_JPEG_BYTES = 32 * 1024 * 1024;
+const MAX_EXTENTS = 4096;
 
 /**
  * Smallest embedded JPEG whose long edge is at least `minLongEdge`, else the largest one.
@@ -159,10 +160,12 @@ function parseIloc(buf) {
   const sizes = r.uint(2);
   const offsetSize = (sizes >> 12) & 15;
   const lengthSize = (sizes >> 8) & 15;
+  if (!lengthSize) throw new Error('extents without a length');
   const baseSize = (sizes >> 4) & 15;
   const indexSize = version > 0 ? sizes & 15 : 0;
   const count = r.uint(version < 2 ? 2 : 4);
   const items = new Map();
+  let total = 0;
   for (let i = 0; i < count; i++) {
     const id = r.uint(version < 2 ? 2 : 4);
     const constructionMethod = version > 0 ? r.uint(2) & 15 : 0;
@@ -170,6 +173,8 @@ function parseIloc(buf) {
     const base = r.uint(baseSize);
     const extents = [];
     const extentCount = r.uint(2);
+    total += extentCount;
+    if (total > MAX_EXTENTS) throw new Error('too many extents');
     for (let j = 0; j < extentCount; j++) {
       r.uint(indexSize);
       const offset = base + r.uint(offsetSize);

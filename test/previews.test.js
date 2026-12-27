@@ -21,7 +21,7 @@ const jpeg = (width, height) => Buffer.concat([
 ]);
 
 /** Smallest file with the structure of a Fujifilm HIF: item 1 is the picture, the rest are JPEG previews. */
-function heif(sizes, { irot, extra = [], padding = 0 } = {}) {
+function heif(sizes, { irot, extra = [], padding = 0, locations } = {}) {
   const items = sizes.map(([w, h], i) => ({ id: i + 2, w, h, data: jpeg(w, h) }));
   const infe = (id, type) => box('infe', u32(0x02000000), u16(id), u16(0), Buffer.from(`${type}\0`, 'latin1'));
   const build = (dataStart) => {
@@ -43,7 +43,7 @@ function heif(sizes, { irot, extra = [], padding = 0 } = {}) {
         box('free', Buffer.alloc(padding)),
         box('pitm', u32(0), u16(1)),
         box('iinf', u32(0), u16(items.length + 1), infe(1, 'grid'), ...items.map(({ id }) => infe(id, 'jpeg'))),
-        box('iloc', u32(0), u16(0x4400), u16(items.length), ...iloc),
+        locations || box('iloc', u32(0), u16(0x4400), u16(items.length), ...iloc),
         box('iref', u32(0), ...items.map(({ id }) => box('thmb', u16(id), u16(1), u16(1)))),
         box('iprp', box('ipco', ...props), box('ipma', u32(0), u32(ipma.length), ...ipma))),
     ]);
@@ -95,6 +95,22 @@ test('unknown layouts give null, never an exception', async (t) => {
     damaged[i] ^= 0xff;
     await readEmbeddedJpeg(await writeFile(path.join(dir, 'damaged'), damaged), 640);
   }
+});
+
+test('a location table that claims billions of extents gives null at once', { timeout: 5000 }, async (t) => {
+  const dir = await tempDir(t);
+  const entries = Array.from({ length: 0xffff }, (_, id) => Buffer.concat([u16(id), u16(0), u16(0xffff)]));
+  const locations = box('iloc', u32(0), u16(0), u16(0xffff), ...entries);
+  assert.equal(await readEmbeddedJpeg(await writeFile(path.join(dir, 'A.HIF'), heif(SIZES, { locations })), 640), null);
+  // Plausible apart from the number of extents: the preview is complete after the first one.
+  const extents = (count) => {
+    const table = (offset) => box('iloc', u32(0), u16(0x4400), u16(1), u16(2), u16(0), u16(count),
+      u32(offset), u32(jpeg(640, 480).length), Buffer.alloc((count - 1) * 8));
+    const offset = heif([[640, 480]], { locations: table(0) }).length - jpeg(640, 480).length;
+    return heif([[640, 480]], { locations: table(offset) });
+  };
+  assert.equal((await readEmbeddedJpeg(await writeFile(path.join(dir, 'B.HIF'), extents(4096)), 640)).width, 640);
+  assert.equal(await readEmbeddedJpeg(await writeFile(path.join(dir, 'C.HIF'), extents(4097)), 640), null);
 });
 
 test('RAF preview', async (t) => {

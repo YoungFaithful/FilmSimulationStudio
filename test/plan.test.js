@@ -131,16 +131,17 @@ test('keepRejects copies every file that will be deleted', async (t) => {
   assert.ok(p.deletes.every((d) => d.needsCopy));
 });
 
-test('same name and size counts as already there; other size gets a suffix', async (t) => {
-  const { plan, settings } = await setup(t, ['A.HIF', 'B.HIF', 'C.HIF']);
-  await writeFile(path.join(settings.uploadDir, 'A.HIF'), 'xxxxx'); // same size as the source
+test('same name and content counts as already there; anything else gets a suffix, also with equal size', async (t) => {
+  const { plan, settings } = await setup(t, ['A.HIF', 'B.HIF', 'C.HIF', 'D.HIF']);
+  await writeFile(path.join(settings.uploadDir, 'A.HIF')); // same content as the source
+  await writeFile(path.join(settings.uploadDir, 'D.HIF'), 'xxxxx'); // same size as the source
   await writeFile(path.join(settings.uploadDir, 'B.HIF'), 'other size');
   await writeFile(path.join(settings.uploadDir, 'C.HIF'), 'other size');
   await writeFile(path.join(settings.uploadDir, 'C (2).HIF'), 'other size');
   const p = await plan({ upload: true });
-  assert.deepEqual(targets(p, 'upload'), ['B (2).HIF', 'C (3).HIF']);
+  assert.deepEqual(targets(p, 'upload'), ['B (2).HIF', 'C (3).HIF', 'D (2).HIF']);
   assert.equal(p.summary.upload.skipped, 1);
-  assert.equal(p.summary.upload.files, 2);
+  assert.equal(p.summary.upload.files, 3);
 });
 
 test('two photos of the same name never share a destination, even with equal size', async (t) => {
@@ -148,7 +149,8 @@ test('two photos of the same name never share a destination, even with equal siz
   const p = await plan({ upload: true });
   assert.equal(new Set(p.jobs.map((j) => j.dst.toLowerCase())).size, 3);
   // After the copies exist, a second run finds all of them.
-  for (const j of p.jobs) await writeFile(j.dst, 'xxxxx');
+  await fs.mkdir(settings.uploadDir);
+  for (const j of p.jobs) await fs.copyFile(j.src, j.dst);
   const again = await plan({ upload: true });
   assert.equal(again.jobs.length, 0);
   assert.equal(again.summary.upload.skipped, 3);
@@ -157,7 +159,7 @@ test('two photos of the same name never share a destination, even with equal siz
 
 test('an existing kept reject is still scheduled for verification', async (t) => {
   const { plan, settings } = await setup(t, ['A.HIF']);
-  await writeFile(path.join(settings.rejectsDir, '2026-12-24/A.HIF'), 'xxxxx');
+  await writeFile(path.join(settings.rejectsDir, '2026-12-24/A.HIF'));
   const p = await plan({ del: true, keepRejects: true }, { A: { reject: true } });
   assert.equal(p.jobs.length, 1);
   assert.equal(p.jobs[0].verifyOnly, true);

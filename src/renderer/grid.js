@@ -41,9 +41,12 @@ export function initGrid() {
     relayout(true);
     root.scrollTop = 0;
   });
-  on('view', () => relayout(true));
+  on('view', () => relayout());
   on('marks', refresh);
-  on('shifts', refresh);
+  on('shifts', () => {
+    refresh();
+    reveal();
+  });
   on('current', () => {
     refresh();
     if (state.mode === 'grid') reveal();
@@ -226,12 +229,17 @@ export function moveRow(delta) {
 }
 
 function onClick(event) {
-  const photo = event.target.closest('.tile')?.photo;
+  let photo = event.target.closest('.tile')?.photo;
   if (!photo) return;
   if (event.shiftKey) extendSelection(photo);
   else if (event.metaKey || event.ctrlKey) {
     if (!state.selection.size && state.current) state.selection.add(state.current.id);
     if (!state.selection.delete(photo.id)) state.selection.add(photo.id);
+    else if (state.selection.size) {
+      const index = state.view.indexOf(photo);
+      const isSelected = (p) => state.selection.has(p.id);
+      photo = state.view.slice(index).find(isSelected) || state.view.slice(0, index).findLast(isSelected);
+    }
     anchor = photo;
   } else {
     state.selection.clear();
@@ -244,8 +252,8 @@ function onClick(event) {
 
 /** Selects everything between the selection start and the given photo. */
 export function extendSelection(photo) {
-  const start = state.view.indexOf(anchor && position.has(anchor) ? anchor : state.current);
-  if (!state.selection.size) anchor = state.view[start];
+  const start = state.view.indexOf(state.selection.size && position.has(anchor) ? anchor : state.current);
+  anchor = state.view[start];
   const end = state.view.indexOf(photo);
   state.selection = new Set(state.view.slice(Math.min(start, end), Math.max(start, end) + 1).map((p) => p.id));
   setCurrent(photo);

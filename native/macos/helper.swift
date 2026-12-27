@@ -29,8 +29,12 @@ func render(src: String, dst: String, maxPx: Int, mode: String) -> (Int, Int, St
   } else {
     opts[kCGImageSourceCreateThumbnailFromImageIfAbsent] = true
   }
-  guard let img = CGImageSourceCreateThumbnailAtIndex(source, 0, opts as CFDictionary) else {
+  guard var img = CGImageSourceCreateThumbnailAtIndex(source, 0, opts as CFDictionary) else {
     return (0, 0, "cannot decode")
+  }
+  if mode == "e" && max(img.width, img.height) < maxPx {
+    opts[kCGImageSourceCreateThumbnailFromImageAlways] = true
+    img = CGImageSourceCreateThumbnailAtIndex(source, 0, opts as CFDictionary) ?? img
   }
   let tmp = dst + ".part"
   guard let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: tmp) as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else {

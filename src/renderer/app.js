@@ -19,6 +19,7 @@ const GAP_CHOICES = [5, 15, 30, 60, 120, 240];
 
 let sources = [];
 let welcomeStatus = '';
+let scanRequest = 0;
 
 // ---- Sources -----------------------------------------------------------------------------------------------------
 
@@ -38,19 +39,24 @@ async function pickFolder() {
 }
 
 async function openSource(path) {
+  const own = ++scanRequest;
   welcomeStatus = t('scanning');
   if (state.mode === 'welcome') drawWelcome();
   document.body.ariaBusy = 'true';
   try {
     const result = await ft.scan(path);
+    if (own !== scanRequest) return;
     setSource(result);
     setMode('grid');
   } catch {
+    if (own !== scanRequest) return;
     showWelcome(t('scanFailed'));
-  } finally {
-    document.body.ariaBusy = 'false';
   }
+  document.body.ariaBusy = 'false';
 }
+
+const isBusy = () => document.body.ariaBusy === 'true';
+const whenIdle = (action) => () => { if (!isBusy()) action(); };
 
 function onSources(list) {
   sources = list;
@@ -93,9 +99,9 @@ function initToolbar() {
     sourceButton,
     h('nav.filters', null, chips),
     h('div.toolbar-right', null, filmSelect, gapSelect, sizeSlider,
-      h('button.quiet.icon-only', { onclick: openTimeShift, title: `${t('shiftButton')} (T)`, aria: t('shiftButton') }, icon('clock')),
+      h('button.quiet.icon-only', { onclick: whenIdle(openTimeShift), title: `${t('shiftButton')} (T)`, aria: t('shiftButton') }, icon('clock')),
       h('button.quiet.icon-only', { onclick: toggleHelp, title: `${t('help')} (?)`, aria: t('help') }, icon('help')),
-      h('button.finish-button', { onclick: openFinish }, t('finish'))));
+      h('button.finish-button', { onclick: whenIdle(openFinish) }, t('finish'))));
   toolbar.after(statusText);
 }
 
@@ -107,6 +113,7 @@ async function updateSettings(patch) {
 
 function drawToolbar() {
   if (!state.source) return;
+  filmSelect.value = state.film;
   sourceButton.replaceChildren(icon(state.source.card ? 'card' : 'folder'), state.source.name);
   for (const chip of chips) {
     const name = chip.dataset.filter;
@@ -252,6 +259,7 @@ async function onKey(event) {
     if (event.key === '?' && document.querySelector('dialog.help[open]')) toggleHelp();
     return;
   }
+  if (isBusy()) return;
   if (state.mode === 'welcome') {
     if (event.key === '?') toggleHelp();
     return;
@@ -298,7 +306,7 @@ async function start() {
   initHelp();
   initTimeShift((count, minutes) => {
     if (count) toast(minutes ? t('shiftDone', count, formatShift(minutes)) : t('shiftCleared'));
-  });
+  }, () => toast(t('shiftFailed')));
   initFinish(({ ejected }) => (ejected ? showWelcome() : openSource(state.source.root)));
   for (const event of ['photos', 'view', 'marks']) on(event, drawToolbar);
   on('photos', drawFilms);
@@ -308,6 +316,7 @@ async function start() {
   });
   document.addEventListener('selectionchanged', drawStatus);
   document.addEventListener('keydown', onKey);
+  document.addEventListener('close', () => onSources(sources), true);
   // Buttons keep no focus, so Space and Enter always act on the photo.
   document.addEventListener('click', (e) => {
     if (!e.target.closest('dialog, #welcome')) e.target.closest('button')?.blur();
@@ -319,8 +328,8 @@ async function start() {
   ft.on('command', (name) => {
     if (document.querySelector('dialog[open]')) return;
     if (name === 'open') pickFolder();
-    if (name === 'shift' && state.mode !== 'welcome') openTimeShift();
-    if (name === 'finish' && state.mode !== 'welcome') openFinish();
+    if (name === 'shift' && state.mode !== 'welcome' && !isBusy()) openTimeShift();
+    if (name === 'finish' && state.mode !== 'welcome' && !isBusy()) openFinish();
     if (name === 'help') toggleHelp();
   });
 

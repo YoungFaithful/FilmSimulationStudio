@@ -26,13 +26,13 @@ async function setup(t, { shifts = { A: 60 }, marks = { A: { raw: true, edit: tr
   const { photos } = await scanSource(root);
   const keyOf = (name) => photos.find((p) => p.name === name).key;
   const byKey = (byName) => Object.fromEntries(Object.entries(byName).map(([name, value]) => [keyOf(name), value]));
-  store.setShifts(Object.entries(shifts).map(([name, minutes]) => ({ key: keyOf(name), minutes })));
+  store.setShifts(root, Object.entries(shifts).map(([name, minutes]) => ({ key: keyOf(name), minutes })));
 
   const plan = (options) => {
-    applyCaptureTimes(photos, {}, store.getShifts());
+    applyCaptureTimes(photos, {}, store.getShifts(root));
     return buildPlan({
       root, photos, marks: byKey(marks), settings, options,
-      history: store.getHistory(), copies: store.getCopies(), shifts: store.getShifts(),
+      history: store.getHistory(), copies: store.getCopies(), shifts: store.getShifts(root),
     });
   };
   const run = (p, params = {}) => runPlan(p, {
@@ -160,11 +160,11 @@ test('second run: corrected copies are recognised although their size differs', 
 
 test('changing, adding or removing a shift later leaves existing copies alone and reports them', async (t) => {
   for (const [first, then] of [[60, -90], [60, 0], [0, 60]]) {
-    const { base, store, keyOf, plan, run } = await setup(t, { shifts: { A: first } });
+    const { base, root, store, keyOf, plan, run } = await setup(t, { shifts: { A: first } });
     const options = { backup: true, upload: true };
     await run(await plan(options));
     const before = await outside(base);
-    store.setShifts([{ key: keyOf('A'), minutes: then }]);
+    store.setShifts(root, [{ key: keyOf('A'), minutes: then }]);
     const p = await plan(options);
     assert.deepEqual(p.jobs, [], `${first} -> ${then}`);
     assert.equal(p.summary.shifted.outdated, 2); // both backup files; what was staged for upload is history
@@ -192,7 +192,7 @@ test('a recorded copy of an original of another size does not count', async (t) 
   const copies = store.getCopies();
   copies.backup[keyOf('A')]['A.RAF'].sourceSize += 1;
   const p = await buildPlan({
-    root, photos, settings, copies, shifts: store.getShifts(), marks: { [keyOf('A')]: { raw: true } }, options: { backup: true },
+    root, photos, settings, copies, shifts: store.getShifts(root), marks: { [keyOf('A')]: { raw: true } }, options: { backup: true },
   });
   assert.deepEqual(p.jobs.filter((j) => j.key === keyOf('A')).map((j) => path.basename(j.dst)), ['A (2).RAF']);
 });
@@ -205,6 +205,7 @@ test('the check after a correction accepts only the exact shift and unchanged pi
   assert.throws(() => assertShifted(before, state({ a: 7_200_000, b: 7_201_000 }), 60), /could not be corrected/, 'shifted twice');
   assert.throws(() => assertShifted(before, state({ a: 3_600_000 }), 60), /could not be corrected/);
   assert.throws(() => assertShifted(before, state({ a: 3_600_000, b: 3_601_000 }, 'x'), 60), /damaged/);
+  assert.throws(() => assertShifted(state({ a: 0 }, null), state({ a: 3_600_000 }, null), 60), /damaged/, 'no hash is no proof');
 });
 
 test('another photo never takes the corrected copy of a photo with the same name for its own', async (t) => {

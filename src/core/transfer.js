@@ -8,10 +8,11 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { constants } = require('node:fs');
 const { createHash } = require('node:crypto');
-const { isInside, dayName } = require('./plan');
+const { isInside, dayName, hashFile } = require('./plan');
 
 const CHUNK_BYTES = 4 * 1024 * 1024;
-// In each kept-rejects folder, one JSON line per file this app put there: { name, since: 'YYYY-MM-DD' }.
+// In each kept-rejects folder, one JSON line per file this app put there:
+// { name, since: 'YYYY-MM-DD', size, mtimeMs }.
 // The folder is named after the day of the photo, so the 30 days have to be counted from `since`.
 const REJECTS_LIST = '.fototresor-rejects';
 const KEEP_REJECTS_DAYS = 30;
@@ -44,6 +45,7 @@ const DAY = /^\d{4}-\d\d-\d\d$/;
 async function runPlan(plan, { root, allowDelete, onProgress, signal, onCopied, shiftDates, now = new Date(), io = {} }) {
   const run = {
     fsp: { ...fs, ...io },
+    root,
     signal,
     onCopied,
     shiftDates,
@@ -140,17 +142,20 @@ async function describeCopy(job, outcome, fsp) {
  * Copies one file so that the final name only ever appears with complete, verified content.
  * @returns {Promise<'copied' | 'existed'>}
  */
-async function copyVerified(job, { fsp, today, shiftDates }, onBytes) {
+async function copyVerified(job, { fsp, root, today, shiftDates }, onBytes) {
   const folder = path.dirname(job.dst);
   await fsp.mkdir(folder, { recursive: true });
+  if (isInside(await fsp.realpath(root), await fsp.realpath(folder))) throw new Error(`Destination lies on the source: ${folder}`);
 
   if (await exists(job.dst, fsp)) {
+    if (await isSameFile(job.src, job.dst, fsp)) throw new Error(`The destination is the original itself: ${job.dst}`);
     const [source, existing] = [await hashFile(job.src, fsp), await hashFile(job.dst, fsp)];
     if (source !== existing) throw new Error(`A different file already exists: ${job.dst}`);
     // An earlier run put it there but did not get to deleting the original: its 30 days start over. A file that
     // is not on the list belongs to the user and must not get onto it.
-    if (job.dest === 'rejects' && (await readRejectsList(folder)).has(path.basename(job.dst))) {
-      await listReject(job.dst, today, fsp);
+    if (job.dest === 'rejects') {
+      const entry = (await readRejectsList(folder)).get(path.basename(job.dst));
+      if (entry && isUnchanged(entry, await fsp.lstat(job.dst))) await listReject(job.dst, today, fsp);
     }
     return 'existed';
   }
@@ -193,8 +198,13 @@ async function correctTime(part, job, fsp, shiftDates) {
   }
 }
 
-const listReject = (file, since, fsp) =>
-  fsp.appendFile(path.join(path.dirname(file), REJECTS_LIST), `${JSON.stringify({ name: path.basename(file), since })}\n`);
+async function listReject(file, since, fsp) {
+  const { size, mtimeMs } = await fsp.lstat(file);
+  const entry = { name: path.basename(file), since, size, mtimeMs };
+  await fsp.appendFile(path.join(path.dirname(file), REJECTS_LIST), `${JSON.stringify(entry)}\n`);
+}
+
+const isUnchanged = (entry, st) => st.isFile() && st.size === entry.size && st.mtimeMs === entry.mtimeMs;
 
 /** Streams the source into `target` and returns the SHA-256 of what was read. */
 async function copyInto(target, job, fsp, onBytes) {
@@ -257,19 +267,9 @@ async function syncFolder(folder, fsp) {
   }
 }
 
-async function hashFile(file, fsp) {
-  const handle = await fsp.open(file, 'r');
-  try {
-    const hash = createHash('sha256');
-    const buffer = Buffer.allocUnsafe(CHUNK_BYTES);
-    for (;;) {
-      const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
-      if (!bytesRead) return hash.digest('hex');
-      hash.update(buffer.subarray(0, bytesRead));
-    }
-  } finally {
-    await handle.close();
-  }
+async function isSameFile(a, b, fsp) {
+  const [first, second] = [await fsp.stat(a, { bigint: true }), await fsp.stat(b, { bigint: true })];
+  return first.dev === second.dev && first.ino === second.ino;
 }
 
 async function exists(file, fsp) {
@@ -365,8 +365,8 @@ async function findObstacle(item, root, { fsp, verifiedRejects }) {
 
 /**
  * Deletes kept rejects that were put aside more than 30 days ago. Only files on the lists written by this app are
- * removed: should `rejectsDir` ever point at an archive that also has day folders, or should the user have saved
- * something in ours, that must stay. Folders go when nothing else is left in them.
+ * removed, and only while size and modification time are those of the copy: should `rejectsDir` ever point at an
+ * archive that also has day folders, or should the user have saved something in ours, that must stay. Folders go when nothing else is left in them.
  *
  * @param {string} rejectsDir
  * @param {Date | number} [now]
@@ -382,24 +382,35 @@ async function purgeOldRejects(rejectsDir, now = new Date()) {
     if (!entry.isDirectory() || !DAY.test(entry.name)) continue;
     const folder = path.join(rejectsDir, entry.name);
     const kept = await readRejectsList(folder);
-    const old = [...kept].filter(([, since]) => since < oldestKept).map(([name]) => name);
-    if (!old.length) continue;
-    for (const name of old) {
-      await unlessMissing(fs.unlink(path.join(folder, name)));
+    const old = [...kept].filter(([, { since }]) => since < oldestKept);
+    const listed = kept.size;
+    let removed = false;
+    for (const [name, entry] of old) {
+      const file = path.join(folder, name);
+      try {
+        const st = await unlessMissing(fs.lstat(file));
+        if (st && isUnchanged(entry, st)) {
+          await fs.unlink(file);
+          removed = true;
+        }
+      } catch {
+        continue;
+      }
       kept.delete(name);
     }
+    if (kept.size === listed) continue;
     // The list is updated last, so that an interrupted purge continues next time.
     await writeRejectsList(folder, kept);
     if (!kept.size) await removeIfEmpty(folder);
-    purged.push(folder);
+    if (removed) purged.push(folder);
   }
   return purged;
 }
 
 /**
- * File name -> day it was put aside (the latest, when listed repeatedly). Skips lines cut off by a crash and
+ * File name -> day it was put aside (the latest, when listed repeatedly), size and modification time. Skips lines cut off by a crash and
  * anything that would lead out of the folder.
- * @returns {Promise<Map<string, string>>}
+ * @returns {Promise<Map<string, { since: string, size?: number, mtimeMs?: number }>>}
  */
 async function readRejectsList(folder) {
   const text = await unlessMissing(fs.readFile(path.join(folder, REJECTS_LIST), 'utf8')) || '';
@@ -407,9 +418,9 @@ async function readRejectsList(folder) {
   for (const line of text.split('\n')) {
     let entry;
     try { entry = JSON.parse(line); } catch { continue; }
-    const { name, since } = entry || {};
+    const { name, since, size, mtimeMs } = entry || {};
     const isPlainName = typeof name === 'string' && name && name === path.basename(name) && name !== '.' && name !== '..';
-    if (isPlainName && DAY.test(since) && !(kept.get(name) > since)) kept.set(name, since);
+    if (isPlainName && DAY.test(since) && !(kept.get(name)?.since > since)) kept.set(name, { since, size, mtimeMs });
   }
   return kept;
 }
@@ -417,7 +428,7 @@ async function readRejectsList(folder) {
 async function writeRejectsList(folder, kept) {
   const file = path.join(folder, REJECTS_LIST);
   if (!kept.size) return fs.unlink(file);
-  await fs.writeFile(`${file}.tmp`, [...kept].map(([name, since]) => `${JSON.stringify({ name, since })}\n`).join(''));
+  await fs.writeFile(`${file}.tmp`, [...kept].map(([name, entry]) => `${JSON.stringify({ name, ...entry })}\n`).join(''));
   await fs.rename(`${file}.tmp`, file);
 }
 

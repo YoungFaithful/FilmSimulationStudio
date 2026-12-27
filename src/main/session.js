@@ -1,7 +1,7 @@
 'use strict';
 
 const path = require('node:path');
-const { scanSource, applyCaptureTimes, setCaptureTime } = require('../core/scan');
+const { scanSource, applyCaptureTimes, setCaptureTime, photoKey } = require('../core/scan');
 const { buildPlan, isInside } = require('../core/plan');
 const { runPlan } = require('../core/transfer');
 const { listSources, eject } = require('../core/volumes');
@@ -34,7 +34,7 @@ class Session {
     const [{ root: absRoot, photos }, sources] = await Promise.all([scanSource(root), listSources()]);
     if (number !== this.scanNumber) throw new Error('superseded by a newer scan');
     const cache = this.store.getMetaCache();
-    applyCaptureTimes(photos, cache, this.store.getShifts());
+    applyCaptureTimes(photos, cache, this.store.getShifts(absRoot));
     const card = sources.find((s) => s.isCard && isInside(s.path, absRoot));
     this.source = {
       number, root: absRoot, photos,
@@ -45,7 +45,7 @@ class Session {
     setImmediate(() => this.#readAhead(this.source));
     return {
       root: absRoot, name: this.source.name, card: this.source.card, scan: number,
-      photos: photos.map(toLite), marks: this.#marksOf(photos), history: this.store.getHistory(),
+      photos: photos.map(toLite), marks: this.#marksOf(absRoot, photos), history: this.store.getHistory(),
     };
   }
 
@@ -76,7 +76,7 @@ class Session {
     const unknown = [];
     source.photos.forEach((photo) => (cache[photo.key] ? known : unknown).push(photo));
     const push = (photos, metas) => {
-      const shifts = this.store.getShifts();
+      const shifts = this.store.getShifts(source.root);
       this.send('meta', photos.map((photo, i) => {
         // The ids stay as they are: the renderer sorts by time itself.
         setCaptureTime(photo, metas[i], shifts[photo.key]);
@@ -99,14 +99,17 @@ class Session {
     await this.previews.warm(others, current);
   }
 
-  #marksOf(photos) {
-    const all = this.store.getMarks();
+  #marksOf(root, photos) {
+    const all = this.store.getMarks(root);
     return Object.fromEntries(photos.filter((p) => all[p.key]).map((p) => [p.key, all[p.key]]));
   }
 
   setMarks(changes) {
-    const keys = new Set(this.source?.photos.map((p) => p.key));
-    this.store.setMarks(changes.filter((c) => keys.has(c.key)));
+    if (!this.source) return;
+    const photos = new Map(this.source.photos.map((p) => [p.key, p]));
+    const known = changes.filter((c) => photos.has(c.key));
+    const outdated = known.map((c) => photoKey(photos.get(c.key))).filter((key, i) => key !== known[i].key);
+    this.store.setMarks(this.source.root, [...outdated.map((key) => ({ key, mark: null })), ...known]);
   }
 
   /**
@@ -117,9 +120,9 @@ class Session {
    */
   setTimeShift(ids, minutes) {
     if (!this.source) throw new Error('no source is open');
-    const { photos } = this.source;
+    const { root, photos } = this.source;
     const cache = this.store.getMetaCache();
-    this.store.setShifts(ids.map((id) => ({ key: photos[id].key, minutes })));
+    this.store.setShifts(root, ids.map((id) => ({ key: photos[id].key, minutes })));
     for (const id of ids) setCaptureTime(photos[id], cache[photos[id].key], minutes);
     const byName = (a, b) => (a.name < b.name ? 1 : a.name > b.name ? -1 : 0);
     return [...photos].sort((a, b) => b.time - a.time || byName(a, b)).map(toLite);
@@ -130,10 +133,10 @@ class Session {
     return buildPlan({
       root: this.source.root,
       photos: this.source.photos,
-      marks: this.store.getMarks(),
+      marks: this.store.getMarks(this.source.root),
       history: this.store.getHistory(),
       copies: this.store.getCopies(),
-      shifts: this.store.getShifts(),
+      shifts: this.store.getShifts(this.source.root),
       settings: this.getSettings(),
       options,
     });
@@ -147,7 +150,7 @@ class Session {
 
   /**
    * Runs exactly what the summary showed. Anything that deletes needs the native confirmation first.
-   * @returns {Promise<{ status: 'done' | 'cancelled' | 'changed', result?: object }>}
+   * @returns {Promise<{ status: 'done' | 'cancelled' | 'changed', result?: object, saveError?: string }>}
    */
   async runPlan(options) {
     if (this.run) throw new Error('already running');
@@ -165,12 +168,15 @@ class Session {
         allowDelete,
         signal: controller.signal,
         onProgress: throttle((p) => this.send('progress', p), PROGRESS_INTERVAL_MS),
-        onCopied: (job) => this.store.addCopy(job),
+        onCopied: async (job) => {
+          this.store.addCopy(job);
+          await this.store.flush();
+        },
         shiftDates: this.metaReader.shiftDates,
       });
-      this.store.setMarks(result.deletedKeys.map((key) => ({ key, mark: null })));
-      await this.store.flush();
-      return { status: 'done', result };
+      this.store.setMarks(source.root, result.deletedKeys.map((key) => ({ key, mark: null })));
+      const saveError = await this.store.flush().then(() => undefined, (err) => err.message);
+      return { status: 'done', result, saveError };
     } finally {
       this.run = null;
     }

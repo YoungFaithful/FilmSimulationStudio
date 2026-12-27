@@ -12,15 +12,21 @@ const MARK_FLAGS = ['reject', 'keep', 'raw', 'edit'];
 
 function createStore(dir) {
   fs.mkdirSync(dir, { recursive: true });
-  const settings = jsonFile(path.join(dir, 'settings.json'));
-  const marks = jsonFile(path.join(dir, 'marks.json'));
-  const history = jsonFile(path.join(dir, 'history.json'));
-  const shifts = jsonFile(path.join(dir, 'shifts.json'));
-  const copies = jsonFile(path.join(dir, 'copies.json'));
-  const metaCache = jsonFile(path.join(dir, 'meta-cache.json'));
+  const damaged = {};
+  const open = (name) => jsonFile(path.join(dir, `${name}.json`), (keptAs) => { damaged[name] = keptAs; });
+  const settings = open('settings');
+  const marks = open('marks');
+  const history = open('history');
+  const shifts = open('shifts');
+  const copies = open('copies');
+  const metaCache = open('meta-cache');
   refreshTimes(metaCache.data);
+  dropFlatFormat(marks);
+  dropFlatFormat(shifts);
 
   const store = {
+    damagedFiles: () => ({ ...damaged }),
+
     getSettings: () => ({ ...settings.data }),
     setSettings(patch) {
       Object.assign(settings.data, patch);
@@ -28,14 +34,16 @@ function createStore(dir) {
       return { ...settings.data };
     },
 
-    getMarks: () => ({ ...marks.data }),
-    /** @param {{ key: string, mark: object | null }[]} changes  null (or an empty mark) clears */
-    setMarks(changes) {
+    getMarks: (root) => ({ ...marks.data[root] }),
+    /** @param {string} root source folder @param {{ key: string, mark: object | null }[]} changes  null (or an empty mark) clears */
+    setMarks(root, changes) {
+      const ofRoot = (marks.data[root] ??= {});
       for (const { key, mark } of changes) {
         const clean = cleanMark(mark);
-        if (clean) marks.data[key] = clean;
-        else delete marks.data[key];
+        if (clean) ofRoot[key] = clean;
+        else delete ofRoot[key];
       }
+      if (!Object.keys(ofRoot).length) delete marks.data[root];
       marks.changed();
     },
 
@@ -61,17 +69,19 @@ function createStore(dir) {
     /** { [dest]: { [key]: { [file name on the source]: { dst, sourceSize, size, shiftMin } } } } */
     getCopies: () => structuredClone(copies.data),
 
-    /** { [key]: minutes }, corrections of the camera clock */
-    getShifts: () => ({ ...shifts.data }),
-    /** @param {{ key: string, minutes: number | null }[]} changes  0 or null clears */
-    setShifts(changes) {
+    /** { [key]: minutes }, corrections of the camera clock in one source folder */
+    getShifts: (root) => ({ ...shifts.data[root] }),
+    /** @param {string} root source folder @param {{ key: string, minutes: number | null }[]} changes  0 or null clears */
+    setShifts(root, changes) {
       for (const { minutes } of changes) {
         if (minutes !== null && !Number.isInteger(minutes)) throw new TypeError(`Not a number of minutes: ${minutes}`);
       }
+      const ofRoot = (shifts.data[root] ??= {});
       for (const { key, minutes } of changes) {
-        if (minutes) shifts.data[key] = minutes;
-        else delete shifts.data[key];
+        if (minutes) ofRoot[key] = minutes;
+        else delete ofRoot[key];
       }
+      if (!Object.keys(ofRoot).length) delete shifts.data[root];
       shifts.changed();
     },
 
@@ -98,6 +108,10 @@ function refreshTimes(cache) {
   }
 }
 
+function dropFlatFormat(file) {
+  if (!Object.keys(file.data).every((root) => path.isAbsolute(root))) file.data = {};
+}
+
 /** Keeps known flags only. A contradictory mark counts as "keep": when in doubt, do not delete. */
 function cleanMark(mark) {
   const clean = Object.fromEntries(MARK_FLAGS.filter((f) => mark?.[f] === true).map((f) => [f, true]));
@@ -105,13 +119,13 @@ function cleanMark(mark) {
   return Object.keys(clean).length ? clean : null;
 }
 
-function jsonFile(file) {
+function jsonFile(file, onDamaged) {
   let timer = null;
   let dirty = false;
   let writing = Promise.resolve();
 
   const self = {
-    data: load(file),
+    data: load(file, onDamaged),
     changed() {
       dirty = true;
       // A failed background write keeps the data dirty: the next change or flush() tries again.
@@ -137,7 +151,7 @@ function jsonFile(file) {
   return self;
 }
 
-function load(file) {
+function load(file, onDamaged) {
   let text;
   try {
     text = fs.readFileSync(file, 'utf8');
@@ -150,7 +164,9 @@ function load(file) {
     if (data && typeof data === 'object' && !Array.isArray(data)) return data;
   } catch { /* handled below */ }
   // Damaged file: start empty, but keep the old one for inspection.
-  fs.renameSync(file, `${file}.corrupt-${Date.now()}`);
+  const keptAs = `${file}.corrupt-${Date.now()}`;
+  fs.renameSync(file, keptAs);
+  onDamaged(keptAs);
   return {};
 }
 

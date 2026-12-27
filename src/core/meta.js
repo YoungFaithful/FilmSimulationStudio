@@ -112,7 +112,7 @@ function assertShifted(before, after, minutes) {
   if (after.dates.size !== before.dates.size || ![...before.dates].every(isShifted)) {
     throw new Error('The capture time could not be corrected');
   }
-  if (after.hash !== before.hash) throw new Error('Correcting the capture time damaged the picture data');
+  if (!before.hash || after.hash !== before.hash) throw new Error('Correcting the capture time damaged the picture data');
 }
 
 /** Clock reading of an ExifTool date as a plain number for comparisons; null when it is no date or was never set. */

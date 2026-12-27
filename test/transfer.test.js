@@ -284,18 +284,77 @@ test('a .part file on the source is never removed, not even through a symlink', 
   }
 });
 
-test('kept reject of equal size but different content: nothing deleted', async (t) => {
-  const { settings, plan, root, unlinked } = await setup(t);
-  const { photos } = await scanSource(root);
+test('kept reject of equal size but different content: the photo gets a copy of its own', async (t) => {
+  const { settings, plan, root, photos } = await setup(t);
+  const day = path.join(settings.rejectsDir, '2026-12-24');
+  await writeFile(path.join(day, 'BAD.HIF'), 'CONTENT OF DCIM/BAD.HIF');
   const bad = photos.find((p) => p.name === 'BAD');
-  await writeFile(path.join(settings.rejectsDir, '2026-12-24/BAD.HIF'), 'CONTENT OF DCIM/BAD.HIF');
+  const fresh = await buildPlan({ root, photos, marks: { [bad.key]: { reject: true } }, settings, options: ALL });
+  const result = await runPlan(fresh, { root, allowDelete: true });
+  assert.deepEqual([result.failed, result.deleted], [[], plan.deletes.length]);
+  assert.equal(await fs.readFile(path.join(day, 'BAD.HIF'), 'utf8'), 'CONTENT OF DCIM/BAD.HIF');
+  assert.equal(await fs.readFile(path.join(day, 'BAD (2).HIF'), 'utf8'), 'content of DCIM/BAD.HIF');
+});
+
+test('kept reject that changes between plan and run: nothing deleted', async (t) => {
+  const { settings, root, photos } = await setup(t);
+  const kept = await writeFile(path.join(settings.rejectsDir, '2026-12-24/BAD.HIF'), 'content of DCIM/BAD.HIF');
+  const bad = photos.find((p) => p.name === 'BAD');
   const fresh = await buildPlan({ root, photos, marks: { [bad.key]: { reject: true } }, settings, options: ALL });
   assert.ok(fresh.jobs.some((j) => j.verifyOnly));
+  await writeFile(kept, 'CONTENT OF DCIM/BAD.HIF');
   const result = await runPlan(fresh, { root, allowDelete: true });
   assert.equal(result.failed.length, 1);
   assert.equal(result.deleted, 0);
-  assert.deepEqual(unlinked, []);
-  assert.equal((await tree(root)).length, plan.deletes.length + 2);
+  assert.deepEqual(await tree(root), CARD);
+});
+
+/** Each returns the folder to open as source and the rejects folder; both lead to the same BAD.HIF. */
+const sameFile = {
+  'the source is a day folder of the kept rejects': async (base) => ({ root: path.join(base, 'Rejects/2026-12-24') }),
+  'the source is a symlink to such a day folder': async (base) => {
+    await fs.symlink(path.join(base, 'Rejects/2026-12-24'), path.join(base, 'link'));
+    return { root: path.join(base, 'link') };
+  },
+  'the day folder of the kept rejects is a symlink to the source': async (base) => {
+    await fs.mkdir(path.join(base, 'other'));
+    await fs.symlink(path.join(base, 'Rejects/2026-12-24'), path.join(base, 'other/2026-12-24'));
+    return { root: path.join(base, 'Rejects/2026-12-24'), rejectsDir: path.join(base, 'other') };
+  },
+  'the rejects folder is spelled in other letter case': async (base) => ({
+    root: path.join(base, 'Rejects/2026-12-24'), rejectsDir: path.join(base, 'REJECTS'),
+  }),
+  'the kept reject is a hard link to the source': async (base) => {
+    await fs.mkdir(path.join(base, 'other/2026-12-24'), { recursive: true });
+    await fs.link(path.join(base, 'Rejects/2026-12-24/BAD.HIF'), path.join(base, 'other/2026-12-24/BAD.HIF'));
+    return { root: path.join(base, 'Rejects/2026-12-24'), rejectsDir: path.join(base, 'other') };
+  },
+};
+for (const [name, arrange] of Object.entries(sameFile)) {
+  test(`a photo is never its own copy: ${name}`, async (t) => {
+    const base = await tempDir(t);
+    const original = await writeFile(path.join(base, 'Rejects/2026-12-24/BAD.HIF'));
+    const { root, rejectsDir = path.join(base, 'Rejects') } = await arrange(base);
+    if (!(await fs.stat(rejectsDir).catch(() => null))) return t.skip('case-sensitive file system');
+    const { photos } = await scanSource(root);
+    const plan = await buildPlan({
+      root, photos, marks: { [photos[0].key]: { reject: true } }, settings: { rejectsDir }, options: { del: true, keepRejects: true },
+    });
+    const result = await runPlan(plan, { root, allowDelete: true });
+    assert.equal(result.failed.length, 1);
+    assert.equal(result.deleted, 0);
+    assert.equal(await fs.readFile(original, 'utf8'), 'BAD.HIF');
+  });
+}
+
+test('a day folder that is a symlink into the source gets no copies', async (t) => {
+  const { base, root, run, unlinked } = await setup(t);
+  await fs.mkdir(path.join(root, 'EMPTY'));
+  await fs.mkdir(path.join(base, 'backup/2026'), { recursive: true });
+  await fs.symlink(path.join(root, 'EMPTY'), path.join(base, 'backup/2026/2026-12-24'));
+  const result = await run();
+  assert.deepEqual([result.failed.length, result.deleted, unlinked], [2, 0, []]);
+  assert.deepEqual(await tree(root), CARD);
 });
 
 test('one missing reject copy is enough to keep the pair', async (t) => {
@@ -360,6 +419,19 @@ test('a card that refuses the first unlink keeps the pair', async (t) => {
   assert.deepEqual(await tree(root), CARD);
 });
 
+test('a file that changes after the pair was checked is not unlinked', async (t) => {
+  const { root, run, unlinked } = await setup(t, DEL_ONLY);
+  const raw = path.join(root, 'DCIM/BAD.RAF');
+  const unlink = async (file) => {
+    if (file.endsWith('BAD.HIF')) await fs.utimes(raw, new Date(), new Date());
+    return fs.unlink(file);
+  };
+  const result = await run({ io: { unlink } });
+  assert.deepEqual(result.deleteSkipped, [{ path: raw, reason: 'changed' }]);
+  assert.deepEqual([result.deleted, result.deletedKeys, unlinked], [1, [], ['DCIM/BAD.HIF']]);
+  assert.equal(await fs.readFile(raw, 'utf8'), 'content of DCIM/BAD.RAF');
+});
+
 test('re-check: path outside the source, directly, by "..", or through a symlinked folder', async (t) => {
   const { base, root, plan, run } = await setup(t, DEL_ONLY);
   const outside = await writeFile(path.join(base, 'private/A.HIF'), 'mine');
@@ -421,7 +493,7 @@ test('a kept photo that lost its unmarked RAW is not reported as deleted', async
 test('purge counts from the day a file was put aside, not from the day of the photo', async (t) => {
   const dir = await tempDir(t);
   const LIST = '.fototresor-rejects';
-  const entry = (name, since) => `${JSON.stringify({ name, since })}\n`;
+  const entry = (name, since) => `${JSON.stringify({ name, since, size: name.length, mtimeMs: DEFAULT_TIME.getTime() })}\n`;
   const put = async (folder, names, list) => {
     for (const name of names) await writeFile(path.join(dir, folder, name));
     if (list) await writeFile(path.join(dir, folder, LIST), list);
@@ -466,4 +538,29 @@ test('the 30 days start over when an earlier copy is used again; files of the us
   assert.deepEqual(await purgeOldRejects(settings.rejectsDir, NOW), []);
   await purgeOldRejects(settings.rejectsDir, new Date(2027, 5, 1));
   assert.deepEqual(await tree(day), ['BAD.RAF']);
+});
+
+test('purge leaves files alone that are not the ones put aside', async (t) => {
+  const { settings, run } = await setup(t);
+  await run();
+  const day = path.join(settings.rejectsDir, '2026-12-24');
+  await writeFile(path.join(day, 'BAD.RAF'), 'CONTENT OF DCIM/BAD.RAF', new Date(2026, 11, 28)); // edited, same size
+  await writeFile(path.join(day, 'OLD.HIF'));
+  await fs.appendFile(path.join(day, '.fototresor-rejects'), '{"name":"OLD.HIF","since":"2026-01-01"}\n'); // written by an earlier version
+  assert.deepEqual(await purgeOldRejects(settings.rejectsDir, new Date(2027, 5, 1)), [day]);
+  assert.deepEqual(await tree(day), ['BAD.RAF', 'OLD.HIF']);
+});
+
+test('purge: a folder that cannot be changed stays listed and does not stop the others', async (t) => {
+  const { settings, run } = await setup(t);
+  await run();
+  const day = path.join(settings.rejectsDir, '2026-12-24');
+  const later = path.join(settings.rejectsDir, '2026-12-25');
+  await fs.cp(day, later, { recursive: true, preserveTimestamps: true });
+  const before = await tree(day);
+  await fs.chmod(day, 0o555);
+  const purged = await purgeOldRejects(settings.rejectsDir, new Date(2027, 5, 1)).finally(() => fs.chmod(day, 0o755));
+  assert.deepEqual(purged, [later]);
+  assert.deepEqual(await tree(day), before);
+  assert.deepEqual(await purgeOldRejects(settings.rejectsDir, new Date(2027, 5, 1)), [day]);
 });

@@ -9,7 +9,7 @@ test('colour film simulations come from FilmMode', () => {
   const expected = {
     0x000: 'Provia', 0x120: 'Astia', 0x200: 'Velvia', 0x400: 'Velvia', 0x500: 'Pro Neg. Std', 0x501: 'Pro Neg. Hi',
     0x600: 'Classic Chrome', 0x700: 'Eterna', 0x800: 'Classic Negative', 0x900: 'Eterna Bleach Bypass',
-    0xa00: 'Nostalgic Neg', 0xb00: 'Reala ACE',
+    0xa00: 'Nostalgic Neg', 0xb00: 'Reala ACE', 0xc00: 'Forte Chrome',
   };
   for (const [raw, name] of Object.entries(expected)) assert.equal(fuji.filmSimulation(Number(raw), 0), name);
 });

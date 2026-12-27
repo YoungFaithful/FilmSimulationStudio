@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Decides what a run would copy and delete. Reads the destinations (stat/statfs), changes nothing.
+ * Decides what a run would copy and delete. Reads the destinations (stat/statfs, contents only to compare), changes nothing.
  *
  * @typedef {'backup'|'upload'|'edit'|'rejects'} Dest
  * @typedef {{ dest: Dest, key: string, src: string, name: string, dst: string, size: number, mtimeMs: number,
@@ -19,9 +19,11 @@
  */
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const { shiftTime } = require('./wall-clock');
 
 const DESTS = ['backup', 'upload', 'edit', 'rejects'];
+const CHUNK_BYTES = 4 * 1024 * 1024;
 const COUNTER_BY_KIND = { image: 'images', raw: 'raws', video: 'videos' };
 
 /**
@@ -67,7 +69,7 @@ async function buildPlan({ root, photos: scanned, marks = {}, history = {}, copi
       if (place.duplicate) continue;
       if (place.exists) stats.skipped += 1;
       else count(stats, file);
-      // Before a file is deleted, "same name and size" is not proof enough that its copy is good.
+      // Before a file is deleted, its copy is compared once more in the run itself.
       if (!place.exists || dest === 'rejects') plan.jobs.push(toJob(dest, photo, file, place));
     }
     targets.push({ dest, device: target.device, stats });
@@ -170,7 +172,7 @@ async function findRecorded(items, byKey = {}, dir) {
 
 /**
  * Finds the final path in `folder`: the plain name, or ` (2)`, ` (3)` ... when that is taken by something else.
- * An existing file of the same size counts as this file, already copied. Two files of the SAME plan never share
+ * An existing file with the same content counts as this file, already copied. Two files of the SAME plan never share
  * a path, whatever their size.
  */
 async function findPlace(folder, name, file, claimed) {
@@ -182,9 +184,29 @@ async function findPlace(folder, name, file, claimed) {
     if (claimed.get(claim) === file.path) return { duplicate: true };
     if (claimed.has(claim)) continue;
     const existing = await lstatOrNull(dst);
-    if (existing && !(existing.isFile() && existing.size === file.size)) continue;
+    if (existing && !(existing.isFile() && existing.size === file.size && (await hasSameContent(file.path, dst)))) continue;
     claimed.set(claim, file.path);
     return { dst, exists: Boolean(existing) };
+  }
+}
+
+async function hasSameContent(source, copy) {
+  const [expected, actual] = [await hashFile(source, fs).catch(() => null), await hashFile(copy, fs).catch(() => null)];
+  return expected !== null && expected === actual;
+}
+
+async function hashFile(file, fsp) {
+  const handle = await fsp.open(file, 'r');
+  try {
+    const hash = createHash('sha256');
+    const buffer = Buffer.allocUnsafe(CHUNK_BYTES);
+    for (;;) {
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, null);
+      if (!bytesRead) return hash.digest('hex');
+      hash.update(buffer.subarray(0, bytesRead));
+    }
+  } finally {
+    await handle.close();
   }
 }
 
@@ -270,4 +292,4 @@ async function lstatOrNull(file) {
   }
 }
 
-module.exports = { buildPlan, isInside, dayName };
+module.exports = { buildPlan, isInside, dayName, hashFile };

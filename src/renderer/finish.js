@@ -10,7 +10,12 @@ let options = {};
 let summary = null;
 let request = 0;
 let busy = false;
+let goButton = null;
 let onFinished = () => {};
+
+function blockEscape(event) {
+  if (busy && event.key === 'Escape') event.preventDefault();
+}
 
 /** @param {(outcome: { ejected: boolean }) => void} finished called after a run once the result is closed */
 export function initFinish(finished) {
@@ -18,8 +23,9 @@ export function initFinish(finished) {
   document.body.append(dialog);
   dialog.addEventListener('cancel', (event) => {
     event.preventDefault();
-    if (!busy) dialog.close();
+    if (!busy) dialog.querySelector('footer .primary').click();
   });
+  dialog.addEventListener('close', () => document.removeEventListener('keydown', blockEscape, true));
 }
 
 export function openFinish() {
@@ -33,6 +39,7 @@ export function openFinish() {
   };
   summary = null;
   renderSummary();
+  document.addEventListener('keydown', blockEscape, true);
   dialog.showModal();
   dialog.querySelector('footer .primary').focus(); // showModal() would pick the first checkbox
   refresh();
@@ -41,6 +48,7 @@ export function openFinish() {
 async function refresh(note = '') {
   const own = ++request;
   dialog.classList.add('calculating');
+  goButton.disabled = true;
   let next = null;
   let failed = false;
   try {
@@ -128,7 +136,7 @@ function deleteStep() {
         del.files ? h('strong', null, t('delSummary', del.files, del.photos, formatBytes(del.bytes))) : h('span.dim', null, t('delNothing')))),
     options.del && h('div.step-body', null,
       check('keepRejects', t('keepRejects')),
-      options.keepRejects && rejects?.files > 0 && folderRow('rejectsDir', rejects),
+      options.keepRejects && del?.files > 0 && folderRow('rejectsDir', rejects),
       check('delUnmarkedRaw', t('delUnmarkedRaw')),
       h('p.note', null, t('delNote'))));
 }
@@ -140,7 +148,7 @@ function renderSummary(note = '') {
   const hasVideo = state.photos.some((p) => p.video);
   const cancel = h('button.primary', { onclick: () => dialog.close() }, t('cancel'));
   const label = deletes ? t(jobs ? 'goCopyDelete' : 'goDelete') : t('goCopy');
-  const go = h(`button${deletes ? '.danger' : ''}`, { onclick: run, disabled: !summary || summary.blocked || (!jobs && !deletes) }, label);
+  goButton = h(`button${deletes ? '.danger' : ''}`, { onclick: run, disabled: !summary || summary.blocked || (!jobs && !deletes) }, label);
   dialog.replaceChildren(
     h('header', null, h('h2', null, t('finishTitle')), h('p.dim', null, t('finishLead', state.source.name), ' · ', t('photos', state.photos.length))),
     h('div.sheet-body', null,
@@ -152,13 +160,14 @@ function renderSummary(note = '') {
       copyStep('edit', t('stepEdit'), 'editDir'),
       deleteStep(),
       (summary?.warnings || []).map((w) => h('p.warning', null, icon('warn'), problemText(w)))),
-    h('footer', null, h('p.note', null, summary ? t('hiddenNote') : note ? '' : t('calculating')), go, cancel));
+    h('footer', null, h('p.note', null, summary ? t('hiddenNote') : note ? '' : t('calculating')), goButton, cancel));
   const again = focused && dialog.querySelector(`[data-option="${focused}"]`);
   (again || cancel).focus();
 }
 
 async function run() {
   busy = true;
+  request++;
   dialog.querySelectorAll('button, input').forEach((el) => (el.disabled = true));
   let outcome;
   let error = null;
@@ -174,7 +183,7 @@ async function run() {
   progressView = null;
   if (outcome?.status === 'cancelled') return renderSummary();
   if (outcome?.status === 'changed') return refresh(t('planChanged'));
-  renderResult(outcome?.result, error);
+  renderResult(outcome?.result, error, outcome?.saveError);
 }
 
 let progressView = null;
@@ -208,14 +217,15 @@ function renderProgress(p) {
   progressView.file.textContent = p.file || '';
 }
 
-function renderResult(result, error) {
+function renderResult(result, error, saveError) {
   const failed = result?.failed || [];
   const notDeleted = result?.deleteSkipped || [];
   const wantedDelete = Boolean(options.del && summary?.del?.files);
-  const heading = result?.aborted ? 'resultAborted' : error || failed.length || notDeleted.length ? 'resultFailed' : 'resultOk';
+  const heading = result?.aborted ? 'resultAborted' : error || saveError || failed.length || notDeleted.length ? 'resultFailed' : 'resultOk';
   const count = (value) => (Array.isArray(value) ? value.length : value || 0);
   const lines = [];
   if (error) lines.push(h('p.warning', null, icon('warn'), error.message || t('unknownError')));
+  if (saveError) lines.push(h('p.warning', null, icon('warn'), t('saveFailed', saveError)));
   if (result) {
     lines.push(h('p.result-line', null, icon('keep'), t('resCopied', count(result.copied))));
     if (count(result.skipped)) lines.push(h('p.result-line.dim', null, t('resSkipped', count(result.skipped))));

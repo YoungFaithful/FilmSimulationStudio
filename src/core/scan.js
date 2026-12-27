@@ -109,7 +109,8 @@ const primaryFile = (photo) => photo.image || photo.raw || photo.video;
  * The modification time is available on every scan and the camera never changes it.
  *
  * Known limit: on FAT32 cards (32 GB and smaller) the reported modification time shifts with the computer's
- * time zone. Then a key no longer matches and the photo appears unmarked, which means "kept": the safe side.
+ * time zone. Then a key no longer matches and the photo appears unmarked, which means "kept": the safe side, except
+ * with the option `delUnmarkedRaw`, which deletes the RAW of a photo that lost its RAW or edit mark this way.
  */
 function photoKey(photo) {
   const primary = primaryFile(photo);

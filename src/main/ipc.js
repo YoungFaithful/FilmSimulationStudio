@@ -5,6 +5,7 @@ const { execFile } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { fileURLToPath } = require('node:url');
 const { listSources } = require('../core/volumes');
 
 const GOOGLE_PHOTOS_URL = 'https://photos.google.com/';
@@ -30,13 +31,13 @@ function check(condition, what) {
  * the user did not pick: paths must come from the source list or from a native folder dialog.
  * @param {object} deps
  * @param {Electron.BrowserWindow} deps.window
- * @param {string} deps.pageUrl the only page allowed to call
+ * @param {string} deps.page file path of the only page allowed to call
  * @param {import('./session').Session} deps.session
  * @param {string} deps.playbackDir holds the one video that was last opened in another player
  */
-function registerIpc({ window, pageUrl, session, store, getSettings, info, allowedPaths, playbackDir }) {
+function registerIpc({ window, page, session, store, getSettings, info, allowedPaths, playbackDir }) {
   const handle = (name, fn) => ipcMain.handle(`ft:${name}`, (event, ...args) => {
-    const trusted = event.sender === window.webContents && event.senderFrame?.url.split(/[?#]/)[0] === pageUrl;
+    const trusted = event.sender === window.webContents && isPage(event.senderFrame, page);
     if (!trusted) throw new Error('not allowed');
     return fn(...args);
   });
@@ -136,6 +137,14 @@ function registerIpc({ window, pageUrl, session, store, getSettings, info, allow
     const problem = await shell.openPath(copy);
     if (problem) throw new Error(problem);
   });
+}
+
+function isPage(frame, page) {
+  try {
+    return fileURLToPath(frame.url) === page;
+  } catch {
+    return false;
+  }
 }
 
 async function clearFolder(dir) {
