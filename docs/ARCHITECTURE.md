@@ -35,6 +35,7 @@ Plain JavaScript (CommonJS in core/main, ES modules in the renderer) with JSDoc 
 | `meta.js` | Capture data via ExifTool (`exiftool-vendored`): time, lens, exposure, film simulation, rating |
 | `fuji.js` | Pure mapping from raw MakerNote values to display names (film simulation etc.) |
 | `store.js` | Small JSON stores in the user-data folder (settings, marks, history), atomic writes |
+| `legacy.js` | Names of version 0.1.0 and the one-time carry-over of its stores |
 | `plan.js` | Photos + marks + history + options -> plan (copy jobs, delete list, totals); reads destinations, changes nothing |
 | `transfer.js` | Execute a plan: copy to `.part`, hash, fsync, re-read and compare, rename; then delete |
 | `volumes.js` | Find memory cards (folders containing `DCIM`), eject |
@@ -111,7 +112,8 @@ plus the folders from settings (`backupDir`, `uploadDir`, `editDir`, `rejectsDir
 - **Purge** on app start: `.filmsimulationstudio-rejects` in each of these folders lists the files the app put there and since
   when, with size and modification time. Only listed files that still have exactly these are removed, 30 days after
   they were put aside (not after they were taken). Others, and entries of older lists without these fields, are dropped
-  from the list and the file stays. A file that cannot be deleted stays listed and does not stop the clean-up, nor does
+  from the list and the file stays. A list with the name used by version 0.1.0 is read as well and replaced by the new
+  one when the folder is next purged. A file that cannot be deleted stays listed and does not stop the clean-up, nor does
   a folder whose list cannot be read or written. A run waits until the purge has finished.
 - A destination file with the same name and the same content (equal size, then SHA-256) counts as already there
   (skipped). Same name, different content: the new copy gets a ` (2)`, ` (3)` ... suffix. Nothing is ever overwritten.
@@ -213,6 +215,13 @@ Metadata for all photos is read in the background after a scan and pushed in bat
   hidden by the current filter. Cancel is the default.
 - UI strings in German and English (`i18n.js`), chosen from the system locale.
 - File names and metadata are inserted with `textContent`, never `innerHTML`.
+
+## Carry-over from version 0.1.0
+
+The app had another name then. On the first start under the new name, `legacy.js` copies `settings`, `marks`, `history`,
+`shifts` and `copies` from the old user-data folder next to the new one; caches are rebuilt. The old folder is not
+changed. "First start" means that the new folder holds no store yet. Destination folders the user had chosen stay as
+they are; the defaults, which are never stored, are now below `Pictures/FilmSimulationStudio`.
 
 ## Development hooks (not for end users)
 

@@ -7,6 +7,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { constants } = require('node:fs');
+const { OLD_REJECTS_LIST } = require('./legacy');
 const { isInside, dayName, hashFile, unlessMissing, DESTS } = require('./plan');
 const { totalSize } = require('./scan');
 
@@ -382,11 +383,12 @@ async function purgeFolder(folder, oldestKept) {
 
 /**
  * File name -> day it was put aside (the latest, when listed repeatedly), size and modification time. Skips lines
- * cut off by a crash and anything that would lead out of the folder.
+ * cut off by a crash and anything that would lead out of the folder. Includes the list of version 0.1.0, if any.
  * @returns {Promise<Map<string, { since: string, size?: number, mtimeMs?: number }>>}
  */
 async function readRejectsList(folder) {
-  const text = await unlessMissing(fs.readFile(path.join(folder, REJECTS_LIST), 'utf8')) || '';
+  const lists = [OLD_REJECTS_LIST, REJECTS_LIST].map((name) => unlessMissing(fs.readFile(path.join(folder, name), 'utf8')));
+  const text = (await Promise.all(lists)).map((list) => list || '').join('\n');
   const kept = new Map();
   for (const line of text.split('\n')) {
     let entry;
@@ -400,9 +402,13 @@ async function readRejectsList(folder) {
 
 async function writeRejectsList(folder, kept) {
   const file = path.join(folder, REJECTS_LIST);
-  if (!kept.size) return fs.unlink(file);
-  await fs.writeFile(`${file}.tmp`, [...kept].map(([name, entry]) => `${JSON.stringify({ name, ...entry })}\n`).join(''));
-  await fs.rename(`${file}.tmp`, file);
+  if (kept.size) {
+    await fs.writeFile(`${file}.tmp`, [...kept].map(([name, entry]) => `${JSON.stringify({ name, ...entry })}\n`).join(''));
+    await fs.rename(`${file}.tmp`, file);
+  } else {
+    await unlessMissing(fs.unlink(file));
+  }
+  await unlessMissing(fs.unlink(path.join(folder, OLD_REJECTS_LIST))); // its entries are in the new list now
 }
 
 async function removeIfEmpty(folder) {

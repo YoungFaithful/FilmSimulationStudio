@@ -3,6 +3,7 @@
 const { app, BrowserWindow, Menu, dialog, session: electronSession } = require('electron');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { carryOverStores } = require('../core/legacy');
 const { createMetaReader } = require('../core/meta');
 const { createStore } = require('../core/store');
 const { purgeOldRejects } = require('../core/transfer');
@@ -48,6 +49,7 @@ async function start() {
   const locale = app.commandLine.getSwitchValue('lang') || app.getPreferredSystemLanguages()[0] || app.getLocale() || 'en';
   const strings = stringsFor(locale);
   const userData = app.getPath('userData');
+  carryOverStores(userData);
   const store = createStore(userData);
   const pictures = path.join(app.getPath('pictures'), 'FilmSimulationStudio');
   const defaults = {

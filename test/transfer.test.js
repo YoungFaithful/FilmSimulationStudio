@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { OLD_REJECTS_LIST } = require('../src/core/legacy');
 const { buildPlan } = require('../src/core/plan');
 const { scanSource } = require('../src/core/scan');
 const { runPlan, purgeOldRejects } = require('../src/core/transfer');
@@ -516,6 +517,36 @@ test('purge counts from the day a file was put aside, not from the day of the ph
   assert.deepEqual((await purgeOldRejects(dir, new Date(2027, 5, 1))).map((p) => path.basename(p)).sort(), ['2020-01-01', '2020-01-02']);
   assert.deepEqual(await purgeOldRejects(path.join(dir, 'missing'), NOW), []);
   assert.deepEqual(await purgeOldRejects('', NOW), []);
+});
+
+test('purge reads the list of version 0.1.0 as well and replaces it', async (t) => {
+  const dir = await tempDir(t);
+  const LIST = '.filmsimulationstudio-rejects';
+  const entry = (name, since) => `${JSON.stringify({ name, since, size: name.length, mtimeMs: DEFAULT_TIME.getTime() })}\n`;
+  for (const file of ['2020-01-01/OLD.HIF', '2020-01-01/NEW.HIF', '2020-01-01/AGAIN.HIF', '2020-01-02/OLD.HIF']) {
+    await writeFile(path.join(dir, file));
+  }
+  await writeFile(path.join(dir, '2020-01-01', OLD_REJECTS_LIST), entry('OLD.HIF', '2026-01-01') + entry('NEW.HIF', '2026-12-20') + entry('AGAIN.HIF', '2026-01-01'));
+  await writeFile(path.join(dir, '2020-01-01', LIST), entry('AGAIN.HIF', '2026-12-20')); // put aside again since
+  await writeFile(path.join(dir, '2020-01-02', OLD_REJECTS_LIST), entry('OLD.HIF', '2026-01-01'));
+
+  assert.equal((await purgeOldRejects(dir, NOW)).length, 2);
+  assert.deepEqual(await tree(dir), [`2020-01-01/${LIST}`, '2020-01-01/AGAIN.HIF', '2020-01-01/NEW.HIF']);
+  assert.deepEqual(await fs.readdir(dir), ['2020-01-01']);
+  await purgeOldRejects(dir, new Date(2027, 5, 1));
+  assert.deepEqual(await fs.readdir(dir), []);
+});
+
+test('a reject listed by version 0.1.0 starts its 30 days over when it is put aside again', async (t) => {
+  const { root, settings, photos, run } = await setup(t);
+  const day = path.join(settings.rejectsDir, '2026-12-24');
+  await run({ allowDelete: false, now: new Date(2026, 9, 1) });
+  await fs.rename(path.join(day, '.filmsimulationstudio-rejects'), path.join(day, OLD_REJECTS_LIST));
+  const bad = photos.find((p) => p.name === 'BAD');
+  const again = await buildPlan({ root, photos, marks: { [bad.key]: { reject: true } }, settings, options: { del: true, keepRejects: true } });
+  await runPlan(again, { root, allowDelete: false, now: NOW });
+  assert.deepEqual(await purgeOldRejects(settings.rejectsDir, NOW), []);
+  assert.equal((await purgeOldRejects(settings.rejectsDir, new Date(2027, 5, 1))).length, 1);
 });
 
 test('a photo from long ago that is rejected today is kept for 30 days', async (t) => {
