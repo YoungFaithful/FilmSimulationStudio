@@ -44,7 +44,7 @@ export function initGrid() {
   on('view', () => {
     const wasVisible = isCurrentVisible();
     relayout();
-    if (wasVisible) reveal();
+    if (wasVisible && !isCurrentVisible()) reveal();
   });
   on('marks', refresh);
   on('shifts', () => {
