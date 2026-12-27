@@ -80,8 +80,9 @@ async function start() {
   const send = (event, payload) => {
     if (!window.isDestroyed()) window.webContents.send(`ft:${event}`, payload);
   };
+  const tidied = purgeOldRejects(getSettings().rejectsDir).catch(() => {}); // tidying up must never keep the app from starting
   const session = new Session({
-    store, metaReader, previews, getSettings, send, confirmDelete: (plan, name) => confirmDelete(plan, name, locale, strings),
+    store, metaReader, previews, getSettings, send, tidied, confirmDelete: (plan, name) => confirmDelete(plan, name, locale, strings),
   });
   handleScheme((scan, id) => session.findPhoto(scan, id), previews);
   registerIpc({
@@ -108,7 +109,6 @@ async function start() {
     app.quit();
   });
 
-  purgeOldRejects(getSettings().rejectsDir).catch(() => {}); // tidying up must never keep the app from starting
   await window.loadFile(PAGE);
   if (shotFile) {
     try {
@@ -148,8 +148,11 @@ function createWindow() {
   return created;
 }
 
-async function reportDamagedFiles({ marks, shifts }, strings) {
-  const detail = [marks && strings.damagedMarks(marks), shifts && strings.damagedShifts(shifts)].filter(Boolean).join('\n\n');
+async function reportDamagedFiles({ marks, shifts, settings, history, copies }, strings) {
+  const other = [settings, history, copies].filter(Boolean);
+  const detail = [
+    marks && strings.damagedMarks(marks), shifts && strings.damagedShifts(shifts), other.length && strings.damagedOther(other),
+  ].filter(Boolean).join('\n\n');
   if (detail) await dialog.showMessageBox({ type: 'warning', message: strings.damagedTitle, detail });
 }
 

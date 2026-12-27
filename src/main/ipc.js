@@ -62,7 +62,9 @@ function registerIpc({ window, page, session, store, getSettings, info, allowedP
     const known = allowedPaths.has(root) || root === session.source?.root || (await listSources()).some((s) => s.path === root);
     check(known, 'path');
     allowedPaths.add(root);
-    return session.scan(root);
+    const result = await session.scan(root);
+    allowedPaths.add(result.root);
+    return result;
   });
 
   handle('getMeta', (id) => {

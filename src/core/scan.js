@@ -26,7 +26,7 @@ const isIgnored = (name) => name.startsWith('.') || name === 'System Volume Info
  * @returns {Promise<{ root: string, photos: Photo[] }>} photos sorted newest first, ids assigned
  */
 async function scanSource(root) {
-  const absRoot = path.resolve(root);
+  const absRoot = await fs.realpath(path.resolve(root));
   const photos = [];
   await scanFolder(absRoot, true, photos);
   makeKeysUnique(photos, absRoot);

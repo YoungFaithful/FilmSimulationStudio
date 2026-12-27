@@ -47,6 +47,12 @@ function createStore(dir) {
       marks.changed();
     },
 
+    rawWantedCheck() {
+      const wanted = Object.values(marks.data).flatMap((ofRoot) => Object.keys(ofRoot).filter((key) => ofRoot[key].raw || ofRoot[key].edit));
+      const keys = new Set(wanted.map(withoutFolder));
+      return (key) => keys.has(withoutFolder(key));
+    },
+
     /** { upload: { [key]: [fileName] }, backup: {...}, edit: {...} } with the file names as on the source */
     getHistory: () => ({ upload: {}, backup: {}, edit: {}, ...structuredClone(history.data) }),
     addHistory(dest, key, fileNames) {
@@ -57,7 +63,7 @@ function createStore(dir) {
 
     /**
      * Records a finished copy: in the history, and where it is. A copy with a corrected time differs from its
-     * original, so later plans cannot recognise it by its size and look it up here.
+     * original, so later plans cannot recognise it by its content and look it up here.
      * @param {object} job as passed to onCopied by runPlan()
      */
     addCopy({ dest, key, name, dst, size, copySize, shiftMin = 0 }) {
@@ -107,6 +113,8 @@ function refreshTimes(cache) {
     else if (meta.time !== undefined) delete cache[key]; // unknown origin: read the photo again
   }
 }
+
+const withoutFolder = (key) => /^.*?\|\d+\|-?\d+/.exec(key)?.[0] ?? key;
 
 function dropFlatFormat(file) {
   if (!Object.keys(file.data).every((root) => path.isAbsolute(root))) file.data = {};

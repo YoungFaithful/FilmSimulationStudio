@@ -25,26 +25,30 @@ class Session {
     this.scanNumber = 0;
     this.source = null;
     this.confirmedPreview = null;
+    this.previewNumber = 0;
+    this.hashes = new Map();
     this.run = null;
   }
 
   async scan(root) {
     const number = ++this.scanNumber;
     this.source = null;
+    this.hashes = new Map();
     const [{ root: absRoot, photos }, sources] = await Promise.all([scanSource(root), listSources()]);
     if (number !== this.scanNumber) throw new Error('superseded by a newer scan');
     const cache = this.store.getMetaCache();
     applyCaptureTimes(photos, cache, this.store.getShifts(absRoot));
     const card = sources.find((s) => s.isCard && isInside(s.path, absRoot));
-    this.source = {
+    const source = {
       number, root: absRoot, photos,
       name: card && card.path === absRoot ? card.name : path.basename(absRoot) || absRoot,
       card: card?.path || null,
     };
+    this.source = source;
     // After the reply, so the renderer knows the photos before their metadata arrives.
-    setImmediate(() => this.#readAhead(this.source));
+    setImmediate(() => this.#readAhead(source));
     return {
-      root: absRoot, name: this.source.name, card: this.source.card, scan: number,
+      root: absRoot, name: source.name, card: source.card, scan: number,
       photos: photos.map(toLite), marks: this.#marksOf(absRoot, photos), history: this.store.getHistory(),
     };
   }
@@ -139,12 +143,16 @@ class Session {
       shifts: this.store.getShifts(this.source.root),
       settings: this.getSettings(),
       options,
+      isRawWanted: this.store.rawWantedCheck(),
+      hashes: this.hashes,
     });
   }
 
   async previewPlan(options) {
+    const number = ++this.previewNumber;
+    this.confirmedPreview = null;
     const plan = await this.#plan(options);
-    this.confirmedPreview = fingerprint(plan);
+    if (number === this.previewNumber) this.confirmedPreview = fingerprint(plan);
     return { ...plan.summary, blocked: plan.blocked.length > 0 };
   }
 
@@ -157,6 +165,7 @@ class Session {
     const controller = new AbortController();
     this.run = { controller };
     try {
+      await this.tidied;
       const source = this.source;
       const plan = await this.#plan(options);
       if (fingerprint(plan) !== this.confirmedPreview) return { status: 'changed' };
@@ -168,12 +177,11 @@ class Session {
         allowDelete,
         signal: controller.signal,
         onProgress: throttle((p) => this.send('progress', p), PROGRESS_INTERVAL_MS),
-        onCopied: async (job) => {
-          this.store.addCopy(job);
-          await this.store.flush();
-        },
+        onCopied: (job) => this.store.addCopy(job),
+        beforeDelete: () => this.store.flush(),
         shiftDates: this.metaReader.shiftDates,
       });
+      this.hashes = new Map();
       this.store.setMarks(source.root, result.deletedKeys.map((key) => ({ key, mark: null })));
       const saveError = await this.store.flush().then(() => undefined, (err) => err.message);
       return { status: 'done', result, saveError };

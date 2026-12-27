@@ -167,6 +167,7 @@ function announce(photos, label, kind) {
 
 function decide(name) {
   const photos = targets();
+  if (state.selection.size === 1) clearSelection();
   const before = state.current;
   const other = name === 'reject' ? 'keep' : 'reject';
   changeMarks(photos, (mark) => {
@@ -268,8 +269,12 @@ async function onKey(event) {
   if (event.metaKey || event.ctrlKey) {
     if (key === 'z') {
       event.preventDefault();
-      const done = await (event.shiftKey ? redo() : undo());
-      toast(t(!done ? 'nothingToUndo' : event.shiftKey ? 'redone' : 'undone'));
+      try {
+        const done = await (event.shiftKey ? redo() : undo());
+        toast(t(!done ? 'nothingToUndo' : event.shiftKey ? 'redone' : 'undone'));
+      } catch {
+        toast(t('shiftFailed'));
+      }
     }
     return;
   }

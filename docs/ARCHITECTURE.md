@@ -75,11 +75,13 @@ Identical copies in several folders also get their relative path added, so that 
 Marking such a photo clears an older mark under its plain key, which would otherwise return once the duplicate is gone.
 
 **Marks and time corrections belong to one source folder.** `marks.json` and `shifts.json` hold
-`{ [root]: { [key]: value } }` with the absolute path that was opened, so rejecting a photo on the card does not reject
-its backup copy. The consequence: marks and corrections do not follow a card that mounts under another name, nor a
-subfolder that is opened on its own. History and copy records stay keyed by photo alone. Files without the root level
-(development builds) are discarded. If either file is damaged, it is kept as `<name>.json.corrupt-<time>`, the app
-starts without that data and says so in a native message.
+`{ [root]: { [key]: value } }` with the real path of the opened folder (symlinks and letter case resolved), so rejecting a
+photo on the card does not reject its backup copy. The consequence: marks and corrections do not follow a card that
+mounts under another name, nor a subfolder that is opened on its own. **Protection does follow:** a `raw` or `edit` mark
+under any root keeps `delUnmarkedRaw` from deleting that photo's RAW. For this the folder part of the key is ignored,
+so it covers all identical copies of the photo. History and copy records stay keyed by photo alone. Files without the
+root level (development builds) are discarded. If either file is damaged, it is kept as `<name>.json.corrupt-<time>`, the app
+starts without that data and says so in a native message. The same goes for settings, history and copy records.
 
 **Camera clock.** `Meta.wallClock` is the date and time the camera wrote (`2026-12-25T16:35:57`). `time` is that
 reading taken as local time of this computer, so formatting it locally shows exactly what the camera showed, in any
@@ -104,14 +106,17 @@ plus the folders from settings (`backupDir`, `uploadDir`, `editDir`, `rejectsDir
   with `uploadAsHeic`, `.HIF` copies are named `.HEIC` (content unchanged).
 - **edit**: photos marked `edit` and not rejected -> their `raw` (or `image` when there is no raw) -> `editDir/<name>`.
 - **del**: all files of rejected photos. With `delUnmarkedRaw` also the `raw` of kept photos that have an `image`
-  and are neither `raw`- nor `edit`-marked. With `keepRejects`, files to delete are first copied (and verified)
-  to `rejectsDir/YYYY-MM-DD/` (camera day). An existing copy there is compared again before the original goes.
+  and are neither `raw`- nor `edit`-marked, under this or any other source folder. With
+  `keepRejects`, files to delete are first copied (and verified) to `rejectsDir/YYYY-MM-DD/` (camera day). An existing copy there is compared again before the original goes.
 - **Purge** on app start: `.fototresor-rejects` in each of these folders lists the files the app put there and since
   when, with size and modification time. Only listed files that still have exactly these are removed, 30 days after
   they were put aside (not after they were taken). Others, and entries of older lists without these fields, are dropped
-  from the list and the file stays. A file that cannot be deleted stays listed and does not stop the clean-up.
+  from the list and the file stays. A file that cannot be deleted stays listed and does not stop the clean-up, nor does
+  a folder whose list cannot be read or written. A run waits until the purge has finished.
 - A destination file with the same name and the same content (equal size, then SHA-256) counts as already there
   (skipped). Same name, different content: the new copy gets a ` (2)`, ` (3)` ... suffix. Nothing is ever overwritten.
+  The session keeps the hashes (by path, size and modification time) for the next summary, until a source is scanned or
+  a run ends. `transfer.js` never uses them: it compares again.
 - **Copies made earlier.** Correcting the time changes the content of a file, so comparing would not recognise such a
   copy and create a ` (2)`. The store therefore records every finished copy (`copies.json`: destination, key and
   source file name -> path, size of the original, size of the copy, shift). The plan consults this first: if the
@@ -132,8 +137,9 @@ plus the folders from settings (`backupDir`, `uploadDir`, `editDir`, `rejectsDir
 First, stale `<dest>.part` files of a crashed run are removed, only at the names this run uses and never inside the
 source. Then, per copy job: open source read-only; write `<dest>.part` with flag `wx`; hash while copying (SHA-256 from
 `node:crypto`); set mtime; `sync()`; re-read the destination and compare the hash; rename to the final name; record
-in history, which has to be on disk before the next file. A job fails when its day folder really lies inside the source
-or when the destination is the original itself (same device and inode). Progress callback with bytes done / total. Cancellable between files. Errors are collected per file.
+in history and copy records (written in the background). When deletion is about to start, `beforeDelete` is awaited once:
+history and records have to be on disk, otherwise the run reports a failure and deletes nothing. A job
+fails when its day folder really lies inside the source or when the destination is the original itself (same device and inode). Progress callback with bytes done / total. Cancellable between files. Errors are collected per file.
 
 For a job with `shiftMin` the dates inside the `.part` file are corrected after its hash was compared with the original
 and before it gets its final name; its modification time becomes the corrected time. `shiftDates` checks its own
@@ -167,7 +173,8 @@ fails between two files can still leave half a photo. Cancelling takes effect be
   Rendered images are cached as JPEG in the user-data folder (`previews`), trimmed to 3 GB at start and after every
   512 MB written.
 - The delete confirmation is a **native dialog shown by the main process itself** (default button: Cancel),
-  in addition to the summary pop-up in the renderer. No IPC call can delete without it. It names the RAW files of kept
+  in addition to the summary pop-up in the renderer. No IPC call can delete without it. A run has to match the summary
+  requested last, once that is complete. The dialog names the RAW files of kept
   photos that `delUnmarkedRaw` removes.
 
 ### IPC contract (`window.ft` in the renderer, exposed by `preload.js`)
@@ -237,12 +244,13 @@ createMetaReader()                       // -> { read(photo): Promise<Meta>, rea
 createStore(dir)                         // -> { getSettings(), setSettings(patch), getMarks(root), setMarks(root, [{key, mark}]),
                                          //      getHistory(), addHistory(dest, key, fileNames),
                                          //      addCopy(job) /* history + record */, getCopies(), getShifts(root),
+                                         //      rawWantedCheck() /* -> (key) => bool, marked raw or edit under any root */,
                                          //      setShifts(root, [{key, minutes}]), damagedFiles() /* { [name]: path where it was kept } */,
                                          //      getMetaCache(), putMeta(key, meta), flush() }
                                          //    history shape: { upload: { [key]: [fileName] }, backup: {...}, edit: {...} }
 
 // plan.js
-buildPlan({ root, photos, marks, history, copies, shifts, settings, options })
+buildPlan({ root, photos, marks, history, copies, shifts, settings, options, isRawWanted, hashes /* Map, reused between plans */ })
                                          // -> Promise<Plan>  { jobs: [{ dest: 'backup'|'upload'|'edit'|'rejects', key, src, name, dst, size, mtimeMs, kind, verifyOnly?,
                                          //                              shiftMin?, correctedTime? }],
                                          //                     deletes: [{ key, path, size, mtimeMs, reason: 'reject'|'unmarkedRaw', needsCopy }],
@@ -250,7 +258,7 @@ buildPlan({ root, photos, marks, history, copies, shifts, settings, options })
                                          //                     summary: { backup, upload, edit, rejects: { files, images, raws, videos, bytes, skipped, freeBytes, dir },
                                          //                                del: { photos, files, bytes }, shifted: { photos, files, outdated }, warnings: [string] } }
 // transfer.js
-runPlan(plan, { root, allowDelete, onProgress, signal, onCopied, shiftDates })
+runPlan(plan, { root, allowDelete, onProgress, signal, onCopied, beforeDelete, shiftDates })
                                          // -> Promise<{ copied, skipped, failed: [{ path, error }], deleted, deleteSkipped: [{ path, reason }],
                                          //              deletedKeys: [key] /* rejected photos completely gone */, aborted: bool }>
 purgeOldRejects(rejectsDir, now?)        // -> Promise<[folder]>

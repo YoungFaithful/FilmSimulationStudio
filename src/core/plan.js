@@ -1,6 +1,7 @@
 'use strict';
 /**
- * Decides what a run would copy and delete. Reads the destinations (stat/statfs, contents only to compare), changes nothing.
+ * Decides what a run would copy and delete. Reads the destinations (stat/statfs, contents only to compare),
+ * changes nothing.
  *
  * @typedef {'backup'|'upload'|'edit'|'rejects'} Dest
  * @typedef {{ dest: Dest, key: string, src: string, name: string, dst: string, size: number, mtimeMs: number,
@@ -31,15 +32,19 @@ const COUNTER_BY_KIND = { image: 'images', raw: 'raws', video: 'videos' };
  * @param {Record<string, number>} [input.shifts] minutes per photo key, from store.getShifts()
  * @param {object} [input.copies]                 from store.getCopies()
  */
-async function buildPlan({ root, photos: scanned, marks = {}, history = {}, copies = {}, shifts = {}, settings = {}, options = {} }) {
+async function buildPlan({
+  root, photos: scanned, marks = {}, history = {}, copies = {}, shifts = {}, settings = {}, options = {},
+  isRawWanted = () => false, hashes = new Map(), hash = hashFile,
+}) {
   const photos = scanned.map((photo) => withShift(photo, shifts[photo.key] || 0));
-  const deletes = options.del ? listDeletes(photos, marks, options) : [];
+  const deletes = options.del ? listDeletes(photos, marks, options, isRawWanted) : [];
   const wanted = listCopies({ photos, marks, history, options, deletes });
   const isActive = { ...options, rejects: deletes.some((d) => d.needsCopy) };
 
   const plan = { jobs: [], deletes, blocked: [], summary: { shifted: null, warnings: [] } };
   const claimed = new Map(); // destinations taken by this plan -> source file
   const targets = [];
+  const hashOf = (file) => cachedHash(file, hashes, hash);
   let outdated = 0;
   for (const dest of DESTS) {
     const dir = settings[`${dest}Dir`] || '';
@@ -65,7 +70,7 @@ async function buildPlan({ root, photos: scanned, marks = {}, history = {}, copi
         continue;
       }
       const folder = targetFolder(dest, dir, photo);
-      const place = await findPlace(folder, targetName(dest, file, options), file, claimed);
+      const place = await findPlace(folder, targetName(dest, file, options), file, claimed, hashOf);
       if (place.duplicate) continue;
       if (place.exists) stats.skipped += 1;
       else count(stats, file);
@@ -90,7 +95,7 @@ function withShift(photo, shiftMin) {
 /** A contradictory mark means "keep": when in doubt, do not delete. */
 const isRejected = (mark) => Boolean(mark?.reject && !mark.keep);
 
-function listDeletes(photos, marks, options) {
+function listDeletes(photos, marks, options, isRawWanted) {
   const deletes = [];
   const add = (photo, file, reason) => deletes.push({
     key: photo.key, path: file.path, size: file.size, mtimeMs: file.mtimeMs, reason, needsCopy: Boolean(options.keepRejects),
@@ -99,7 +104,7 @@ function listDeletes(photos, marks, options) {
     const mark = marks[photo.key];
     if (isRejected(mark)) {
       for (const file of photo.files) add(photo, file, 'reject');
-    } else if (options.delUnmarkedRaw && photo.raw && photo.image && !mark?.raw && !mark?.edit) {
+    } else if (options.delUnmarkedRaw && photo.raw && photo.image && !mark?.raw && !mark?.edit && !isRawWanted(photo.key)) {
       add(photo, photo.raw, 'unmarkedRaw');
     }
   }
@@ -175,7 +180,7 @@ async function findRecorded(items, byKey = {}, dir) {
  * An existing file with the same content counts as this file, already copied. Two files of the SAME plan never share
  * a path, whatever their size.
  */
-async function findPlace(folder, name, file, claimed) {
+async function findPlace(folder, name, file, claimed, hashOf) {
   const { name: base, ext } = path.parse(name);
   for (let n = 1; ; n++) {
     const dst = path.join(folder, n === 1 ? name : `${base} (${n})${ext}`);
@@ -184,15 +189,26 @@ async function findPlace(folder, name, file, claimed) {
     if (claimed.get(claim) === file.path) return { duplicate: true };
     if (claimed.has(claim)) continue;
     const existing = await lstatOrNull(dst);
-    if (existing && !(existing.isFile() && existing.size === file.size && (await hasSameContent(file.path, dst)))) continue;
+    if (existing && !(existing.isFile() && existing.size === file.size && (await hasSameContent(file.path, dst, hashOf)))) continue;
     claimed.set(claim, file.path);
     return { dst, exists: Boolean(existing) };
   }
 }
 
-async function hasSameContent(source, copy) {
-  const [expected, actual] = [await hashFile(source, fs).catch(() => null), await hashFile(copy, fs).catch(() => null)];
+async function hasSameContent(source, copy, hashOf) {
+  const [expected, actual] = [await hashOf(source).catch(() => null), await hashOf(copy).catch(() => null)];
   return expected !== null && expected === actual;
+}
+
+async function cachedHash(file, hashes, hash) {
+  const { size, mtimeMs } = await fs.stat(file);
+  const key = `${file}|${size}|${mtimeMs}`;
+  if (!hashes.has(key)) {
+    const pending = hash(file, fs);
+    hashes.set(key, pending);
+    pending.catch(() => hashes.delete(key));
+  }
+  return hashes.get(key);
 }
 
 async function hashFile(file, fsp) {

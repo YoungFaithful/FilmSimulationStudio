@@ -3,9 +3,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { buildPlan } = require('../src/core/plan');
+const { buildPlan, hashFile } = require('../src/core/plan');
 const { scanSource, applyCaptureTimes } = require('../src/core/scan');
 const { toMeta } = require('../src/core/meta');
+const { createStore } = require('../src/core/store');
 const { tempDir, writeFile, tree } = require('./helpers/files');
 
 /** Card with: P1 (HIF+RAF), P2 (HIF+RAF), R1 (RAF only), V1 (video) */
@@ -208,4 +209,31 @@ test('planning is deterministic and changes nothing', async (t) => {
   assert.deepEqual(a, b);
   assert.deepEqual(await tree(base), before);
   assert.deepEqual((await fs.readdir(base)).sort(), ['card']);
+});
+
+test('delUnmarkedRaw spares a RAW that is marked under another source folder', async (t) => {
+  const { base, plan, photos } = await setup(t, ['A.HIF', 'A.RAF', 'B.HIF', 'B.RAF', 'C.HIF', 'C.RAF', 'D.HIF', 'D.RAF']);
+  const key = (name) => photos.find((p) => p.name === name).key;
+  const store = createStore(path.join(base, 'user-data'));
+  store.setMarks('/other', [
+    { key: key('A'), mark: { raw: true } }, { key: `${key('B')}|100_FUJI/B.HIF`, mark: { edit: true } },
+    { key: key('C'), mark: { reject: true } }, { key: key('D'), mark: { raw: true } },
+  ]);
+  await store.flush();
+  const p = await plan({ del: true, delUnmarkedRaw: true }, { D: { reject: true } }, { isRawWanted: store.rawWantedCheck() });
+  assert.deepEqual(deleted(p), ['C.RAF', 'D.HIF', 'D.RAF']);
+});
+
+test('a second plan with the same cache reads only files that changed', async (t) => {
+  const { plan, settings } = await setup(t, ['A.HIF', 'B.HIF']);
+  const copy = await writeFile(path.join(settings.uploadDir, 'A.HIF'));
+  await writeFile(path.join(settings.uploadDir, 'B.HIF'));
+  const read = [];
+  const extra = { hashes: new Map(), hash: (file, fsp) => { read.push(file); return hashFile(file, fsp); } };
+  const skipped = async () => (await plan({ upload: true }, {}, extra)).summary.upload.skipped;
+  assert.deepEqual([await skipped(), read.length], [2, 4]);
+  assert.deepEqual([await skipped(), read.length], [2, 4]);
+  await writeFile(copy, 'xxxxx', new Date(2026, 11, 25));
+  assert.equal(await skipped(), 1);
+  assert.deepEqual(read.slice(4), [copy]);
 });

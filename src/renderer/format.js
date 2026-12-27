@@ -36,7 +36,7 @@ export function dayKey(ms) {
   return d.getFullYear() * 10000 + d.getMonth() * 100 + d.getDate();
 }
 
-export const formatNumber = (n, digits = 0) =>
+const formatNumber = (n, digits = 0) =>
   new Intl.NumberFormat(getLocale(), { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(n);
 
 export function formatBytes(bytes) {

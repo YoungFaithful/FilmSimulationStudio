@@ -106,3 +106,58 @@ test('an old reject does not return when a duplicate that changed the key is gon
   assert.deepEqual((await session.scan(root)).marks, {});
   assert.equal(Object.values(store.getMarks(root)).some((m) => m.reject), false);
 });
+
+test('marks and shifts return after a rescan and reach the plan', async (t) => {
+  const { root, session, mark } = await setup(t);
+  mark('GOOD', { raw: true });
+  const { id, key } = session.source.photos.find((p) => p.name === 'GOOD');
+  session.setTimeShift([id], 60);
+  const again = await session.scan(root);
+  assert.deepEqual([again.root, again.marks], [root, { [key]: { raw: true } }]);
+  assert.equal(again.photos.find((p) => p.key === key).shiftMin, 60);
+  assert.equal((await session.previewPlan({ backup: true })).shifted.photos, 1);
+});
+
+test('the same folder opened through a symlink keeps marks and shifts', async (t) => {
+  const { base, root, session, mark } = await setup(t);
+  mark('GOOD', { raw: true });
+  const { id, key } = session.source.photos.find((p) => p.name === 'GOOD');
+  session.setTimeShift([id], 60);
+  await fs.symlink(root, path.join(base, 'link'));
+  const again = await session.scan(path.join(base, 'link'));
+  assert.deepEqual([again.root, again.marks], [root, { [key]: { raw: true } }]);
+  assert.equal(again.photos.find((p) => p.key === key).shiftMin, 60);
+});
+
+test('a RAW marked in the whole folder is not deleted when only a subfolder is open', async (t) => {
+  const { base, root, session, mark } = await setup(t);
+  await session.scan(base);
+  mark('GOOD', { raw: true });
+  assert.deepEqual((await session.scan(root)).marks, {});
+  assert.equal((await session.previewPlan({ del: true, delUnmarkedRaw: true })).del.files, 1);
+});
+
+test('an older summary that finishes late does not replace the newest one', async (t) => {
+  const { root, session, mark } = await setup(t);
+  mark('BAD', { reject: true });
+  const finished = [];
+  await Promise.all([
+    session.previewPlan(OPTIONS).then(() => finished.push('old')), session.previewPlan({}).then(() => finished.push('new')),
+  ]);
+  assert.deepEqual(finished, ['new', 'old']);
+  assert.deepEqual(await session.runPlan(OPTIONS), { status: 'changed' });
+  assert.equal((await session.runPlan({})).status, 'done');
+  assert.deepEqual(await tree(root), CARD);
+});
+
+test('a run waits until old rejects are tidied up', async (t) => {
+  const { session, outside } = await setup(t);
+  let finish;
+  session.tidied = new Promise((resolve) => { finish = resolve; });
+  await session.previewPlan({ backup: true });
+  const run = session.runPlan({ backup: true });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(await outside(), []);
+  finish();
+  assert.equal((await run).result.copied, 2);
+});

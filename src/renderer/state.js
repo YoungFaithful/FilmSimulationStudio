@@ -199,7 +199,13 @@ async function replay(from, to, side) {
   if (!entry) return false;
   to.push(entry);
   if (entry.shifts) {
-    await writeShifts(entry[side]);
+    try {
+      await writeShifts(entry[side]);
+    } catch (error) {
+      const index = to.indexOf(entry);
+      if (index >= 0) from.push(...to.splice(index, 1));
+      throw error;
+    }
   } else {
     writeMarks(entry[side]);
     afterMarks();
@@ -237,7 +243,7 @@ function resort() {
   const wasFirst = current === state.photos[0];
   sortPhotos();
   // Until the photographer has started, "newest first" also means starting at the newest photo.
-  const untouched = !undoStack.length && !state.selection.size;
+  const untouched = !undoStack.length && !redoStack.length && !state.selection.size;
   if (wasFirst && state.mode === 'grid' && untouched) state.current = state.photos[0];
   updateView();
   if (state.current !== current) emit('current');

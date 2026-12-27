@@ -42,7 +42,7 @@ const DAY = /^\d{4}-\d\d-\d\d$/;
  *   deletedKeys: rejected photos that are completely gone (a kept photo that only lost its RAW is not listed);
  *   aborted
  */
-async function runPlan(plan, { root, allowDelete, onProgress, signal, onCopied, shiftDates, now = new Date(), io = {} }) {
+async function runPlan(plan, { root, allowDelete, onProgress, signal, onCopied, beforeDelete, shiftDates, now = new Date(), io = {} }) {
   const run = {
     fsp: { ...fs, ...io },
     root,
@@ -76,6 +76,13 @@ async function runPlan(plan, { root, allowDelete, onProgress, signal, onCopied, 
   }
   await copyAll(plan.jobs, run);
   if (allowDelete === true && result.failed.length === 0 && !result.aborted) {
+    try {
+      // When the history cannot be written something is wrong with this computer's disk: also a reason not to delete.
+      await beforeDelete?.();
+    } catch (err) {
+      result.failed.push({ path: '', error: err.message });
+      return result;
+    }
     await deleteAll(plan.deletes, root, run);
   }
   return result;
@@ -118,7 +125,6 @@ async function copyAll(jobs, run) {
     try {
       const outcome = await copyVerified(job, run, (bytes) => report(index, bytes));
       if (job.dest === 'rejects') run.verifiedRejects.add(job.src);
-      // When the history cannot be written something is wrong with this computer's disk: also a reason not to delete.
       await run.onCopied?.(await describeCopy(job, outcome, run.fsp));
       if (outcome === 'copied') result.copied += 1;
       else if (!job.verifyOnly) result.skipped += 1; // verifyOnly jobs are already in the plan's skipped count
@@ -366,7 +372,8 @@ async function findObstacle(item, root, { fsp, verifiedRejects }) {
 /**
  * Deletes kept rejects that were put aside more than 30 days ago. Only files on the lists written by this app are
  * removed, and only while size and modification time are those of the copy: should `rejectsDir` ever point at an
- * archive that also has day folders, or should the user have saved something in ours, that must stay. Folders go when nothing else is left in them.
+ * archive that also has day folders, or should the user have saved something in ours, that must stay. Folders go
+ * when nothing else is left in them.
  *
  * @param {string} rejectsDir
  * @param {Date | number} [now]
@@ -381,35 +388,39 @@ async function purgeOldRejects(rejectsDir, now = new Date()) {
   for (const entry of entries) {
     if (!entry.isDirectory() || !DAY.test(entry.name)) continue;
     const folder = path.join(rejectsDir, entry.name);
-    const kept = await readRejectsList(folder);
-    const old = [...kept].filter(([, { since }]) => since < oldestKept);
-    const listed = kept.size;
-    let removed = false;
-    for (const [name, entry] of old) {
-      const file = path.join(folder, name);
-      try {
-        const st = await unlessMissing(fs.lstat(file));
-        if (st && isUnchanged(entry, st)) {
-          await fs.unlink(file);
-          removed = true;
-        }
-      } catch {
-        continue;
-      }
-      kept.delete(name);
-    }
-    if (kept.size === listed) continue;
-    // The list is updated last, so that an interrupted purge continues next time.
-    await writeRejectsList(folder, kept);
-    if (!kept.size) await removeIfEmpty(folder);
-    if (removed) purged.push(folder);
+    if (await purgeFolder(folder, oldestKept).catch(() => false)) purged.push(folder);
   }
   return purged;
 }
 
+async function purgeFolder(folder, oldestKept) {
+  const kept = await readRejectsList(folder);
+  const old = [...kept].filter(([, { since }]) => since < oldestKept);
+  const listed = kept.size;
+  let removed = false;
+  for (const [name, entry] of old) {
+    const file = path.join(folder, name);
+    try {
+      const st = await unlessMissing(fs.lstat(file));
+      if (st && isUnchanged(entry, st)) {
+        await fs.unlink(file);
+        removed = true;
+      }
+    } catch {
+      continue;
+    }
+    kept.delete(name);
+  }
+  if (kept.size === listed) return false;
+  // The list is updated last, so that an interrupted purge continues next time.
+  await writeRejectsList(folder, kept);
+  if (!kept.size) await removeIfEmpty(folder);
+  return removed;
+}
+
 /**
- * File name -> day it was put aside (the latest, when listed repeatedly), size and modification time. Skips lines cut off by a crash and
- * anything that would lead out of the folder.
+ * File name -> day it was put aside (the latest, when listed repeatedly), size and modification time. Skips lines
+ * cut off by a crash and anything that would lead out of the folder.
  * @returns {Promise<Map<string, { since: string, size?: number, mtimeMs?: number }>>}
  */
 async function readRejectsList(folder) {

@@ -564,3 +564,30 @@ test('purge: a folder that cannot be changed stays listed and does not stop the 
   assert.deepEqual(await tree(day), before);
   assert.deepEqual(await purgeOldRejects(settings.rejectsDir, new Date(2027, 5, 1)), [day]);
 });
+
+test('purge: a list that cannot be read or written does not stop the other folders', async (t) => {
+  const { settings, run } = await setup(t);
+  await run();
+  const day = (n) => path.join(settings.rejectsDir, `2026-12-${n}`);
+  for (const n of [23, 25]) await fs.cp(day(24), day(n), { recursive: true, preserveTimestamps: true });
+  await fs.rm(path.join(day(23), '.fototresor-rejects'));
+  await fs.mkdir(path.join(day(23), '.fototresor-rejects'));
+  const recent = { name: 'NEW.HIF', since: '2027-05-30', size: 1, mtimeMs: 1 };
+  await fs.appendFile(path.join(day(25), '.fototresor-rejects'), `${JSON.stringify(recent)}\n`);
+  await fs.mkdir(path.join(day(25), '.fototresor-rejects.tmp'));
+  assert.deepEqual(await purgeOldRejects(settings.rejectsDir, new Date(2027, 5, 1)), [day(24)]);
+  assert.deepEqual(await tree(day(23)), ['BAD.HIF', 'BAD.RAF']);
+});
+
+test('beforeDelete runs once, after all copies, and only when something may be deleted', async (t) => {
+  const { run, assertCardUntouched } = await setup(t);
+  const calls = [];
+  const params = { onCopied: () => { calls.push('copy'); }, beforeDelete: async () => { calls.push('flush'); throw new Error('disk full'); } };
+  await run({ ...params, allowDelete: false });
+  assert.equal(calls.includes('flush'), false);
+  calls.length = 0;
+  const result = await run(params);
+  assert.deepEqual([calls.indexOf('flush'), calls.length], [7, 8]);
+  assert.deepEqual([result.failed, result.deleted], [[{ path: '', error: 'disk full' }], 0]);
+  await assertCardUntouched();
+});
