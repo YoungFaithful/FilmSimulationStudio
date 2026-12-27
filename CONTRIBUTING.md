@@ -1,0 +1,51 @@
+# Contributing
+
+Thank you for helping. Small, focused pull requests are easiest to review.
+
+## Setup
+
+You need Node.js 22 or later and, on macOS, the Xcode command line tools (`xcode-select --install`).
+
+```sh
+npm install
+npm start
+npm test
+```
+
+There is no build step for the interface. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes the modules and the reasons behind them. Please update it when you change behaviour it describes.
+
+## Rules that must never be broken
+
+People trust this app with the only copy of their photos.
+
+1. **The card is read-only until the user confirms the pop-up.** Scanning, previews, metadata and marks never write to the source.
+2. **Delete is the last step and depends on verified copies.** If any copy or verification fails, nothing is deleted.
+3. **Only files listed in the confirmed plan are deleted.** Each one is checked again immediately before: inside the source, a regular file, unchanged size and modification time.
+4. **The interface never touches the file system.** It sends photo ids and options, and the main process decides.
+5. **No photo data leaves the computer.** No telemetry.
+
+Changes to `src/core/plan.js` or `src/core/transfer.js` need a test that fails without the change.
+
+## Testing safely
+
+**Never test with a real card.** Use a throw-away folder with copies of photos, and separate app data:
+
+```sh
+mkdir -p /tmp/fototresor-test/card/DCIM/100_FUJI
+# copy a few photos into that folder, then:
+FOTOTRESOR_USERDATA=/tmp/fototresor-test/data FOTOTRESOR_SOURCE=/tmp/fototresor-test/card npm start
+```
+
+`FOTOTRESOR_USERDATA` keeps your real marks and settings out of it. It does not change the destination folders, so choose throw-away ones in the summary before you confirm a run. Remove any real card before you start.
+
+`npm test` works only in temporary folders. To also run the tests that read real camera files, point `FOTOTRESOR_SAMPLES` to a folder with copies of HIF and RAF files. They only read from it.
+
+## Photos
+
+Do not commit photos, and do not attach pictures of people who have not agreed to it. The screenshots in `docs/screenshots` show generated images only.
+
+## Releases
+
+1. Set the version in `package.json` and `package-lock.json`.
+2. Push a tag such as `v0.1.0`. The release workflow builds all systems and creates a **draft** release with checksums.
+3. Test the files, then publish the draft by hand.
