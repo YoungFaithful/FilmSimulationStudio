@@ -1,6 +1,6 @@
-# Fototresor architecture
+# FilmSimulationStudio architecture
 
-Fototresor is a culling and import tool for Fujifilm X photographers. It reads a memory card, shows the newest
+FilmSimulationStudio is a culling and import tool for Fujifilm X photographers. It reads a memory card, shows the newest
 photos first (HIF/JPEG and RAF with the same name are one photo), lets the photographer mark photos by keyboard,
 and then, after one confirmation pop-up, copies, verifies and only then deletes.
 
@@ -20,7 +20,7 @@ and then, after one confirmation pop-up, copies, verifies and only then deletes.
 src/core/       pure Node.js, no Electron imports, fully unit-tested (node --test)
 src/main/       Electron main process: window, IPC, custom protocol, dialogs, preview helper
 src/renderer/   UI (plain HTML/CSS/ES modules, no build step, no framework)
-native/macos/   fototresor-helper (Swift, ImageIO): full-resolution decode and fallback previews
+native/macos/   filmsimulationstudio-helper (Swift, ImageIO): full-resolution decode and fallback previews
 ```
 
 Plain JavaScript (CommonJS in core/main, ES modules in the renderer) with JSDoc types. No bundler, no transpiler.
@@ -108,7 +108,7 @@ plus the folders from settings (`backupDir`, `uploadDir`, `editDir`, `rejectsDir
 - **del**: all files of rejected photos. With `delUnmarkedRaw` also the `raw` of kept photos that have an `image`
   and are neither `raw`- nor `edit`-marked, under this or any other source folder. With
   `keepRejects`, files to delete are first copied (and verified) to `rejectsDir/YYYY-MM-DD/` (camera day). An existing copy there is compared again before the original goes.
-- **Purge** on app start: `.fototresor-rejects` in each of these folders lists the files the app put there and since
+- **Purge** on app start: `.filmsimulationstudio-rejects` in each of these folders lists the files the app put there and since
   when, with size and modification time. Only listed files that still have exactly these are removed, 30 days after
   they were put aside (not after they were taken). Others, and entries of older lists without these fields, are dropped
   from the list and the file stays. A file that cannot be deleted stays listed and does not stop the clean-up, nor does
@@ -167,7 +167,7 @@ fails between two files can still leave half a photo. Cancelling takes effect be
 
   `s` is the scan number from `ft.scan()`: ids are only valid within one scan, others give 404.
   Thumb and preview of HIF files come from the embedded JPEGs (`heif.js`), rotated if needed. RAW-only photos, JPEGs,
-  other HEIC files and `full` go through `fototresor-helper` on macOS; elsewhere Electron scales the embedded JPEG.
+  other HEIC files and `full` go through `filmsimulationstudio-helper` on macOS; elsewhere Electron scales the embedded JPEG.
   `full` of a RAW-only photo is the JPEG inside the RAF (`raf.js`), that of a JPEG the file itself.
   Newest request first, with at most 8 reads, 4 renderings and 2 full decodes at a time (3 more full decodes may wait).
   Rendered images are cached as JPEG in the user-data folder (`previews`), trimmed to 3 GB at start and after every
@@ -216,10 +216,10 @@ Metadata for all photos is read in the background after a scan and pushed in bat
 
 ## Development hooks (not for end users)
 
-- `FOTOTRESOR_USERDATA=<dir>` use a separate user-data folder.
-- `FOTOTRESOR_SOURCE=<dir>` open this folder on start.
-- `FOTOTRESOR_SHOT=<file.png>` windowed 1600x1000, capture a screenshot once idle and quit;
-  `FOTOTRESOR_EVAL=<js>` run this in the renderer before the screenshot.
+- `FSS_USERDATA=<dir>` use a separate user-data folder.
+- `FSS_SOURCE=<dir>` open this folder on start.
+- `FSS_SHOT=<file.png>` windowed 1600x1000, capture a screenshot once idle and quit;
+  `FSS_EVAL=<js>` run this in the renderer before the screenshot.
 
 ## Core API (what `src/main` calls)
 

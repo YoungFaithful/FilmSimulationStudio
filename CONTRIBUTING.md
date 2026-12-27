@@ -31,14 +31,14 @@ Changes to `src/core/plan.js` or `src/core/transfer.js` need a test that fails w
 **Never test with a real card.** Use a throw-away folder with copies of photos, and separate app data:
 
 ```sh
-mkdir -p /tmp/fototresor-test/card/DCIM/100_FUJI
+mkdir -p /tmp/filmsimulationstudio-test/card/DCIM/100_FUJI
 # copy a few photos into that folder, then:
-FOTOTRESOR_USERDATA=/tmp/fototresor-test/data FOTOTRESOR_SOURCE=/tmp/fototresor-test/card npm start
+FSS_USERDATA=/tmp/filmsimulationstudio-test/data FSS_SOURCE=/tmp/filmsimulationstudio-test/card npm start
 ```
 
-`FOTOTRESOR_USERDATA` keeps your real marks and settings out of it. It does not change the destination folders, so choose throw-away ones in the summary before you confirm a run. Remove any real card before you start.
+`FSS_USERDATA` keeps your real marks and settings out of it. It does not change the destination folders, so choose throw-away ones in the summary before you confirm a run. Remove any real card before you start.
 
-`npm test` works only in temporary folders. To also run the tests that read real camera files, point `FOTOTRESOR_SAMPLES` to a folder with copies of HIF and RAF files. They only read from it.
+`npm test` works only in temporary folders. To also run the tests that read real camera files, point `FSS_SAMPLES` to a folder with copies of HIF and RAF files. They only read from it.
 
 ## Photos
 

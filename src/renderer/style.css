@@ -57,7 +57,7 @@ input[type='range']::-webkit-slider-thumb { appearance: none; width: 12px; heigh
 
 /* Welcome */
 #welcome { overflow: auto; display: grid; place-items: center; padding: 48px; }
-.welcome-box { width: min(620px, 100%); display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+.welcome-box { width: min(680px, 100%); display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
 .welcome-box h1 { font-size: 30px; font-weight: 600; color: var(--white); letter-spacing: -0.01em; }
 .welcome-box .lead { color: var(--dim); font-size: 14px; max-width: 52ch; }
 .welcome-box .status { color: var(--amber); }
@@ -68,7 +68,7 @@ input[type='range']::-webkit-slider-thumb { appearance: none; width: 12px; heigh
 .source-name { font-size: 15px; font-weight: 500; }
 .source-open { margin-left: auto; color: var(--dim); }
 .source.none .source-name { color: var(--dim); font-weight: 400; }
-.destination { display: grid; grid-template-columns: 1fr minmax(0, 240px) auto; align-items: center; gap: 16px; padding: 9px 0; border-bottom: 1px solid #292929; }
+.destination { display: grid; grid-template-columns: 1fr minmax(0, 320px) auto; align-items: center; gap: 16px; padding: 9px 0; border-bottom: 1px solid #292929; }
 .destination strong { display: block; font-weight: 500; }
 .path { color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .destination .path { text-align: right; }

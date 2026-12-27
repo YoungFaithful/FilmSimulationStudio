@@ -30,7 +30,7 @@ jobs:
       - run: npm test
       - name: Both processor types in the macOS helper
         if: runner.os == 'macOS'
-        run: lipo native/macos/build/fototresor-helper -verify_arch arm64 x86_64
+        run: lipo native/macos/build/filmsimulationstudio-helper -verify_arch arm64 x86_64
       - run: npm run dist -- --publish never
       - uses: actions/upload-artifact@v6
         with:
@@ -62,4 +62,4 @@ jobs:
           fi
           gh release create "$GITHUB_REF_NAME" files/* SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes \
-            --title "Fototresor ${GITHUB_REF_NAME#v}"
+            --title "FilmSimulationStudio ${GITHUB_REF_NAME#v}"

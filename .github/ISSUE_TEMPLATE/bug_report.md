@@ -15,7 +15,7 @@ labels: bug
 
 **Your setup**
 
-- Fototresor version:
+- FilmSimulationStudio version:
 - System (for example macOS 15.2, Apple silicon):
 - Camera model and file types (HIF, JPEG, RAF, MOV):
 - Source (card reader, folder) and destination (internal disk, external drive, network):

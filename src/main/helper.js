@@ -8,11 +8,11 @@ const { promisify } = require('node:util');
 const JOB_TIMEOUT_MS = 60_000;
 
 /**
- * Renders JPEG files on macOS: through the long-running `fototresor-helper` (ImageIO), or, when that binary is
+ * Renders JPEG files on macOS: through the long-running `filmsimulationstudio-helper` (ImageIO), or, when that binary is
  * missing or keeps failing, through the slower system tool `sips`.
  */
 class ImageHelper {
-  /** @param {string} binary absolute path of fototresor-helper */
+  /** @param {string} binary absolute path of filmsimulationstudio-helper */
   constructor(binary) {
     this.binary = binary;
     this.available = process.platform === 'darwin';

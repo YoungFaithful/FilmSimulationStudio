@@ -179,7 +179,7 @@ test('blocks missing folders and folders on the source, also through a symlink',
   await linkFolder(root, path.join(base, 'link'));
   for (const [backupDir, code] of [
     ['', 'noFolder:backup'], ['relative/path', 'noFolder:backup'],
-    ['/Volumes/fototresor-no-such-volume/Backup', 'noFolder:backup'],
+    ['/Volumes/filmsimulationstudio-no-such-volume/Backup', 'noFolder:backup'],
     [root, 'insideSource:backup'], [path.join(root, 'new', 'folder'), 'insideSource:backup'],
     [path.join(base, 'link', 'Backup'), 'insideSource:backup'],
   ]) {

@@ -13,7 +13,7 @@ const { totalSize } = require('./scan');
 // In each kept-rejects folder, one JSON line per file this app put there:
 // { name, since: 'YYYY-MM-DD', size, mtimeMs }.
 // The folder is named after the day of the photo, so the 30 days have to be counted from `since`.
-const REJECTS_LIST = '.fototresor-rejects';
+const REJECTS_LIST = '.filmsimulationstudio-rejects';
 const KEEP_REJECTS_DAYS = 30;
 const DAY = /^\d{4}-\d\d-\d\d$/;
 

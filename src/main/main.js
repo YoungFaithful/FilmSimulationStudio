@@ -19,11 +19,11 @@ const SOURCE_POLL_MS = 3000;
 const PAGE = path.join(__dirname, '../renderer/index.html');
 
 const env = process.env;
-const openOnStart = env.FOTOTRESOR_SOURCE ? path.resolve(env.FOTOTRESOR_SOURCE) : null;
+const openOnStart = env.FSS_SOURCE ? path.resolve(env.FSS_SOURCE) : null;
 // Scripts and screenshots are for development only and do not work in the packaged app.
-const shotFile = !app.isPackaged && env.FOTOTRESOR_SHOT ? path.resolve(env.FOTOTRESOR_SHOT) : null;
+const shotFile = !app.isPackaged && env.FSS_SHOT ? path.resolve(env.FSS_SHOT) : null;
 
-if (env.FOTOTRESOR_USERDATA) app.setPath('userData', path.resolve(env.FOTOTRESOR_USERDATA));
+if (env.FSS_USERDATA) app.setPath('userData', path.resolve(env.FSS_USERDATA));
 registerScheme();
 
 let window = null;
@@ -37,7 +37,7 @@ if (app.requestSingleInstanceLock()) {
     window?.focus();
   });
   app.whenReady().then(start).catch((error) => {
-    dialog.showErrorBox('Fototresor', String(error?.message || error));
+    dialog.showErrorBox('FilmSimulationStudio', String(error?.message || error));
     app.exit(1);
   });
 } else {
@@ -49,7 +49,7 @@ async function start() {
   const strings = stringsFor(locale);
   const userData = app.getPath('userData');
   const store = createStore(userData);
-  const pictures = path.join(app.getPath('pictures'), 'Fototresor');
+  const pictures = path.join(app.getPath('pictures'), 'FilmSimulationStudio');
   const defaults = {
     ...Object.fromEntries(Object.entries(strings.folders).map(([key, name]) => [key, path.join(pictures, name)])),
     groupGapMinutes: 30,
@@ -66,8 +66,8 @@ async function start() {
   });
 
   const helper = new ImageHelper(app.isPackaged
-    ? path.join(process.resourcesPath, 'fototresor-helper')
-    : path.join(__dirname, '../../native/macos/build/fototresor-helper'));
+    ? path.join(process.resourcesPath, 'filmsimulationstudio-helper')
+    : path.join(__dirname, '../../native/macos/build/filmsimulationstudio-helper'));
   // Not 'cache': on case-insensitive disks that is the folder Chromium itself uses.
   const previews = new Previews(path.join(userData, 'previews'), helper);
   await previews.prepare();
@@ -112,7 +112,7 @@ async function start() {
   await window.loadFile(PAGE);
   if (shotFile) {
     try {
-      await takeScreenshot(window, shotFile, env.FOTOTRESOR_EVAL);
+      await takeScreenshot(window, shotFile, env.FSS_EVAL);
     } catch (error) {
       console.error(error);
       process.exitCode = 1;

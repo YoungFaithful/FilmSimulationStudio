@@ -64,7 +64,7 @@ test('copies, verifies, keeps the time stamp, then deletes the rejected photo', 
   assert.deepEqual(await tree(base), [
     'backup/2026/2026-12-24/GOOD.HIF', 'backup/2026/2026-12-24/GOOD.RAF',
     'card/DCIM/GOOD.HIF', 'card/DCIM/GOOD.RAF', 'edit/GOOD.RAF',
-    'rejects/2026-12-24/.fototresor-rejects', 'rejects/2026-12-24/BAD.HIF', 'rejects/2026-12-24/BAD.RAF',
+    'rejects/2026-12-24/.filmsimulationstudio-rejects', 'rejects/2026-12-24/BAD.HIF', 'rejects/2026-12-24/BAD.RAF',
     'upload/GOOD.HIF', 'upload/GOOD.RAF',
   ]);
   const copy = path.join(base, 'backup/2026/2026-12-24/GOOD.HIF');
@@ -83,7 +83,7 @@ test('copies, verifies, keeps the time stamp, then deletes the rejected photo', 
 test('files larger than one chunk are copied completely', async (t) => {
   const base = await tempDir(t);
   const root = path.join(base, 'card');
-  const content = Buffer.alloc(9 * 1024 * 1024 + 7, 'fototresor');
+  const content = Buffer.alloc(9 * 1024 * 1024 + 7, 'filmsimulationstudio');
   await writeFile(path.join(root, 'A.HIF'), content);
   const { photos } = await scanSource(root);
   const plan = await buildPlan({ root, photos, settings: { uploadDir: path.join(base, 'up') }, options: { upload: true } });
@@ -492,7 +492,7 @@ test('a kept photo that lost its unmarked RAW is not reported as deleted', async
 
 test('purge counts from the day a file was put aside, not from the day of the photo', async (t) => {
   const dir = await tempDir(t);
-  const LIST = '.fototresor-rejects';
+  const LIST = '.filmsimulationstudio-rejects';
   const entry = (name, since) => `${JSON.stringify({ name, since, size: name.length, mtimeMs: DEFAULT_TIME.getTime() })}\n`;
   const put = async (folder, names, list) => {
     for (const name of names) await writeFile(path.join(dir, folder, name));
@@ -546,7 +546,7 @@ test('purge leaves files alone that are not the ones put aside', async (t) => {
   const day = path.join(settings.rejectsDir, '2026-12-24');
   await writeFile(path.join(day, 'BAD.RAF'), 'CONTENT OF DCIM/BAD.RAF', new Date(2026, 11, 28)); // edited, same size
   await writeFile(path.join(day, 'OLD.HIF'));
-  await fs.appendFile(path.join(day, '.fototresor-rejects'), '{"name":"OLD.HIF","since":"2026-01-01"}\n'); // written by an earlier version
+  await fs.appendFile(path.join(day, '.filmsimulationstudio-rejects'), '{"name":"OLD.HIF","since":"2026-01-01"}\n'); // written by an earlier version
   assert.deepEqual(await purgeOldRejects(settings.rejectsDir, new Date(2027, 5, 1)), [day]);
   assert.deepEqual(await tree(day), ['BAD.RAF', 'OLD.HIF']);
 });
@@ -570,11 +570,11 @@ test('purge: a list that cannot be read or written does not stop the other folde
   await run();
   const day = (n) => path.join(settings.rejectsDir, `2026-12-${n}`);
   for (const n of [23, 25]) await fs.cp(day(24), day(n), { recursive: true, preserveTimestamps: true });
-  await fs.rm(path.join(day(23), '.fototresor-rejects'));
-  await fs.mkdir(path.join(day(23), '.fototresor-rejects'));
+  await fs.rm(path.join(day(23), '.filmsimulationstudio-rejects'));
+  await fs.mkdir(path.join(day(23), '.filmsimulationstudio-rejects'));
   const recent = { name: 'NEW.HIF', since: '2027-05-30', size: 1, mtimeMs: 1 };
-  await fs.appendFile(path.join(day(25), '.fototresor-rejects'), `${JSON.stringify(recent)}\n`);
-  await fs.mkdir(path.join(day(25), '.fototresor-rejects.tmp'));
+  await fs.appendFile(path.join(day(25), '.filmsimulationstudio-rejects'), `${JSON.stringify(recent)}\n`);
+  await fs.mkdir(path.join(day(25), '.filmsimulationstudio-rejects.tmp'));
   assert.deepEqual(await purgeOldRejects(settings.rejectsDir, new Date(2027, 5, 1)), [day(24)]);
   assert.deepEqual(await tree(day(23)), ['BAD.HIF', 'BAD.RAF']);
 });

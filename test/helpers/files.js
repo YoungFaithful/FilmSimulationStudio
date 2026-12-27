@@ -6,7 +6,7 @@ const path = require('node:path');
 /** Fresh folder, removed after the test. */
 async function tempDir(t) {
   // realpath: on macOS the temp folder is reached through a symlink
-  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'fototresor-test-')));
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'filmsimulationstudio-test-')));
   t.after(() => fs.rm(dir, { recursive: true, force: true, maxRetries: 5 })); // Windows: files can be busy for a moment
   return dir;
 }

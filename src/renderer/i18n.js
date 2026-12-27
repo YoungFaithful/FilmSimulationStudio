@@ -2,7 +2,7 @@
 
 const de = {
   // Welcome
-  welcomeTitle: 'Fototresor',
+  welcomeTitle: 'FilmSimulationStudio',
   welcomeLead: 'Speicherkarte einlegen oder Ordner öffnen. Auf der Karte ändert sich nichts, bevor Sie es bestätigen.',
   cards: 'Speicherkarten',
   noCard: 'Keine Speicherkarte gefunden',
@@ -169,7 +169,7 @@ const de = {
 };
 
 const en = {
-  welcomeTitle: 'Fototresor',
+  welcomeTitle: 'FilmSimulationStudio',
   welcomeLead: 'Insert a memory card or open a folder. Nothing on the card changes until you confirm it.',
   cards: 'Memory cards',
   noCard: 'No memory card found',

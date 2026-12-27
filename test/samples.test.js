@@ -1,5 +1,5 @@
 'use strict';
-/** Runs against real camera files: FOTOTRESOR_SAMPLES=<folder with HIF/RAF> npm test. Only reads them. */
+/** Runs against real camera files: FSS_SAMPLES=<folder with HIF/RAF> npm test. Only reads them. */
 const fs = require('node:fs/promises');
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -12,8 +12,8 @@ const { jpegSize } = require('../src/core/jpeg');
 const { createMetaReader } = require('../src/core/meta');
 const { tempDir, writeFile } = require('./helpers/files');
 
-const folder = process.env.FOTOTRESOR_SAMPLES;
-const skip = folder ? false : 'FOTOTRESOR_SAMPLES is not set';
+const folder = process.env.FSS_SAMPLES;
+const skip = folder ? false : 'FSS_SAMPLES is not set';
 const ROTATION_BY_ORIENTATION = { 1: 0, 3: 180, 6: 90, 8: 270 };
 const isJpeg = (buf) => buf.readUInt16BE(0) === 0xffd8 && buf.readUInt16BE(buf.length - 2) === 0xffd9;
 

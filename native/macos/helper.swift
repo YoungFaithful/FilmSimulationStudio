@@ -1,4 +1,4 @@
-// fototresor-helper: long-running preview generator for macOS.
+// filmsimulationstudio-helper: long-running preview generator for macOS.
 //
 // Reads one job per line on stdin:   id \t maxPixels \t mode \t source \t destination
 //   mode "e": use the preview embedded in the file when there is one (very fast for Fujifilm HIF/RAF)
