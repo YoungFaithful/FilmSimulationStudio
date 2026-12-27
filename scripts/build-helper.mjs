@@ -1,8 +1,9 @@
-// Compiles the macOS preview helper (ImageIO based). No-op on other platforms.
+// Compiles the macOS preview helper (ImageIO based) for Apple silicon and Intel. No-op on other platforms.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
+const MIN_MACOS = '13.0'; // what Electron itself needs, see build.mac.minimumSystemVersion in package.json
 const optional = process.argv.includes('--optional');
 const root = join(import.meta.dirname, '..');
 if (process.platform !== 'darwin') {
@@ -10,12 +11,34 @@ if (process.platform !== 'darwin') {
   process.exit(0);
 }
 const out = join(root, 'native/macos/build');
+const binary = join(out, 'fototresor-helper');
 mkdirSync(out, { recursive: true });
-try {
-  execFileSync('swiftc', ['-O', join(root, 'native/macos/helper.swift'), '-o', join(out, 'fototresor-helper')], { stdio: 'inherit' });
-  console.log('fototresor-helper built.');
-} catch (e) {
+
+function compile(arch) {
+  const slice = `${binary}-${arch}`;
+  try {
+    execFileSync('swiftc', ['-O', '-target', `${arch}-apple-macos${MIN_MACOS}`, join(root, 'native/macos/helper.swift'), '-o', slice], { stdio: 'inherit' });
+    return slice;
+  } catch {
+    return null;
+  }
+}
+
+const host = process.arch === 'arm64' ? 'arm64' : 'x86_64';
+const other = host === 'arm64' ? 'x86_64' : 'arm64';
+const hostSlice = compile(host);
+if (!hostSlice) {
   console.error('Could not build fototresor-helper (needs the Xcode command line tools: xcode-select --install).');
   console.error('The app still works, but previews fall back to the slower `sips`.');
   process.exit(optional ? 0 : 1);
 }
+const otherSlice = compile(other);
+rmSync(binary, { force: true }); // macOS may refuse to run a signed binary that was overwritten in place
+if (otherSlice) {
+  execFileSync('lipo', ['-create', hostSlice, otherSlice, '-output', binary]);
+  console.log('fototresor-helper built (arm64 + x86_64).');
+} else {
+  copyFileSync(hostSlice, binary);
+  console.warn(`fototresor-helper built for ${host} only: the ${other} part could not be compiled. Do not release this build for ${other} Macs.`);
+}
+for (const slice of [hostSlice, otherSlice]) if (slice) rmSync(slice);

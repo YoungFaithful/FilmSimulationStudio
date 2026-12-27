@@ -5,6 +5,9 @@
   "description": "Fast culling, import and backup for Fujifilm X photographers: HIF/JPEG + RAF stacks, newest first, nothing touches the card without confirmation.",
   "main": "src/main/main.js",
   "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
   "author": "Fototresor contributors",
   "homepage": "https://github.com/YoungFaithful/fototresor",
   "repository": {
@@ -24,6 +27,9 @@
     "electron-builder": "^26.18.0"
   },
   "build": {
+    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+    "icon": "build/icon.png",
+    "publish": null,
     "appId": "io.github.youngfaithful.fototresor",
     "productName": "Fototresor",
     "files": [
@@ -35,8 +41,15 @@
     ],
     "mac": {
       "category": "public.app-category.photography",
+      "minimumSystemVersion": "13.0",
       "target": [
-        "dmg"
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
       ],
       "extraResources": [
         {
