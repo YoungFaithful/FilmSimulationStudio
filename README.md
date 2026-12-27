@@ -1,0 +1,181 @@
+<img src="build/icon.png" width="96" alt="Fototresor icon">
+
+# Fototresor
+
+Sort through the photos on your Fujifilm X memory card quickly, copy the good ones to your computer, and only then clear the bad ones off the card.
+
+Fototresor is a free desktop app for photographers who shoot HIF or JPEG, with or without RAF. It shows the newest photos first, treats a picture and its RAW file as one photo, and works from the keyboard. Nothing on the card changes until you confirm it.
+
+**Status: version 0.1, an early release.** macOS is the main platform. Linux and Windows are experimental. Please read [what has not been tested yet](#known-limitations) and make your first runs with a card whose photos are also stored somewhere else.
+
+## Screenshots
+
+The pictures shown are computer-generated.
+
+| Overview | Single photo |
+|---|---|
+| ![Overview with days, time groups and marks](docs/screenshots/grid.jpg) | ![Single photo with capture data](docs/screenshots/loupe.jpg) |
+| **Finish** | **Adjust capture time** |
+| ![Summary before anything is copied or deleted](docs/screenshots/finish.jpg) | ![Correcting a camera clock that was wrong](docs/screenshots/time-correction.jpg) |
+
+## How it works
+
+1. **Insert the card.** Use a card reader. If a card is already inserted when you start Fototresor, it opens by itself. Otherwise pick it from the list, or open any folder.
+2. **Review.** The newest photos come first, grouped by day and by pauses between shots.
+3. **Mark.** Reject with `X`, keep with `P`, take the RAW along with `F`, flag for developing with `E`.
+4. **Finish…** A summary shows what will be copied where, and what will be deleted. You can switch off each part.
+5. **Confirm.** Cancel is preselected. If anything is to be deleted, the system asks once more.
+6. **Copy, verify, delete.** Every copy is read back and compared with the original. Deleting is the last step.
+
+What gets copied:
+
+- **Every photo you did not reject counts as kept**, even if you never marked it.
+- **The RAW file of a kept photo is copied only if you mark it with `F`.** Without the mark it simply stays on the card. A photo that exists only as RAW is always copied.
+- The backup is sorted into day folders such as `2026/2026-05-10/`. Existing files are never overwritten.
+
+## Keyboard
+
+| Key | Action |
+|---|---|
+| `X` or `Delete` | Reject and advance |
+| `P` | Keep and advance |
+| `F` | Take RAW |
+| `E` | Flag for X RAW Studio |
+| `T` | Adjust capture time |
+| `U` | Clear mark |
+| `⌘ Z` / `⌘ ⇧ Z` | Undo / redo |
+| `←` `→` | Previous / next photo |
+| `↑` `↓` | Row up / down (grid) |
+| `Home` / `End` | Newest / oldest photo |
+| `⌘ Click`, `⇧ Click` | Select several (grid) |
+| `Enter`, `Esc` | Switch between single photo and grid |
+| `Space` or `Z` | 100 % zoom, drag to pan (in the grid: open the photo) |
+| `I` | Capture data (single photo) |
+| `⌘ Enter` | Finish |
+| `?` | Show these shortcuts |
+
+On Linux and Windows, use `Ctrl` instead of `⌘`.
+
+## What happens to your card, and when
+
+- **Before you confirm: nothing.** Fototresor only reads the card. Your marks are stored on the computer.
+- **Rejected photos are deleted permanently.** They do not go to the trash, because on a memory card the trash would keep the space occupied.
+- **Deleting starts only after every copy was verified.** If a single copy fails, nothing is deleted.
+- **All or nothing per photo.** If the picture or its RAW file is write-protected or has changed, both stay and the app tells you. Only a card that fails in the middle of deleting could leave half a photo behind.
+- **Safety copy for 30 days.** Rejected photos are first copied to a folder on your computer. The app clears them from there once 30 days have passed. This is on by default, and you can switch it off in the summary.
+- **RAW files of kept photos** are deleted only if you tick "Also delete RAW files not flagged with F or E". This is off every time you open the summary.
+
+To rule out any change at all, slide the card's write-protect switch to "Lock". Copying still works.
+
+## If the camera clock was wrong
+
+Press `T` and shift the time for one photo, a selection, a group, a day or all photos. The app sorts them by the corrected time at once. When you finish, the new time is written **into the copies**. The files on the card and the 30-day safety copies keep the original time. Copies you made earlier are not changed.
+
+## Google Photos
+
+Fototresor does not upload anything itself. It fills a folder, and your browser does the rest:
+
+1. Open [photos.google.com](https://photos.google.com) in Chrome or Edge.
+2. Add the folder **once** under "Back up folders". By default it is `Pictures/Fototresor/For Google Photos`.
+3. Keep the tab open while it uploads.
+
+You can also drag the files into the browser window.
+
+- `.HIF` copies are named `.HEIC`, because Google does not list `.HIF` as a supported format. The picture itself is unchanged, and you can switch this off.
+- Google Drive for desktop no longer backs up to Google Photos, so that route does not work.
+- Fototresor cannot see whether an upload succeeded, and it never empties this folder. Rely on your backup, not on the upload folder.
+
+## Fujifilm X RAW Studio
+
+Photos marked with `E` are copied to a "To develop" folder, and on macOS a button starts X RAW Studio. Open the folder there.
+
+X RAW Studio uses the camera itself to develop the pictures. The camera must be connected by USB, set to "USB RAW CONV./BACKUP RESTORE", and be the same model that took the photo.
+
+## Install on macOS
+
+You need macOS 13 or later.
+
+1. Download the DMG from the [releases page](https://github.com/YoungFaithful/fototresor/releases): `arm64` for Apple silicon (M1 and later), `x64` for Intel Macs.
+2. Open it and drag Fototresor into Applications.
+3. Open Fototresor. **macOS will block it the first time**, because the app is not notarised by Apple. That requires a paid developer account, which this project does not have.
+4. Open **System Settings → Privacy & Security**, scroll down and click **Open Anyway** next to the message about Fototresor. Confirm with your password.
+
+If you are comfortable with the Terminal, this command does the same as step 4:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Fototresor.app
+```
+
+Do this only for a file you downloaded from this project's releases page. You can compare it with `SHA256SUMS.txt` there by running `shasum -a 256` on the DMG.
+
+When you first open a card, macOS asks whether Fototresor may access files on a removable volume. Click **Allow**, otherwise the app cannot see your photos. You can change this later under Privacy & Security → Files & Folders. macOS may ask again after an update.
+
+## Supported files and systems
+
+| Files | |
+|---|---|
+| Pictures | Fujifilm HIF and JPEG |
+| RAW | Fujifilm RAF, shown using the JPEG preview inside the file |
+| Video | MOV |
+
+| System | Status |
+|---|---|
+| macOS 13 or later | Main platform |
+| Linux, Windows | Experimental, never tested with a real card. HIF photos cannot be shown at full resolution, because 100 % zoom needs the macOS helper |
+
+## Known limitations
+
+These points have not been tested on real hardware yet:
+
+- how a camera behaves after photos were deleted from its card on a computer
+- whether Google Photos accepts and displays the renamed HIF files and the RAF files
+- whether X RAW Studio accepts RAF files with a corrected capture time
+- time correction of very large videos
+
+These limits are known:
+
+- **Verification cannot detect a failing destination drive.** The system may read a copy back from memory instead of from the disk. The check finds incomplete and wrong copies.
+- **One backup is not enough.** Format a card only once a second copy exists on another drive.
+- **The macOS app is not hardened and not notarised.**
+- There are no automatic updates.
+
+## Privacy
+
+Fototresor makes no network connections and collects no usage data. Your photos stay on your computer. The "Open Google Photos" button only opens the website in your browser.
+
+## Build from source
+
+You need Node.js 22 or later. On macOS you also need the Xcode command line tools (`xcode-select --install`) for the small helper that decodes HIF files.
+
+```sh
+git clone https://github.com/YoungFaithful/fototresor.git
+cd fototresor
+npm install
+npm start        # run the app
+npm test         # run the tests
+npm run dist     # build the installer for your system into dist/
+```
+
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the app is built.
+
+## Contributing
+
+Bug reports and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). Reports from real cameras and cards help most. Please report security problems as described in [SECURITY.md](SECURITY.md).
+
+## Licence
+
+[MIT](LICENSE). Fototresor includes [ExifTool](https://exiftool.org) by Phil Harvey, which has [its own licence](https://exiftool.org/#license).
+
+This is an independent project. It is not affiliated with or endorsed by Fujifilm or Google. Their product names are trademarks of their owners.
+
+## Kurz auf Deutsch
+
+Fototresor hilft beim Sichten und Importieren von Fotos einer Fujifilm-X-Kamera. Karte einlegen, die neuesten Fotos zuerst ansehen, mit `X` verwerfen oder mit `P` behalten und dann auf „Abschließen…“ klicken.
+
+- **Vor Ihrer Bestätigung ändert sich auf der Karte nichts.** Die Markierungen liegen nur auf dem Computer.
+- **Verworfene Fotos werden endgültig gelöscht**, aber erst, wenn alle Kopien geprüft sind. Auf Wunsch bleiben sie vorher 30 Tage auf dem Computer; das ist voreingestellt.
+- **RAW-Dateien behaltener Fotos werden nur kopiert, wenn Sie sie mit `F` markieren.** Sonst bleiben sie auf der Karte.
+- **Google Fotos:** Die App füllt einen Ordner. Diesen einmal auf photos.google.com in Chrome oder Edge unter „Ordner sichern“ auswählen.
+- **Erster Start auf dem Mac:** macOS blockiert die App zunächst, weil sie nicht von Apple beglaubigt ist. Unter Systemeinstellungen → Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken und danach den Zugriff auf die Speicherkarte erlauben.
+
+Die App erscheint auf einem deutschsprachigen System auf Deutsch. Bitte testen Sie sie zuerst mit einer Karte, deren Fotos auch anderswo gesichert sind.
