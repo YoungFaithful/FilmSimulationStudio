@@ -14,7 +14,7 @@ FilmSimulationStudio was called Fototresor until version 0.1.0. Your settings an
 
 ## Screenshots
 
-These screenshots use a simulated camera: the developed picture in them is the unchanged original, not a result of the recipe.
+These screenshots use a simulated camera. The developed castle in them is an earlier real render by an X-T5 with the same film simulation, not the exact result of the recipe shown.
 
 | Select | Single photo |
 |---|---|
@@ -30,26 +30,25 @@ The first time, the app asks what you want to do and shows only that: sort out p
 
 1. **Insert the card.** Use a card reader. If a card is already inserted when you start FilmSimulationStudio, it opens by itself. Otherwise pick it from the list, or open any folder.
 2. **Look through and select.** The newest photos come first, grouped by day and by pauses between shots. Click the circle on a photo to select it. The bar at the bottom shows what you can do with the selection.
-3. **Keep or reject**, with the buttons or with `P` and `X`. Click the same button again to take it back. "Back up RAW" takes the RAW file along.
+3. **Drop what you do not want.** All photos are kept, so there is nothing to mark for the good ones. "Drop" (`⌫`) greys a photo out. It only marks the photo: nothing is deleted before step 6. "Keep RAW" (`R`) backs up the RAW file too. The same button or key again takes it back.
 4. **Develop** RAF files in the photo lab, if you like.
 5. **Drag pictures out** into your browser or a folder.
 6. **Back up and clear…** A summary shows what will be copied where, and what will be deleted. You can switch off each part. Cancel is preselected. If anything is to be deleted, the system asks once more. Every copy is read back and compared with the original. Deleting is the last step.
 
 What gets copied:
 
-- **Every photo you did not reject counts as kept**, even if you never marked it.
-- **The RAW file of a kept photo is copied only if you mark it with "Back up RAW".** Without the mark it simply stays on the card. A photo that exists only as RAW is always copied.
+- **Every photo you did not drop is kept.**
+- **The RAW file of a kept photo is copied only if you mark it with "Keep RAW".** Without the mark it simply stays on the card, and the summary tells you how many RAW files are not copied. A photo that exists only as RAW is always copied.
 - **Developed pictures next to the original are copied too.** The app recognises the ones it saved itself. A picture you edited, such as `DSCF1234_edit.JPG`, is a photo of its own with its own marks.
-- **Kept photos are never deleted from the card**, only rejected ones.
+- **Kept photos are never deleted from the card**, only dropped ones.
 - The backup is sorted into day folders such as `2026/2026-05-10/`. Existing files are never overwritten.
 
 ## Keyboard
 
 | Key | Action |
 |---|---|
-| `X` or `Delete` | Reject and advance |
-| `P` | Keep and advance |
-| `F` | Take RAW |
+| `⌫` or `Delete` | Drop, or take it back. Only marks the photo |
+| `R` | Keep RAW, or take it back |
 | `S` | Select or deselect the photo |
 | `T` | Correct capture time |
 | `U` | Clear mark |
@@ -80,11 +79,11 @@ On Linux and Windows, use `Ctrl` instead of `⌘`. The menu bar lists every func
 
 - **Before you confirm, nothing that is on the card is changed or deleted.** Your marks are stored on the computer.
 - **One exception adds files, and only if you choose it:** developed pictures can be saved on the card next to their original, as new files such as `DSCF2484_classic-chrome.HIF`. This is off at first. Existing files are never replaced. If the card is write-protected, too full or anything goes wrong, the picture goes to the folder on your computer and the app says so. If the card is pulled out while a picture is being written, an unfinished file may stay on it; the app removes it the next time you open the card.
-- **Rejected photos are deleted permanently.** They do not go to the trash, because on a memory card the trash would keep the space occupied.
+- **Dropped photos are deleted permanently**, once you confirm the summary. They do not go to the trash, because on a memory card the trash would keep the space occupied.
 - **Deleting starts only after every copy was verified.** If a single copy fails, nothing is deleted.
 - **All or nothing per photo.** A photo is the picture, its RAW file and everything developed from it. If one of these files is write-protected or has changed, all of them stay and the app tells you. Only a card that fails in the middle of deleting could leave half a photo behind.
-- **Safety copy for 30 days.** Rejected photos are first copied to a folder on your computer. The app clears them from there once 30 days have passed. This is on by default, and you can switch it off in the summary. Rejected photos with developed pictures on the card are always kept for the 30 days.
-- **RAW files of kept photos** are deleted only if you tick "Also delete RAW files that are not marked 'Take RAW'". This is off every time you open the summary. RAW files that a developed picture on the card came from are spared.
+- **Safety copy for 30 days.** Dropped photos are first copied to a folder on your computer. The app clears them from there once 30 days have passed. This is on by default, and you can switch it off in the summary. Dropped photos with developed pictures on the card are always kept for the 30 days.
+- **RAW files of kept photos** are deleted only if you tick "Also delete RAW files not marked 'Keep RAW'". RAW files are then kept only for photos marked "Keep RAW" and for developed photos, and the summary says how many are deleted. This is off every time you open the summary. RAW files that a developed picture on the card came from are spared.
 
 To rule out any change at all, slide the card's write-protect switch to "Lock". Copying still works.
 
@@ -219,13 +218,13 @@ This is an independent project. It is not affiliated with, endorsed by or suppor
 
 ## Kurz auf Deutsch
 
-FilmSimulationStudio hilft beim Sichten und Importieren von Fotos einer Fujifilm-X-Kamera. Karte einlegen, die neuesten Fotos zuerst ansehen, Fotos behalten, verwerfen oder auswählen, im Fotolabor entwickeln, in Google Fotos ziehen oder mit „Sichern und aufräumen…“ auf den Computer kopieren. Alles geht mit der Maus.
+FilmSimulationStudio hilft beim Sichten und Importieren von Fotos einer Fujifilm-X-Kamera. Karte einlegen, die neuesten Fotos zuerst ansehen, unerwünschte Fotos verwerfen, im Fotolabor entwickeln, in Google Fotos ziehen oder mit „Sichern und aufräumen…“ auf den Computer kopieren. Alles geht mit der Maus.
 
 **Unabhängiges Projekt:** FilmSimulationStudio ist ein unabhängiges Open-Source-Projekt. Es steht in keiner Verbindung zur FUJIFILM Corporation und wird von ihr weder empfohlen noch unterstützt. FUJIFILM, X RAW STUDIO und die Namen der Filmsimulationen sind Marken ihrer jeweiligen Inhaber.
 
 - **Vor Ihrer Bestätigung wird auf der Karte nichts verändert oder gelöscht.** Die Markierungen liegen nur auf dem Computer. Nur wenn Sie es so einstellen, kommen entwickelte Bilder als neue Dateien neben das Original auf die Karte.
-- **Verworfene Fotos werden endgültig gelöscht**, aber erst, wenn alle Kopien geprüft sind. Auf Wunsch bleiben sie vorher 30 Tage auf dem Computer; das ist voreingestellt.
-- **RAW-Dateien behaltener Fotos werden nur kopiert, wenn Sie sie mit „RAW mitsichern“ markieren.** Sonst bleiben sie auf der Karte.
+- **Alle Fotos bleiben, außer Sie verwerfen sie.** „Verwerfen“ markiert nur. **Verworfene Fotos werden endgültig gelöscht**, wenn Sie „Sichern und aufräumen…“ bestätigen, und erst, wenn alle Kopien geprüft sind. Auf Wunsch bleiben sie vorher 30 Tage auf dem Computer; das ist voreingestellt.
+- **RAW-Dateien behaltener Fotos werden nur kopiert, wenn Sie sie mit „RAW behalten“ markieren.** Sonst bleiben sie auf der Karte.
 - **Eigene bearbeitete Bilder** wie `DSCF1234_edit.JPG` sind eigene Fotos mit eigenen Markierungen. Zum Original gehören nur Bilder, die die App selbst entwickelt hat.
 - **Google Fotos:** Ausgewählte Bilder lassen sich direkt ins Browserfenster ziehen. Gezogen werden geprüfte Kopien, die Fotos auf der Karte bleiben, wo sie sind. Wer „Originale direkt ziehen“ einschaltet, sollte die Dateien nicht im Finder auf derselben Karte oder im Papierkorb ablegen: Dann werden sie verschoben. Oder die App füllt einen Ordner. Diesen einmal auf photos.google.com in Chrome oder Edge unter „Ordner sichern“ auswählen.
 - **Fotolabor (experimentell, nur Mac):** Eine per USB angeschlossene X-T5 entwickelt ihre RAF-Dateien neu. Bisher an einer einzigen Kamera mit Firmware 4.31 erprobt, dort ohne Fehler, auch mit allen 26 Rezepten der Bibliothek als Vorschau. Nur mit der X-T5, inoffiziell und auf eigene Gefahr.

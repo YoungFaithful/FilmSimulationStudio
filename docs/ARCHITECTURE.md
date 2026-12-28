@@ -123,7 +123,7 @@ Photo = {
   size,          // total bytes
 }
 
-Mark = { reject?: true, keep?: true, raw?: true }   // per photo key; reject and keep exclude each other. Up to 0.2.0 also `edit`
+Mark = { reject?: true, raw?: true }   // per photo key; no mark = kept. Up to 0.3.0 also `keep` (means kept), up to 0.2.0 `edit` (still protects the RAW)
 
 Meta = { wallClock, time, offset, make, model, lens, focal, focal35, fnumber, exposure, iso, expComp, width, height,
          orientation, rating, filmSim, dynamicRange, grain, colorChrome, colorChromeBlue, whiteBalance,
@@ -341,14 +341,17 @@ Metadata for all photos is read in the background after a scan and pushed in bat
 - **A control appears where and when it means something.** The rules are in `visible.ts`, without the DOM: a filter is offered
   only when it separates photos, the action bar offers only what fits the photos. There is no container for leftovers ("More",
   "Advanced"): a function without a place next to its object needs a better idea or stays in the menu bar.
-- **Action bar** (`actionbar.ts`) below overview and single photo: at the left what it is about, then Keep and Reject as one
-  decision (a second click takes it back), the drag field (`drag-tray.ts`), and at the right one filled button, the next step.
+- **Action bar** (`actionbar.ts`) below overview and single photo: at the left what it is about, then "Drop" and "Keep RAW"
+  (a second click takes them back), the drag field (`drag-tray.ts`), and at the right one filled button, the next step.
 - **Hints** are shown until the function was used once (`needsHint()`); the help dialog repeats them.
 - **Selection** (`state.ts`): the circle on a photo, Cmd/Ctrl-click and Shift-click work alike in the overview and in both
   filmstrips. Clicks and arrow keys keep the selection; Esc and "Clear" end it. In the overview commands act on the selection,
-  in the single photo on the photo shown. Keep and Reject end the selection. The single keys for marking mean the photo with the
+  in the single photo on the photo shown. Marking ends the selection. The single keys for marking mean the photo with the
   frame when it is not part of the selection, which then stays. A message names the photo or the number of photos, with Undo.
   A context menu is about the photo that was clicked, or the selection when it belongs to it.
+- **Decision** (`decision.ts`): a photo is kept, dropped, or kept with its RAW file, one at a time; kept is the normal case, has no mark
+  and shows none. The same button or key takes a decision back. Dropping only marks, and the texts say so. `decisionOf()` reads old marks
+  the way `plan.ts` does; `test/decision.test.ts` compares the plans for every combination.
 - **Steps** (`setup.ts`, `hasStep()`): what the user does not need is hidden. The menu still offers it, `share` and `upload`
   included; the single keys of hidden steps do nothing.
 - **Focus**: Enter and Space belong to a focused button first. After a mouse click no button keeps the focus.
@@ -359,7 +362,7 @@ Metadata for all photos is read in the background after a scan and pushed in bat
   The info panel of the single photo (`info.ts`) consists of sections; a new one about the photo belongs there.
 - **Loupe**: one photo fullscreen, filmstrip, neighbours preloaded in browsing direction, full resolution loaded
   after a short dwell and for zoom.
-- **Keys**: arrows browse, Home/End newest and oldest photo, `S` select, `X`/Delete reject and advance, `P` keep and advance, `U` clear, `F` RAW flag,
+- **Keys**: arrows browse, Home/End newest and oldest photo, `S` select, Backspace/Delete drop, `R` keep RAW (both also undo; `X` and `F` still work),
   Space/`Z` zoom, `+`/`-`/`0` zoom in, out and fit, Enter/Esc switch grid and loupe, `I` info, `T` adjust capture time, Cmd/Ctrl+`Z` undo, Cmd/Ctrl+Shift+`Z` redo, `?` help.
   While a folder is being scanned, keys, time correction and Finish are blocked.
 - **Photo lab** (`develop.ts`, controls in `develop-panel.ts`, recipes in `recipe-list.ts`): the panel at the right shows recipes or controls, never both, so the

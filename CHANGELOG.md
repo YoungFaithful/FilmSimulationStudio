@@ -2,11 +2,19 @@
 
 ## Unreleased
 
+**Sorting out is simpler: every photo is kept unless you drop it.**
+
+- "Drop" (`⌫` or `Delete`) greys a photo out, "Keep RAW" (`R`) takes its RAW file along. The same button or key again takes it back. Both also appear on a photo in the overview when you point at it.
+- "Drop" only marks a photo. Nothing is deleted from the card until you confirm "Back up and clear…".
+- "Keep", "Unreviewed" and "Clear mark" are gone, there is nothing left to mark for a photo you like. The app no longer moves on to the next photo by itself.
+- Your existing marks stay valid, and the same files are copied and deleted as before: "Keep" is now simply kept, "Reject" is "Dropped", "RAW" is "Keep RAW".
+- The summary says how many RAW files are not copied, and how many would be deleted with "Also delete RAW files not marked 'Keep RAW'".
+
 Simpler screens with the same functions:
 
-- **Overview:** one line above the photos instead of two toolbars. Filters appear only when they separate photos, for example "Rejected" once there is a rejected photo. File names show on hover and on selected photos. File types are named only where a photo differs from the others.
+- **Overview:** one line above the photos instead of two toolbars. Filters appear only when they separate photos, for example "Dropped" once there is a dropped photo. File names show on hover and on selected photos. File types are named only where a photo differs from the others.
 - **Wrong camera clock:** the small clock next to each date, or a click on the time in the single photo.
-- **Bar at the bottom:** almost empty until you select something, then only what fits these photos, with one filled button. Keep and Reject are one switch; clicking the same one again takes the mark off. The "…" menu is gone.
+- **Bar at the bottom:** almost empty until you select something, then only what fits these photos, with one filled button. The "…" menu is gone.
 - **Single photo:** arrows and the circle for selecting are on the picture, film and exposure in the bar.
 - **Photo lab:** the picture is larger. One panel at the right shows either recipes or the settings, grouped as film, light, colour, detail and output. Closed groups say their values in one line, and the app remembers which are open. The 100 % window is a small sample in the corner that grows with a click. The line above the picture mentions the camera only while there is something to wait for.
 - **Dialogs** with shorter texts. The pause that starts a new group is now chosen in the settings.
