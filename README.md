@@ -14,7 +14,7 @@ FilmSimulationStudio was called Fototresor until version 0.1.0. Your settings an
 
 ## Screenshots
 
-The screenshots use a simulated camera: the developed picture in them is the unchanged original, not a result of the recipe.
+These screenshots use a simulated camera: the developed picture in them is the unchanged original, not a result of the recipe.
 
 | Select | Single photo |
 |---|---|
@@ -115,6 +115,10 @@ What you drag are verified copies, so nothing can happen to the photos on the ca
 
 In the photo lab, your camera develops a RAF from the computer or card reader again, with another look. You get the camera's own film simulations, as JPEG or HEIF. macOS only.
 
+![One photo of a castle, developed with twelve recipes one after another](docs/screenshots/recipes.gif)
+
+*Not simulated: real in-camera renders of one RAF by an X-T5, with twelve recipes from the built-in library.*
+
 1. Set the camera's USB mode to "USB RAW CONV./BACKUP RESTORE" and connect it by cable. It needs no card for this.
 2. Quit Preview, Photos, Image Capture and X RAW Studio completely, with `⌘ Q`. Closing the window is not enough. They hold on to the camera.
 3. Select photos and click "Develop these photos".
@@ -123,7 +127,7 @@ The list on the left tries a recipe with one click; the arrows step through. Eve
 
 You choose where the results go: into a folder on your computer, or on the card next to the original. There the name tells the look, for example `DSCF2484_classic-chrome.HIF`, and the app shows all versions as one photo.
 
-- **Experimental, unofficial, at your own risk.** The commands are not documented by FUJIFILM. This app has run on one X-T5 with firmware 4.31, in several sessions with 270 commands and without an error: previews, full-size pictures and HEIF files. Firmware 4.32 is accepted based on reports from other owners. The app refuses all other models and versions.
+- **Experimental, unofficial, at your own risk.** The commands are not documented by FUJIFILM. The app's camera connection has run on one X-T5 with firmware 4.31, in several sessions without an error: previews, full-size pictures and HEIF files. It developed one photo with all 26 library recipes as previews, and with six film simulations as previews and full-size pictures. Firmware 4.32 is accepted based on reports from other owners. The app refuses all other models and versions.
 - The app sends only a short, fixed list of commands. It does not change camera settings or the custom slots C1 to C7. If anything unexpected happens, it stops and asks you to switch the camera off and on again.
 - Only RAF files taken with an X-T5 in the format L 3:2 work, no HDR shots and no multiple exposures.
 - HEIF is possible only with clarity 0 and sRGB. Dynamic range cannot be higher than the photo was taken with.
@@ -162,16 +166,17 @@ When you first open a card, macOS asks whether FilmSimulationStudio may access f
 | System | Status |
 |---|---|
 | macOS 13 or later | Main platform |
-| Linux, Windows | Experimental, never tested with a real card. HIF photos cannot be shown at full resolution, because 100 % zoom needs the macOS helper |
+| Linux, Windows | Experimental, never tried by hand and never with a real card. HIF photos cannot be shown at full resolution, because 100 % zoom needs the macOS helper |
 
 ## Known limitations
 
 These points have not been tested on real hardware yet:
 
 - how a camera behaves after photos were deleted from its card on a computer
-- whether Google Photos accepts and displays the renamed HIF files and the RAF files
+- saving developed pictures to a real memory card, and dragging pictures out from one. Both were tried only with disk images and in simulation
+- dropping pictures into Google Photos: it may not accept `.HIF` files. Nor is it known whether it accepts the copies renamed to `.HEIC` and the RAF files
 - time correction of very large videos
-- the photo lab with more than one camera: it has run on a single X-T5 with firmware 4.31
+- the photo lab with more than one camera: it has run on a single X-T5 of one owner, with firmware 4.31
 - whether the camera shows developed pictures that were saved on the card next to the original. Probably not, because of their names; the originals are not affected
 
 These limits are known:
@@ -223,7 +228,7 @@ FilmSimulationStudio hilft beim Sichten und Importieren von Fotos einer Fujifilm
 - **RAW-Dateien behaltener Fotos werden nur kopiert, wenn Sie sie mit „RAW“ markieren.** Sonst bleiben sie auf der Karte.
 - **Eigene bearbeitete Bilder** wie `DSCF1234_edit.JPG` sind eigene Fotos mit eigenen Markierungen. Zum Original gehören nur Bilder, die die App selbst entwickelt hat.
 - **Google Fotos:** Ausgewählte Bilder lassen sich direkt ins Browserfenster ziehen. Gezogen werden geprüfte Kopien, die Fotos auf der Karte bleiben, wo sie sind. Wer „Originale direkt ziehen“ einschaltet, sollte die Dateien nicht im Finder auf derselben Karte oder im Papierkorb ablegen: Dann werden sie verschoben. Oder die App füllt einen Ordner. Diesen einmal auf photos.google.com in Chrome oder Edge unter „Ordner sichern“ auswählen.
-- **Fotolabor (experimentell, nur Mac):** Eine per USB angeschlossene X-T5 entwickelt ihre RAF-Dateien neu. Bisher an einer einzigen Kamera mit Firmware 4.31 erprobt. Nur mit der X-T5, inoffiziell und auf eigene Gefahr.
+- **Fotolabor (experimentell, nur Mac):** Eine per USB angeschlossene X-T5 entwickelt ihre RAF-Dateien neu. Bisher an einer einzigen Kamera mit Firmware 4.31 erprobt, dort ohne Fehler, auch mit allen 26 Rezepten der Bibliothek als Vorschau. Nur mit der X-T5, inoffiziell und auf eigene Gefahr.
 - **Erster Start auf dem Mac:** macOS blockiert die App zunächst, weil sie nicht von Apple beglaubigt ist. Unter Systemeinstellungen → Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken und danach den Zugriff auf die Speicherkarte erlauben.
 
 Die App erscheint auf einem deutschsprachigen System auf Deutsch. Bitte testen Sie sie zuerst mit einer Karte, deren Fotos auch anderswo gesichert sind.

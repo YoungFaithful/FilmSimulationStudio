@@ -47,7 +47,7 @@ export const de: typeof en = {
   noticeLead: 'Ihre Kamera entwickelt die RAW-Dateien selbst, gesteuert über USB.',
   noticePoints: [
     'Diese Funktion ist inoffiziell. Sie stammt nicht von FUJIFILM und wird von FUJIFILM nicht unterstützt.',
-    'Experimentell: Diese App lief bisher an einer einzigen X-T5 mit Firmware 4.31. Vorschauen, Entwicklungen in voller Größe und HEIF-Dateien gelangen in mehreren Sitzungen mit 270 Befehlen ohne Fehler. Andere Kameramodelle werden nicht unterstützt. Firmware 4.32 ist aufgrund von Berichten anderer Besitzer zugelassen. Alles andere wird abgelehnt.',
+    'Experimentell: Diese App lief bisher an einer einzigen X-T5 mit Firmware 4.31. Vorschauen, Entwicklungen in voller Größe und HEIF-Dateien gelangen in mehreren Sitzungen ohne Fehler. Ein Foto wurde mit allen 26 Rezepten der Bibliothek als Vorschau entwickelt und mit sechs Filmsimulationen als Vorschau und in voller Größe. Andere Kameramodelle werden nicht unterstützt. Firmware 4.32 ist aufgrund von Berichten anderer Besitzer zugelassen. Alles andere wird abgelehnt.',
     'Benutzung auf eigene Gefahr.',
     'Im Kameramenü muss der Verbindungsmodus „USB RAW-KONV./BACKUP“ gewählt sein. Eine Speicherkarte in der Kamera ist nicht nötig.',
     'Während die Kamera arbeitet: nicht ausschalten und das Kabel nicht abziehen.',
@@ -155,7 +155,7 @@ export const en = {
   noticeLead: 'Your camera develops the RAW files itself, controlled over USB.',
   noticePoints: [
     'This feature is unofficial. It does not come from FUJIFILM and is not supported by FUJIFILM.',
-    'Experimental: this app has so far run on a single X-T5 with firmware 4.31. Previews, full-size pictures and HEIF files worked in several sessions with 270 commands and no error. Other camera models are not supported. Firmware 4.32 is accepted based on reports from other owners. Everything else is refused.',
+    'Experimental: this app has so far run on a single X-T5 with firmware 4.31. Previews, full-size pictures and HEIF files worked in several sessions without an error. One photo was developed with all 26 library recipes as previews, and with six film simulations as previews and in full size. Other camera models are not supported. Firmware 4.32 is accepted based on reports from other owners. Everything else is refused.',
     'Use it at your own risk.',
     'The connection mode “USB RAW CONV./BACKUP RESTORE” has to be chosen in the camera menu. No memory card is needed in the camera.',
     'While the camera is working: do not switch it off and do not unplug the cable.',
