@@ -16,15 +16,17 @@ function registerScheme() {
 }
 
 /**
- * Serves ft://img/<thumb|preview|full>/<id> and ft://video/<id>. The `s` query parameter names the scan the id
+ * Serves ft://img/<thumb|preview|full>/<id>, ft://video/<id> and ft://develop/<token>, a picture developed by the camera. The `s` query parameter names the scan the id
  * belongs to, so an image of an earlier scan is never mistaken for the current one.
  * @param {(scan: string, id: string) => object | undefined} findPhoto
  * @param {import('./previews').Previews} previews
+ * @param {(token: string) => string | null} findPicture
  */
-function handleScheme(findPhoto, previews) {
+function handleScheme(findPhoto, previews, findPicture) {
   protocol.handle('ft', async (request) => {
     const url = new URL(request.url);
     const parts = url.pathname.split('/').filter(Boolean);
+    if (url.host === 'develop') return servePicture(findPicture(parts.at(-1)));
     const photo = findPhoto(url.searchParams.get('s'), parts.at(-1));
     if (!photo) return new Response(null, { status: 404 });
     try {
@@ -40,6 +42,15 @@ function handleScheme(findPhoto, previews) {
     }
     return new Response(null, { status: 404 });
   });
+}
+
+async function servePicture(file) {
+  try {
+    const data = await fs.readFile(file);
+    return new Response(data, { headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(data.length), 'Cache-Control': IMMUTABLE } });
+  } catch {
+    return new Response(null, { status: 404 });
+  }
 }
 
 async function serveVideo(file, request) {

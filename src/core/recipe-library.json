@@ -1,0 +1,762 @@
+[
+ {
+  "id": "open-window",
+  "name": "Open Window",
+  "film": "provia",
+  "description_en": "Clean, gently warm colour with relaxed highlights for any ordinary day.",
+  "description_de": "Klare, leicht warme Farben mit sanften Lichtern für jeden gewöhnlichen Tag.",
+  "tags": [
+   "everyday",
+   "soft",
+   "warm"
+  ],
+  "settings": {
+   "dynamic-range": 200,
+   "highlight": -1,
+   "shadow": -0.5,
+   "colour": 1,
+   "sharpness": 0,
+   "nr": -2,
+   "clarity": 0,
+   "grain": "off",
+   "colour-chrome": "off",
+   "fx-blue": "weak",
+   "wb": "auto",
+   "wb-shift": "1:-1"
+  },
+  "exposure_hint": "0 to +1/3",
+  "best_for_en": "Family, home, daily carry",
+  "best_for_de": "Familie, Zuhause, Alltag"
+ },
+ {
+  "id": "blue-hour-platform",
+  "name": "Blue Hour Platform",
+  "film": "provia",
+  "description_en": "Deep blue skies and glowing lamps with crisp detail after sunset.",
+  "description_de": "Tiefblauer Himmel und leuchtende Lampen mit klaren Details nach Sonnenuntergang.",
+  "tags": [
+   "night",
+   "cool",
+   "punchy"
+  ],
+  "settings": {
+   "dynamic-range": 400,
+   "highlight": -1.5,
+   "shadow": 1,
+   "colour": 2,
+   "sharpness": 1,
+   "nr": -3,
+   "clarity": 0,
+   "grain": "off",
+   "colour-chrome": "weak",
+   "fx-blue": "strong",
+   "kelvin": 4500,
+   "wb-shift": "2:1"
+  },
+  "exposure_hint": "-2/3 to -1/3",
+  "best_for_en": "City dusk, stations, lit windows",
+  "best_for_de": "Stadt in der Dämmerung, Bahnhöfe, Fenster"
+ },
+ {
+  "id": "alpine-noon",
+  "name": "Alpine Noon",
+  "film": "velvia",
+  "description_en": "Rich greens and dense blue sky, with shadows kept open in hard midday sun.",
+  "description_de": "Satte Grüntöne und tiefblauer Himmel, offene Schatten auch in harter Mittagssonne.",
+  "tags": [
+   "landscape",
+   "travel",
+   "summer",
+   "punchy"
+  ],
+  "settings": {
+   "dynamic-range": 400,
+   "highlight": -1.5,
+   "shadow": -1,
+   "colour": 1,
+   "sharpness": 1,
+   "nr": -2,
+   "clarity": 0,
+   "grain": "off",
+   "colour-chrome": "strong",
+   "fx-blue": "strong",
+   "wb": "daylight",
+   "wb-shift": "-1:-1"
+  },
+  "exposure_hint": "-1/3",
+  "best_for_en": "Mountains, lakes, clear days",
+  "best_for_de": "Berge, Seen, klare Tage"
+ },
+ {
+  "id": "ember-ridge",
+  "name": "Ember Ridge",
+  "film": "velvia",
+  "description_en": "Fiery evening colour and firm texture for sunsets, rock and autumn leaves.",
+  "description_de": "Glühende Abendfarben und kräftige Struktur für Sonnenuntergänge, Fels und Herbstlaub.",
+  "tags": [
+   "landscape",
+   "warm",
+   "punchy"
+  ],
+  "settings": {
+   "dynamic-range": 200,
+   "highlight": -0.5,
+   "shadow": 0.5,
+   "colour": 2,
+   "sharpness": 0,
+   "nr": -2,
+   "clarity": 3,
+   "grain": "off",
+   "colour-chrome": "strong",
+   "fx-blue": "off",
+   "wb": "shade",
+   "wb-shift": "1:-3"
+  },
+  "exposure_hint": "-2/3 to -1/3",
+  "best_for_en": "Sunsets, autumn, desert rock",
+  "best_for_de": "Sonnenuntergang, Herbst, Felsen"
+ },
+ {
+  "id": "linen-morning",
+  "name": "Linen Morning",
+  "film": "astia",
+  "description_en": "Airy, delicate skin tones with very gentle contrast and a soft glow.",
+  "description_de": "Luftige, zarte Hauttöne mit sehr sanftem Kontrast und weichem Schimmer.",
+  "tags": [
+   "portrait",
+   "soft",
+   "warm"
+  ],
+  "settings": {
+   "dynamic-range": 400,
+   "highlight": -2,
+   "shadow": -1.5,
+   "colour": 0,
+   "sharpness": -2,
+   "nr": -2,
+   "clarity": -3,
+   "grain": "off",
+   "colour-chrome": "off",
+   "fx-blue": "off",
+   "wb": "auto-white-priority",
+   "wb-shift": "2:-2"
+  },
+  "exposure_hint": "+2/3 to +1",
+  "best_for_en": "Window-light portraits, weddings",
+  "best_for_de": "Porträts am Fenster, Hochzeiten"
+ },
+ {
+  "id": "meadow-picnic",
+  "name": "Meadow Picnic",
+  "film": "astia",
+  "description_en": "Bright, friendly summer colour that stays kind to faces outdoors.",
+  "description_de": "Helle, freundliche Sommerfarben, die Gesichtern im Freien schmeicheln.",
+  "tags": [
+   "summer",
+   "portrait",
+   "warm"
+  ],
+  "settings": {
+   "dynamic-range": 200,
+   "highlight": -1,
+   "shadow": -1,
+   "colour": 3,
+   "sharpness": -1,
+   "nr": -1,
+   "clarity": 0,
+   "grain": "off",
+   "colour-chrome": "weak",
+   "fx-blue": "weak",
+   "wb": "daylight",
+   "wb-shift": "2:-3"
+  },
+  "exposure_hint": "+1/3 to +2/3",
+  "best_for_en": "Outdoor people, parks, gardens",
+  "best_for_de": "Menschen draußen, Park, Garten"
+ },
+ {
+  "id": "dusty-atlas",
+  "name": "Dusty Atlas",
+  "film": "classic-chrome",
+  "description_en": "Sun-faded warmth and muted blues, like pages from an old travel journal.",
+  "description_de": "Sonnengebleichte Wärme und gedämpftes Blau wie aus einem alten Reisetagebuch.",
+  "tags": [
+   "travel",
+   "warm",
+   "muted"
+  ],
+  "settings": {
+   "dynamic-range": 400,
+   "highlight": -1,
+   "shadow": 0.5,
+   "colour": 1,
+   "sharpness": 0,
+   "nr": -2,
+   "clarity": 0,
+   "grain": "weak-small",
+   "colour-chrome": "strong",
+   "fx-blue": "weak",
+   "kelvin": 5600,
+   "wb-shift": "3:-4"
+  },
+  "exposure_hint": "0 to +1/3",
+  "best_for_en": "Old towns, markets, road trips",
+  "best_for_de": "Altstädte, Märkte, Roadtrips"
+ },
+ {
+  "id": "concrete-drizzle",
+  "name": "Concrete Drizzle",
+  "film": "classic-chrome",
+  "description_en": "Cool, restrained tones with solid shadows that give grey days some bite.",
+  "description_de": "Kühle, zurückhaltende Töne mit kräftigen Schatten, die grauen Tagen Biss geben.",
+  "tags": [
+   "street",
+   "overcast",
+   "muted",
+   "cool"
+  ],
+  "settings": {
+   "dynamic-range": 200,
+   "highlight": 0.5,
+   "shadow": 1.5,
+   "colour": -2,
+   "sharpness": 1,
+   "nr": -3,
+   "clarity": 3,
+   "grain": "weak-small",
+   "colour-chrome": "weak",
+   "fx-blue": "off",
+   "kelvin": 6300,
+   "wb-shift": "-1:0"
+  },
+  "exposure_hint": "-1/3 to 0",
+  "best_for_en": "Rainy streets, architecture",
+  "best_for_de": "Regenstraßen, Architektur"
+ },
+ {
+  "id": "terrace-light",
+  "name": "Terrace Light",
+  "film": "pro-neg-hi",
+  "description_en": "Lively but natural skin with a mild warm cast and clean contrast.",
+  "description_de": "Lebendige, natürliche Hauttöne mit leicht warmem Stich und sauberem Kontrast.",
+  "tags": [
+   "portrait",
+   "everyday",
+   "warm"
+  ],
+  "settings": {
+   "dynamic-range": 200,
+   "highlight": -0.5,
+   "shadow": -1,
+   "colour": 2,
+   "sharpness": -1,
+   "nr": -2,
+   "clarity": 0,
+   "grain": "off",
+   "colour-chrome": "weak",
+   "fx-blue": "off",
+   "wb": "auto",
+   "wb-shift": "3:-2"
+  },
+  "exposure_hint": "+1/3",
+  "best_for_en": "Friends, cafés, casual portraits",
+  "best_for_de": "Freunde, Cafés, spontane Porträts"
+ },
+ {
+  "id": "night-market-steam",
+  "name": "Night Market Steam",
+  "film": "pro-neg-hi",
+  "description_en": "Saturated signs and warm stalls with textured grain for after-dark walks.",
+  "description_de": "Satte Leuchtschilder und warme Stände mit körniger Textur für Nachtspaziergänge.",
+  "tags": [
+   "night",
+   "street",
+   "cinematic",
+   "punchy"
+  ],
+  "settings": {
+   "dynamic-range": 400,
+   "highlight": -2,
+   "shadow": 1,
+   "colour": 3,
+   "sharpness": 0,
+   "nr": -1,
+   "clarity": 0,
+   "grain": "strong-small",
+   "colour-chrome": "strong",
+   "fx-blue": "weak",
+   "kelvin": 3600,
+   "wb-shift": "2:-1"
+  },
+  "exposure_hint": "-1/3 to 0",
+  "best_for_en": "Food stalls, neon, night crowds",
+  "best_for_de": "Essensstände, Neon, Nachtleben"
+ },
+ {
+  "id": "quiet-studio",
+  "name": "Quiet Studio",
+  "film": "pro-neg-std",
+  "description_en": "Faithful, smooth skin and calm colour that leaves room for later grading.",
+  "description_de": "Treue, glatte Hauttöne und ruhige Farben mit Spielraum für spätere Bearbeitung.",
+  "tags": [
+   "portrait",
+   "soft",
+   "muted"
+  ],
+  "settings": {
+   "dynamic-range": 100,
+   "highlight": 0,
+   "shadow": -1,
+   "colour": 1,
+   "sharpness": -1,
+   "nr": -2,
+   "clarity": 0,
+   "grain": "off",
+   "colour-chrome": "off",
+   "fx-blue": "off",
+   "wb": "auto-white-priority",
+   "wb-shift": "1:-1"
+  },
+  "exposure_hint": "+1/3",
+  "best_for_en": "Studio and flash portraits",
+  "best_for_de": "Studio- und Blitzporträts"
+ },
+ {
+  "id": "frosted-pane",
+  "name": "Frosted Pane",
+  "film": "pro-neg-std",
+  "description_en": "Pale, cool and quiet with a faint haze, made for snow and fog.",
+  "description_de": "Blass, kühl und still mit leichtem Dunst, gemacht für Schnee und Nebel.",
+  "tags": [
+   "overcast",
+   "cool",
+   "soft"
+  ],
+  "settings": {
+   "dynamic-range": 200,
+   "highlight": -1,
+   "shadow": 1,
+   "colour": -1,
+   "sharpness": 0,
+   "nr": -2,
+   "clarity": -2,
+   "grain": "weak-large",
+   "colour-chrome": "off",
+   "fx-blue": "weak",
+   "kelvin": 5000,
+   "wb-shift": "-2:2"
+  },
+  "exposure_hint": "+2/3 to +1",
+  "best_for_en": "Snow, fog, winter portraits",
+  "best_for_de": "Schnee, Nebel, Winterporträts"
+ },
+ {
+  "id": "corner-arcade",
+  "name": "Corner Arcade",
+  "film": "classic-neg",
+  "description_en": "Snapshot colour with teal-leaning greens, warm light and lively grain.",
+  "description_de": "Schnappschuss-Farben mit bläulichem Grün, warmem Licht und lebendigem Korn.",
+  "tags": [
+   "street",
+   "everyday",
+   "warm"
+  ],
+  "settings": {
+   "dynamic-range": 400,
+   "highlight": -1,
+   "shadow": -0.5,
+   "colour": 2,
+   "sharpness": 0,
+   "nr": -2,
+   "clarity": 0,
+   "grain": "strong-small",
+   "colour-chrome": "strong",
+   "fx-blue": "weak",
+   "wb": "auto",
+   "wb-shift": "2:-3"
+  },
+  "exposure_hint": "+1/3 to +2/3",
+  "best_for_en": "Everyday street snapshots",
+  "best_for_de": "Alltägliche Straßenschnappschüsse"
+ },
+ {
+  "id": "northern-ferry",
+  "name": "Northern Ferry",
+  "film": "classic-neg",
+  "description_en": "Steely teal water and subdued colour for coasts and cloudy crossings.",
+  "description_de": "Stahlblau-grünes Wasser und gedämpfte Farben für Küsten und bewölkte Überfahrten.",
+  "tags": [
+   "travel",
+   "overcast",
+   "cool",
+   "cinematic"
+  ],
+  "settings": {
+   "dynamic-range": 200,
+   "highlight": -0.5,
+   "shadow": 0,
+   "colour": -1,
+   "sharpness": 0,
+   "nr": -3,
+   "clarity": 0,
+   "grain": "weak-large",
+   "colour-chrome": "weak",
+   "fx-blue": "strong",
+   "kelvin": 5300,
+   "wb-shift": "-3:1"
+  },
+  "exposure_hint": "0 to +1/3",
+  "best_for_en": "Harbours, coast, cloudy travel",
+  "best_for_de": "Häfen, Küste, Reisen bei Wolken"
+ },
+ {
+  "id": "flash-party",
+  "name": "Flash Party",
+  "film": "classic-neg",
+  "description_en": "Direct-flash energy with bold colour, cool edge and chunky grain.",
+  "description_de": "Direktblitz-Energie mit kräftigen Farben, kühlem Einschlag und grobem Korn.",
+  "tags": [
+   "night",
+   "everyday",
+   "punchy"
+  ],
+  "settings": {
+   "dynamic-range": 100,
+   "highlight": 0.5,
+   "shadow": -1.5,
+   "colour": 3,
+   "sharpness": 2,
+   "nr": 0,
+   "clarity": 0,
+   "grain": "strong-large",
+   "colour-chrome": "off",
+   "fx-blue": "off",
+   "wb": "daylight",
+   "wb-shift": "1:2"
+  },
+  "exposure_hint": "0; use direct flash",
+  "best_for_en": "Parties, concerts, flash snaps",
+  "best_for_de": "Partys, Konzerte, Blitzfotos"
+ },
+ {
+  "id": "attic-album",
+  "name": "Attic Album",
+  "film": "nostalgic-neg",
+  "description_en": "Faded amber prints with creamy highlights, like a box of family photos.",
+  "description_de": "Verblasste Bernsteintöne mit cremigen Lichtern wie aus einer Kiste Familienfotos.",
+  "tags": [
+   "warm",
+   "soft",
+   "muted",
+   "everyday"
+  ],
+  "settings": {
+   "dynamic-range": 400,
+   "highlight": -2,
+   "shadow": -0.5,
+   "colour": -1,
+   "sharpness": -1,
+   "nr": -2,
+   "clarity": 0,
+   "grain": "strong-large",
+   "colour-chrome": "weak",
+   "fx-blue": "off",
+   "kelvin": 6700,
+   "wb-shift": "2:-4"
+  },
+  "exposure_hint": "+2/3",
+  "best_for_en": "Home, keepsakes, slow moments",
+  "best_for_de": "Zuhause, Erinnerungen, ruhige Momente"
+ },
+ {
+  "id": "long-highway-west",
+  "name": "Long Highway West",
+  "film": "nostalgic-neg",
+  "description_en": "Bold late-day colour with deep skies and rich amber shadows.",
+  "description_de": "Kräftige Farben des späten Tages mit tiefem Himmel und satten Bernstein-Schatten.",
+  "tags": [
+   "travel",
+   "summer",
+   "warm",
+   "punchy"
+  ],
+  "settings": {
+   "dynamic-range": 200,
+   "highlight": 0,
+   "shadow": 1,
+   "colour": 3,
+   "sharpness": 0,
+   "nr": -2,
+   "clarity": 0,
+   "grain": "weak-small",
+   "colour-chrome": "strong",
+   "fx-blue": "strong",
+   "wb": "daylight",
+   "wb-shift": "3:-2"
+  },
+  "exposure_hint": "-1/3 to 0",
+  "best_for_en": "Road trips, evening sun",
+  "best_for_de": "Roadtrips, Abendsonne"
+ },
+ {
+  "id": "slow-cinema",
+  "name": "Slow Cinema",
+  "film": "eterna",
+  "description_en": "Low-contrast, green-tinged calm with the unhurried feel of a film still.",
+  "description_de": "Kontrastarme, leicht grünliche Ruhe mit der Gelassenheit eines Filmstandbilds.",
+  "tags": [
+   "cinematic",
+   "muted",
+   "soft"
+  ],
+  "settings": {
+   "dynamic-range": 400,
+   "highlight": -1,
+   "shadow": -2,
+   "colour": -2,
+   "sharpness": -2,
+   "nr": -3,
+   "clarity": -2,
+   "grain": "weak-small",
+   "colour-chrome": "off",
+   "fx-blue": "weak",
+   "kelvin": 5300,
+   "wb-shift": "-2:-1"
+  },
+  "exposure_hint": "0 to +1/3",
+  "best_for_en": "Storytelling, quiet scenes",
+  "best_for_de": "Erzählende, stille Szenen"
+ },
+ {
+  "id": "teal-underpass",
+  "name": "Teal Underpass",
+  "film": "eterna",
+  "description_en": "Teal shadows and contrasty depth for a moody urban thriller look.",
+  "description_de": "Blaugrüne Schatten und kontrastreiche Tiefe für düstere Großstadt-Thriller-Stimmung.",
+  "tags": [
+   "cinematic",
+   "night",
+   "cool",
+   "street"
+  ],
+  "settings": {
+   "dynamic-range": 200,
+   "highlight": 0,
+   "shadow": 2,
+   "colour": 2,
+   "sharpness": 1,
+   "nr": -2,
+   "clarity": 0,
+   "grain": "weak-small",
+   "colour-chrome": "strong",
+   "fx-blue": "strong",
+   "kelvin": 4000,
+   "wb-shift": "-4:-2"
+  },
+  "exposure_hint": "-2/3 to -1/3",
+  "best_for_en": "Tunnels, night streets, neon",
+  "best_for_de": "Unterführungen, Nachtstraßen, Neon"
+ },
+ {
+  "id": "iron-winter",
+  "name": "Iron Winter",
+  "film": "eterna-bleach-bypass",
+  "description_en": "Hard, silvery and drained of colour: bare trees, steel and cold air.",
+  "description_de": "Hart, silbrig und farbentzogen: kahle Bäume, Stahl und kalte Luft.",
+  "tags": [
+   "overcast",
+   "cinematic",
+   "cool"
+  ],
+  "settings": {
+   "dynamic-range": 200,
+   "highlight": -1,
+   "shadow": 0,
+   "colour": -2,
+   "sharpness": 2,
+   "nr": -3,
+   "clarity": 4,
+   "grain": "strong-small",
+   "colour-chrome": "off",
+   "fx-blue": "strong",
+   "kelvin": 6300,
+   "wb-shift": "-3:0"
+  },
+  "exposure_hint": "0 to +1/3",
+  "best_for_en": "Industrial sites, bare winter",
+  "best_for_de": "Industrie, kahler Winter"
+ },
+ {
+  "id": "rust-and-sage",
+  "name": "Rust And Sage",
+  "film": "eterna-bleach-bypass",
+  "description_en": "Earthy rust and sage tones with a tamed, warm silver-screen contrast.",
+  "description_de": "Erdige Rost- und Salbeitöne mit gezähmtem, warmem Leinwandkontrast.",
+  "tags": [
+   "cinematic",
+   "warm",
+   "muted",
+   "travel"
+  ],
+  "settings": {
+   "dynamic-range": 400,
+   "highlight": -2,
+   "shadow": -1,
+   "colour": 2,
+   "sharpness": 0,
+   "nr": -2,
+   "clarity": 0,
+   "grain": "weak-large",
+   "colour-chrome": "strong",
+   "fx-blue": "off",
+   "kelvin": 5900,
+   "wb-shift": "3:-5"
+  },
+  "exposure_hint": "+1/3",
+  "best_for_en": "Deserts, ruins, old vehicles",
+  "best_for_de": "Wüste, Ruinen, alte Fahrzeuge"
+ },
+ {
+  "id": "clear-day",
+  "name": "Clear Day",
+  "film": "reala-ace",
+  "description_en": "True-to-life colour with crisp detail and balanced, dependable contrast.",
+  "description_de": "Naturgetreue Farben mit feinen Details und ausgewogenem, verlässlichem Kontrast.",
+  "tags": [
+   "everyday",
+   "travel",
+   "landscape"
+  ],
+  "settings": {
+   "dynamic-range": 200,
+   "highlight": -0.5,
+   "shadow": -0.5,
+   "colour": 1,
+   "sharpness": 1,
+   "nr": -2,
+   "clarity": 0,
+   "grain": "off",
+   "colour-chrome": "weak",
+   "fx-blue": "weak",
+   "wb": "auto-white-priority",
+   "wb-shift": "0:0"
+  },
+  "exposure_hint": "0",
+  "best_for_en": "Travel records, products, places",
+  "best_for_de": "Reisefotos, Produkte, Orte"
+ },
+ {
+  "id": "candle-table",
+  "name": "Candle Table",
+  "film": "reala-ace",
+  "description_en": "Keeps the warmth of candlelight while holding skin natural and soft.",
+  "description_de": "Bewahrt die Wärme des Kerzenlichts und hält Hauttöne natürlich und weich.",
+  "tags": [
+   "night",
+   "soft",
+   "warm",
+   "portrait"
+  ],
+  "settings": {
+   "dynamic-range": 400,
+   "highlight": -1.5,
+   "shadow": -1,
+   "colour": 0,
+   "sharpness": -1,
+   "nr": 0,
+   "clarity": 0,
+   "grain": "off",
+   "colour-chrome": "off",
+   "fx-blue": "off",
+   "wb": "auto-ambience-priority",
+   "wb-shift": "-1:1"
+  },
+  "exposure_hint": "+1/3 to +2/3",
+  "best_for_en": "Dinners, indoor evenings",
+  "best_for_de": "Abendessen, Abende drinnen"
+ },
+ {
+  "id": "charcoal-alley",
+  "name": "Charcoal Alley",
+  "film": "acros",
+  "description_en": "Heavy blacks, bright whites and coarse grain for raw street frames.",
+  "description_de": "Schwere Schwarztöne, helle Weißtöne und grobes Korn für rohe Straßenbilder.",
+  "tags": [
+   "bw",
+   "street",
+   "punchy"
+  ],
+  "settings": {
+   "dynamic-range": 200,
+   "highlight": 1,
+   "shadow": 3,
+   "sharpness": 1,
+   "nr": -4,
+   "clarity": 3,
+   "grain": "strong-large",
+   "colour-chrome": "off",
+   "fx-blue": "off",
+   "wb": "daylight",
+   "wb-shift": "0:0"
+  },
+  "exposure_hint": "-2/3 to -1/3",
+  "best_for_en": "Gritty street, hard light",
+  "best_for_de": "Raue Straßenszenen, hartes Licht"
+ },
+ {
+  "id": "pearl-portrait",
+  "name": "Pearl Portrait",
+  "film": "acros",
+  "description_en": "Smooth silvery greys with luminous skin and fine, quiet grain.",
+  "description_de": "Weiche silbrige Grautöne mit leuchtender Haut und feinem, ruhigem Korn.",
+  "tags": [
+   "bw",
+   "portrait",
+   "soft"
+  ],
+  "settings": {
+   "dynamic-range": 400,
+   "highlight": -1.5,
+   "shadow": -1,
+   "sharpness": -1,
+   "nr": -1,
+   "clarity": 0,
+   "grain": "weak-small",
+   "colour-chrome": "off",
+   "fx-blue": "off",
+   "wb": "auto",
+   "wb-shift": "4:-1"
+  },
+  "exposure_hint": "+1/3 to +2/3",
+  "best_for_en": "Black-and-white portraits",
+  "best_for_de": "Schwarzweiß-Porträts"
+ },
+ {
+  "id": "winter-etching",
+  "name": "Winter Etching",
+  "film": "acros",
+  "description_en": "Fine-lined monochrome with clear tonal steps for snow and bare branches.",
+  "description_de": "Feinliniges Schwarzweiß mit klaren Tonstufen für Schnee und kahle Äste.",
+  "tags": [
+   "bw",
+   "overcast",
+   "landscape"
+  ],
+  "settings": {
+   "dynamic-range": 100,
+   "highlight": 0,
+   "shadow": 1.5,
+   "sharpness": 2,
+   "nr": -3,
+   "clarity": 0,
+   "grain": "weak-small",
+   "colour-chrome": "off",
+   "fx-blue": "off",
+   "kelvin": 8300,
+   "wb-shift": "-2:-3"
+  },
+  "exposure_hint": "+1/3 to +1",
+  "best_for_en": "Snowfields, trees, architecture",
+  "best_for_de": "Schneefelder, Bäume, Architektur"
+ }
+]

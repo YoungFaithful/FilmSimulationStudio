@@ -7,14 +7,18 @@ const os = require('node:os');
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');
 const { promisify } = require('node:util');
+const { cleanLook } = require('../core/look.mjs');
+const library = require('../core/recipe-library.json');
 const { listSources } = require('../core/volumes');
 
 const GOOGLE_PHOTOS_URL = 'https://photos.google.com/';
 const RAW_STUDIO = 'FUJIFILM X RAW STUDIO';
-const FOLDER_SETTINGS = ['backupDir', 'uploadDir', 'editDir', 'rejectsDir'];
+const FOLDER_SETTINGS = ['backupDir', 'uploadDir', 'editDir', 'rejectsDir', 'developDir'];
+const FILM_ART = path.join(__dirname, '../../assets/films');
 const PLAN_OPTIONS = [
   'backup', 'upload', 'edit', 'del', 'delUnmarkedRaw', 'keepRejects', 'uploadVideos', 'backupVideos', 'uploadAsHeic',
 ];
+const LOOK_FILES = [{ name: 'JSON', extensions: ['json'] }];
 const MAX_TEXT = 4096;
 const MAX_SHIFT_MINUTES = 14 * 24 * 60;
 
@@ -40,9 +44,10 @@ async function openPath(target) {
  * @param {Electron.BrowserWindow} deps.window
  * @param {string} deps.page file path of the only page allowed to call
  * @param {import('./session').Session} deps.session
+ * @param {import('./develop').Develop} deps.develop
  * @param {string} deps.playbackDir holds the one video that was last opened in another player
  */
-function registerIpc({ window, page, session, store, getSettings, info, allowedPaths, playbackDir }) {
+function registerIpc({ window, page, session, develop, store, getSettings, info, strings, allowedPaths, playbackDir }) {
   const handle = (name, fn) => ipcMain.handle(`ft:${name}`, (event, ...args) => {
     const trusted = event.sender === window.webContents && isPage(event.senderFrame, page);
     if (!trusted) throw new Error('not allowed');
@@ -69,6 +74,7 @@ function registerIpc({ window, page, session, store, getSettings, info, allowedP
     const known = allowedPaths.has(root) || root === session.source?.root || (await listSources()).some((s) => s.path === root);
     check(known, 'path');
     allowedPaths.add(root);
+    await develop.close(); // its photos belong to the old scan
     const result = await session.scan(root);
     allowedPaths.add(result.root);
     return result;
@@ -101,6 +107,8 @@ function registerIpc({ window, page, session, store, getSettings, info, allowedP
       if (FOLDER_SETTINGS.includes(key)) check(allowedPaths.has(value), key);
       else if (key === 'groupGapMinutes') check(isWithin(value, 1, 1440), key);
       else if (key === 'thumbSize') check(isWithin(value, 80, 1000), key);
+      else if (key === 'developFormat') check(value === 'heif' || value === 'jpeg', key);
+      else if (key === 'developAccepted') check(value === true, key);
       else check(key === 'finishOptions', key);
       clean[key] = key === 'finishOptions' ? planOptions(value) : value;
     }
@@ -130,6 +138,61 @@ function registerIpc({ window, page, session, store, getSettings, info, allowedP
   handle('openRawStudio', async () => {
     if (!findRawStudio()) throw new Error('not installed');
     await promisify(execFile)('/usr/bin/open', ['-a', RAW_STUDIO]);
+  });
+
+  // Nothing is sent to a camera before the user has read and accepted the notice.
+  const develops = (name, fn) => handle(name, (...args) => {
+    check(getSettings().developAccepted === true, 'not accepted');
+    return fn(...args);
+  });
+  develops('developOpen', (id) => {
+    checkId(id);
+    return develop.open(id);
+  });
+  develops('developRender', (id, slot, look) => {
+    checkId(id);
+    check(slot === 'preview' || slot === 'detail', 'slot');
+    return develop.render(id, slot, look);
+  });
+  develops('developExport', (ids, look, format) => {
+    const count = session.source?.photos.length || 0;
+    check(Array.isArray(ids) && ids.length > 0 && ids.length <= count && new Set(ids).size === ids.length, 'ids');
+    ids.forEach(checkId);
+    check(format === 'heif' || format === 'jpeg', 'format');
+    return develop.export(ids, look, { format });
+  });
+  handle('developCancel', () => develop.cancel());
+  handle('developClose', () => develop.close());
+  handle('developReset', () => develop.reset());
+
+  handle('getLibrary', () => ({
+    recipes: library,
+    looks: store.getLooks(),
+    art: fs.existsSync(FILM_ART) ? fs.readdirSync(FILM_ART).filter((f) => f.endsWith('.png')).map((f) => f.slice(0, -4)) : [],
+  }));
+  handle('saveLook', (name, look) => {
+    check(isText(name), 'name');
+    return store.saveLook(name, cleanLook(look));
+  });
+  handle('renameLook', (id, name) => {
+    check(isText(id) && isText(name), 'name');
+    store.renameLook(id, name);
+  });
+  handle('deleteLook', (id) => {
+    check(isText(id), 'id');
+    store.deleteLook(id);
+  });
+  handle('exportLooks', async () => {
+    const { canceled, filePath } = await dialog.showSaveDialog(window, { defaultPath: `${strings.looksFile}.json`, filters: LOOK_FILES });
+    if (canceled || !filePath) return false;
+    await fs.promises.writeFile(filePath, store.exportLooks());
+    return true;
+  });
+  handle('importLooks', async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ['openFile'], filters: LOOK_FILES });
+    if (canceled || !filePaths[0]) return null;
+    check((await fs.promises.stat(filePaths[0])).size < 5e6, 'file');
+    return store.importLooks(await fs.promises.readFile(filePaths[0], 'utf8'));
   });
 
   handle('openVideo', async (id) => {

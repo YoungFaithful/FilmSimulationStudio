@@ -1,6 +1,7 @@
 'use strict';
 
 const { app, BrowserWindow, Menu, dialog, session: electronSession } = require('electron');
+const { existsSync } = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { carryOverStores } = require('../core/legacy');
@@ -8,6 +9,7 @@ const { createMetaReader } = require('../core/meta');
 const { createStore } = require('../core/store');
 const { purgeOldRejects } = require('../core/transfer');
 const { listSources } = require('../core/volumes');
+const { Develop } = require('./develop');
 const { ImageHelper } = require('./helper');
 const { registerIpc } = require('./ipc');
 const { Previews } = require('./previews');
@@ -29,6 +31,7 @@ registerScheme();
 
 let window = null;
 let closing = false;
+const isSimulated = Boolean(env.FSS_FAKE_CAMERA);
 const cleanup = []; // functions to run before quitting
 
 // Two instances would overwrite each other's marks.
@@ -56,6 +59,8 @@ async function start() {
     ...Object.fromEntries(Object.entries(strings.folders).map(([key, name]) => [key, path.join(pictures, name)])),
     groupGapMinutes: 30,
     thumbSize: 240,
+    developFormat: 'heif',
+    developAccepted: false,
   };
   const getSettings = () => ({ ...defaults, ...store.getSettings() });
 
@@ -67,9 +72,8 @@ async function start() {
     contents.on('will-attach-webview', (event) => event.preventDefault());
   });
 
-  const helper = new ImageHelper(app.isPackaged
-    ? path.join(process.resourcesPath, 'filmsimulationstudio-helper')
-    : path.join(__dirname, '../../native/macos/build/filmsimulationstudio-helper'));
+  const nativeDir = app.isPackaged ? process.resourcesPath : path.join(__dirname, '../../native/macos/build');
+  const helper = new ImageHelper(path.join(nativeDir, 'filmsimulationstudio-helper'));
   // Not 'cache': on case-insensitive disks that is the folder Chromium itself uses.
   const previews = new Previews(path.join(userData, 'previews'), helper);
   await previews.prepare();
@@ -86,19 +90,26 @@ async function start() {
   const session = new Session({
     store, metaReader, previews, getSettings, send, tidied, confirmDelete: (plan, name) => confirmDelete(plan, name, locale, strings),
   });
-  handleScheme((scan, id) => session.findPhoto(scan, id), previews);
+  const developHelper = path.join(nativeDir, 'filmsimulationstudio-develop');
+  const develop = new Develop({
+    binary: developHelper, folder: path.join(userData, 'develop'), logFile: path.join(userData, 'develop.log'), send, getSettings, metaReader,
+    findPhoto: (id) => session.source?.photos[id], getSource: () => session.source,
+    unavailable: whyNoCamera(developHelper),
+  });
+  await develop.prepare();
+  handleScheme((scan, id) => session.findPhoto(scan, id), previews, (token) => develop.findPicture(token));
   registerIpc({
-    window, page: PAGE, session, store, getSettings,
+    window, page: PAGE, session, develop, store, getSettings, strings,
     playbackDir,
     allowedPaths: new Set([openOnStart].filter(Boolean)),
-    info: () => ({ locale, platform: process.platform, version: app.getVersion(), openOnStart, fullscreen: window.isFullScreen() }),
+    info: () => ({ locale, platform: process.platform, version: app.getVersion(), openOnStart, fullscreen: window.isFullScreen(), simulatedCamera: isSimulated }),
   });
   Menu.setApplicationMenu(buildMenu(strings, send));
   window.on('enter-full-screen', () => send('fullscreen', true));
   window.on('leave-full-screen', () => send('fullscreen', false));
   pollSources(send);
 
-  cleanup.push(() => helper.close(), () => metaReader.close(), () => store.flush());
+  cleanup.push(() => develop.dispose(), () => helper.close(), () => metaReader.close(), () => store.flush());
   app.on('before-quit', (event) => {
     if (closing) return;
     event.preventDefault();
@@ -150,10 +161,17 @@ function createWindow() {
   return created;
 }
 
-async function reportDamagedFiles({ marks, shifts, settings, history, copies }, strings) {
+/** Development needs macOS and the helper. Unattended screenshots must never reach a real camera. */
+function whyNoCamera(binary) {
+  if (process.platform !== 'darwin') return 'platform';
+  if (!existsSync(binary)) return 'helper';
+  return shotFile && !isSimulated ? 'screenshot' : null;
+}
+
+async function reportDamagedFiles({ marks, shifts, settings, history, copies, looks }, strings) {
   const other = [settings, history, copies].filter(Boolean);
   const detail = [
-    marks && strings.damagedMarks(marks), shifts && strings.damagedShifts(shifts), other.length && strings.damagedOther(other),
+    marks && strings.damagedMarks(marks), shifts && strings.damagedShifts(shifts), looks && strings.damagedLooks(looks), other.length && strings.damagedOther(other),
   ].filter(Boolean).join('\n\n');
   if (detail) await dialog.showMessageBox({ type: 'warning', message: strings.damagedTitle, detail });
 }
@@ -219,7 +237,7 @@ function buildMenu(strings, send) {
     },
     {
       label: strings.view,
-      submenu: [{ role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' }])],
+      submenu: [command(strings.develop, 'develop'), command(strings.library, 'library'), { type: 'separator' }, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' }])],
     },
     { label: strings.window, submenu: [{ role: 'minimize' }, { role: 'zoom' }] },
     { label: strings.help, submenu: [command(strings.shortcuts, 'help')] },

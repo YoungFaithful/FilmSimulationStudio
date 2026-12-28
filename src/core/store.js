@@ -5,6 +5,7 @@
  */
 const fs = require('node:fs');
 const path = require('node:path');
+const { createLooks } = require('./looks');
 const { wallClockToTime } = require('./wall-clock');
 
 const WRITE_DELAY_MS = 200;
@@ -14,13 +15,15 @@ function createStore(dir) {
   fs.mkdirSync(dir, { recursive: true });
   const damaged = {};
   const open = (name) => jsonFile(path.join(dir, `${name}.json`), (keptAs) => { damaged[name] = keptAs; });
-  const files = ['settings', 'marks', 'history', 'shifts', 'copies', 'meta-cache'].map(open);
-  const [settings, marks, history, shifts, copies, metaCache] = files;
+  const files = ['settings', 'marks', 'history', 'shifts', 'copies', 'meta-cache', 'looks'].map(open);
+  const [settings, marks, history, shifts, copies, metaCache, looks] = files;
   refreshTimes(metaCache.data);
   dropFlatFormat(marks);
   dropFlatFormat(shifts);
 
   const store = {
+    ...createLooks(looks),
+
     damagedFiles: () => ({ ...damaged }),
 
     getSettings: () => ({ ...settings.data }),

@@ -3,7 +3,7 @@
 // Texts of native dialogs, menus and folder names. The interface itself has its own list in src/renderer/i18n.js.
 const STRINGS = {
   en: {
-    folders: { backupDir: 'Backup', uploadDir: 'For Google Photos', editDir: 'To develop', rejectsDir: 'Rejected' },
+    folders: { backupDir: 'Backup', uploadDir: 'For Google Photos', editDir: 'To develop', rejectsDir: 'Rejected', developDir: 'Developed' },
     deleteTitle: (files) => `Permanently delete ${files} ${files === 1 ? 'file' : 'files'} from the source?`,
     deleteDetail: ({ photos, size, source, copies, kept, raws }) =>
       `${photos} ${photos === 1 ? 'photo' : 'photos'}, ${size}, from “${source}”.\n\n` +
@@ -18,11 +18,13 @@ const STRINGS = {
     damagedMarks: (file) => `Your saved marks were reset. Photos you had marked appear unmarked again. The unreadable file was kept:\n${file}`,
     damagedShifts: (file) => `Your saved capture-time corrections were reset. The unreadable file was kept:\n${file}`,
     damagedOther: (files) => `Your settings or the record of earlier copies and uploads were reset. Please check your folders; photos you already imported may be offered again. Unreadable files were kept:\n${files.join('\n')}`,
+    damagedLooks: (file) => `Your saved looks could not be read, the list starts empty. The unreadable file was kept:\n${file}`,
+    develop: 'Develop', library: 'Recipe library', looksFile: 'FilmSimulationStudio looks',
     file: 'File', view: 'View', window: 'Window', help: 'Help',
     openFolder: 'Open folder…', shiftTime: 'Adjust capture time…', finish: 'Finish…', shortcuts: 'Keyboard shortcuts',
   },
   de: {
-    folders: { backupDir: 'Backup', uploadDir: 'Für Google Fotos', editDir: 'Zu entwickeln', rejectsDir: 'Verworfen' },
+    folders: { backupDir: 'Backup', uploadDir: 'Für Google Fotos', editDir: 'Zu entwickeln', rejectsDir: 'Verworfen', developDir: 'Entwickelt' },
     deleteTitle: (files) => `${files} ${files === 1 ? 'Datei' : 'Dateien'} endgültig von der Quelle löschen?`,
     deleteDetail: ({ photos, size, source, copies, kept, raws }) =>
       `${photos} ${photos === 1 ? 'Foto' : 'Fotos'}, ${size}, aus „${source}“.\n\n` +
@@ -37,6 +39,8 @@ const STRINGS = {
     damagedMarks: (file) => `Ihre gespeicherten Markierungen wurden zurückgesetzt. Bereits markierte Fotos erscheinen wieder ohne Markierung. Die unlesbare Datei wurde aufbewahrt:\n${file}`,
     damagedShifts: (file) => `Ihre gespeicherten Zeitkorrekturen wurden zurückgesetzt. Die unlesbare Datei wurde aufbewahrt:\n${file}`,
     damagedOther: (files) => `Ihre Einstellungen oder das Verzeichnis früherer Kopien und Uploads wurden zurückgesetzt. Bitte prüfen Sie Ihre Ordner; bereits importierte Fotos werden eventuell erneut angeboten. Unlesbare Dateien wurden aufbewahrt:\n${files.join('\n')}`,
+    damagedLooks: (file) => `Ihre gespeicherten Looks konnten nicht gelesen werden, die Liste beginnt leer. Die unlesbare Datei wurde aufbewahrt:\n${file}`,
+    develop: 'Entwickeln', library: 'Rezept-Bibliothek', looksFile: 'FilmSimulationStudio Looks',
     file: 'Datei', view: 'Darstellung', window: 'Fenster', help: 'Hilfe',
     openFolder: 'Ordner öffnen…', shiftTime: 'Aufnahmezeit anpassen…', finish: 'Abschließen…', shortcuts: 'Tastenkürzel',
   },
