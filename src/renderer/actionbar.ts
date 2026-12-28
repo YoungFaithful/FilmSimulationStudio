@@ -1,5 +1,5 @@
 // The bar below the grid and the single photo: at the left what it is about, then what can be done with it, at the right the
-// next step. What it offers is decided in visible.ts.
+// next step. It stays on one line: when it gets narrow, the drag field gives way (style.css). What it offers is decided in visible.ts.
 import type { CommandName, MenuEntry } from '../shared/ipc.js';
 import { isPossible, run, syncMenu } from './commands.js';
 import { h, icon, type Child } from './dom.js';
@@ -35,10 +35,12 @@ export function initActionBar() {
   const drop = commandButton('drop', '.mark-drop', [icon('reject'), t('drop'), key('⌫')], t('dropHint'));
   const raw = commandButton('keepRaw', '.mark-raw', [icon('disk'), t('keepRaw'), key('R')], t('keepRawHint'));
   const tray = createTray(() => (state.selection.size ? selectedPhotos() : [state.current].filter(Boolean) as PagePhoto[]), () => state.selection.size > 0);
-  const finish = commandButton('finish', '.primary', t('finish'), t('finishHint'), '⌘↩');
-  const develop = commandButton('develop', '.primary', h('span'), t('developKey'), 'D');
+  const finish = commandButton('finish', '', t('finish'), t('finishHint'), '⌘↩');
+  const develop = commandButton('develop', '', h('span'), t('developKey'), 'D');
+  const developHint = develop.title;
+  const canDevelop = state.env.platform === 'darwin';
   const buttons = [all, none, drop, raw, finish, develop];
-  bar.append(h('div.ab-select', null, count, none, all, hint, photoLine), h('div.ab-next', null, drop, raw, tray.element, finish, develop));
+  bar.append(h('div.ab-select', null, count, none, all, hint, photoLine), h('div.ab-next', null, drop, raw, tray.element, canDevelop ? [finish, develop] : [develop, finish]));
 
   function draw() {
     const isSingle = state.mode === 'loupe';
@@ -47,7 +49,7 @@ export function initActionBar() {
     const selected = state.selection.size;
     if (selected) hintDone('select');
     const about = isSingle ? [state.current].filter(Boolean) as PagePhoto[] : selectedPhotos();
-    const { actions } = barContent(about, state.settings.flow, isSingle && state.photos.some(hasExtraRaw));
+    const { actions, primary } = barContent(about, state.settings.flow, isSingle && state.photos.some(hasExtraRaw), canDevelop);
     count.textContent = selected ? t('selected', selected) : '';
     count.hidden = none.hidden = isSingle || !selected;
     all.hidden = isSingle || selected > 0;
@@ -59,6 +61,8 @@ export function initActionBar() {
     tray.element.hidden = !actions.includes('drag');
     finish.hidden = !actions.includes('finish');
     develop.hidden = !actions.includes('develop');
+    finish.classList.toggle('primary', primary === 'finish');
+    develop.classList.toggle('primary', primary === 'develop');
     const raws = about.filter(hasExtraRaw);
     drop.ariaPressed = String(isTakenBack(about.map(markOf), 'dropped'));
     raw.ariaPressed = String(isTakenBack(raws.map(markOf), 'raw'));
@@ -66,6 +70,8 @@ export function initActionBar() {
     develop.lastChild!.textContent = about.length > 1 ? t('developThese', about.length) : t('developThis');
     for (const button of buttons) button.disabled = !isPossible(button.action);
     raw.disabled ||= !raws.length;
+    develop.disabled ||= !about.some((photo) => photo.raw);
+    develop.title = develop.disabled ? t('noRaw') : developHint;
     raw.title = raws.length ? `${t('keepRawHint')} (R)` : about[0] ? t(about[0].raw ? 'rawAnyway' : 'noRaw') : '';
     drop.title = `${t('dropHint')} (${hotkey('⌫')})`;
     syncMenu();

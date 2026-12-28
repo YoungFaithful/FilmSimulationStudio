@@ -11,6 +11,7 @@ import { initFinish, openFinish } from './finish.js';
 import { extendSelection, initGrid, moveRow, relayout } from './grid.js';
 import { initHelp, toggleHelp } from './help.js';
 import { formatShift } from './format.js';
+import { belongsToControl } from './keys.js';
 import { setLocale, t } from './i18n.js';
 import { closeLibrary, initLibrary, runExport, runImport } from './library.js';
 import { initLoupe, isInfoOpen, leaveZoom, toggleInfo, toggleZoom, zoomKey } from './loupe.js';
@@ -350,9 +351,9 @@ function onKey(event: KeyboardEvent) {
     return;
   }
   if (isBusy() || isTyping() || event.metaKey || event.ctrlKey || event.altKey) return; // those are in the menu
-  if ((event.key === 'Enter' || event.key === ' ') && (event.target as Element).closest?.('button, [role="button"], input, select, summary')) return; // it is about that
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
   if (key === '?') return toggleHelp();
+  if (belongsToControl(event.target as Element, key)) return;
   if (state.mode === 'welcome') {
     if (key === 'l') runKey('library');
     return;
@@ -362,13 +363,12 @@ function onKey(event: KeyboardEvent) {
     return;
   }
   const isLab = state.mode === 'develop';
-  const isField = Boolean((event.target as Element).closest?.('input, select'));
-  const command = isLab && isField ? null : (isLab ? LAB_KEYS : COMMAND_KEYS)[key];
+  const command = (isLab ? LAB_KEYS : COMMAND_KEYS)[key];
   if (command) {
     event.preventDefault();
     if (!(event.repeat && ONCE.includes(command))) runKey(command);
   } else if (isLab) {
-    if (developKey(event, key)) event.preventDefault();
+    if (developKey(key)) event.preventDefault();
   } else if (KEYS[key] && (state.current || key === 'Escape')) {
     event.preventDefault();
     KEYS[key]!(event);

@@ -961,9 +961,8 @@ function scrollToCurrent() {
 // ---- Keyboard ----------------------------------------------------------------------------------------------------
 
 /** Keys that are not commands. @returns whether the key was used */
-export function developKey(event: KeyboardEvent, key: string) {
+export function developKey(key: string) {
   if (key === 'Escape') zoom.isZoomed() ? zoom.toFit() : run('areaSelect');
-  else if ((event.target as Element).closest?.('input, select')) return false;
   else if (key === 'b') showBefore(true);
   else if ((key === 'ArrowUp' || key === 'ArrowDown') && !recipeList.element.hidden) recipeList.step(key === 'ArrowUp' ? -1 : 1);
   else return zoom.key(key);

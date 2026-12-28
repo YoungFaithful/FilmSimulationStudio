@@ -55,7 +55,7 @@ export function createPanel(options: PanelOptions) {
   return { groups: parts, update: (shot: PanelShot) => updates.forEach((update) => update(shot)) };
 }
 
-/** Closed, a group says its values in one line; a dot says that something in it was changed. */
+/** Closed, a group says its values in one line; a dot says that something in it was changed. The films are pictures, so their name stays. */
 function panelGroup(name: GroupName, keys: SettingKey[], controls: Child[], { onChange, before, summary, open, onToggle }: PanelOptions) {
   const body = h('div.group-body', { hidden: !open.has(name) }, before[name], controls);
   const line = h('span.group-summary');
@@ -70,7 +70,7 @@ function panelGroup(name: GroupName, keys: SettingKey[], controls: Child[], { on
   let isChanged = false;
   const draw = () => {
     toggle.ariaExpanded = String(!body.hidden);
-    line.hidden = !body.hidden;
+    line.hidden = !body.hidden && name !== 'gFilm';
     reset.hidden = body.hidden || !isChanged;
   };
   draw();
@@ -199,7 +199,7 @@ function shiftPad(key: SettingKey, change: Change): ReturnType<Build> {
 }
 
 function filmTiles(key: SettingKey, change: Change): ReturnType<Build> {
-  const tiles = FILMS.map(({ id, label, sub }) => h('button.film-tile', { onclick: () => change(id), title: [label, sub].filter(Boolean).join(' / ') }, canister(id), h('span', null, label)));
+  const tiles = FILMS.map(({ id, label, sub }) => h('button.film-tile', { onclick: () => change(id), title: [label, sub].filter(Boolean).join(' / '), aria: label }, canister(id)));
   const note = h('p.note');
   return {
     element: h('div.films-setting', null, h('div.film-tiles', null, tiles), note),

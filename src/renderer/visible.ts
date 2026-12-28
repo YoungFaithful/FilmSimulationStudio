@@ -20,23 +20,28 @@ export function shownFilters(counts: Record<FilterName, number>, active: FilterN
 }
 
 export type BarAction = 'drop' | 'keepRaw' | 'drag' | 'finish' | 'develop';
-export interface BarContent { actions: BarAction[]; /** The one filled button. */ primary: 'develop' | 'finish' | null }
+export interface BarContent { /** In the order of the bar. */ actions: BarAction[]; /** The one filled button. */ primary: 'develop' | 'finish' | null }
 
 /**
  * What the bar offers. Everything but `finish` is about photos, so in the overview it needs a selection; `finish` is about the
- * whole card and only steps aside for the development of the chosen photos.
- * @param keepsPlace offers "Keep RAW" for a photo without a RAW file too: while walking through the photos the buttons must not move
+ * whole card and always there. The next step is filled and at the right end: the development of the chosen photos where the
+ * camera can do that, else `finish`.
  * @param photos what the actions would be about: the selection, or the photo on the screen; none in the overview without a selection
+ * @param keepsPlace offers what needs a RAW file for a photo without one too: while walking through the photos the buttons must not move
+ * @param canDevelop whether this computer can develop; elsewhere the lab only explains that it needs a Mac
  */
-export function barContent(photos: Pick<PhotoLite, 'image' | 'raw'>[], flow: Flow | null, keepsPlace = false): BarContent {
+export function barContent(photos: Pick<PhotoLite, 'image' | 'raw'>[], flow: Flow | null, keepsPlace = false, canDevelop = true): BarContent {
   const isAbout = photos.length > 0;
-  const primary = isAbout && has(flow, 'develop') && photos.some((p) => p.raw) ? 'develop' : has(flow, 'backup') ? 'finish' : null;
-  const actions: (BarAction | false | null)[] = [
+  const hasRaw = photos.some((p) => p.raw);
+  const develop: BarAction | false = isAbout && has(flow, 'develop') && (keepsPlace || hasRaw) && 'develop';
+  const finish: BarAction | false = has(flow, 'backup') && 'finish';
+  const primary = develop && hasRaw && canDevelop ? develop : finish || null;
+  const actions: (BarAction | false)[] = [
     isAbout && has(flow, 'cull') && 'drop',
     // The mark decides what is backed up. A photo that is only a RAW file is backed up anyway.
     isAbout && has(flow, 'cull') && has(flow, 'backup') && (keepsPlace || photos.some(hasExtraRaw)) && 'keepRaw',
     isAbout && has(flow, 'share') && 'drag',
-    primary,
+    ...(canDevelop ? [finish, develop] : [develop, finish]),
   ];
   return { actions: actions.filter(Boolean) as BarAction[], primary };
 }

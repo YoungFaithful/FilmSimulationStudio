@@ -85,7 +85,7 @@ export function createTray(photosOf: () => PagePhoto[], isChosen: () => boolean 
     update();
   } });
   const title = h('strong');
-  const line = h('span');
+  const line = h('span.tray-state');
   const dragged = () => photosOf().filter((photo) => hasPicture(photo) || (raw.checked && photo.raw));
   /** Changes with everything that leads to other copies. */
   const keyOf = (photos: PagePhoto[]) => JSON.stringify([state.source?.scan, raw.checked, photos.map((p) => [p.id, p.versions[0]?.id, p.shiftMin])]);
@@ -138,7 +138,8 @@ export function createTray(photosOf: () => PagePhoto[], isChosen: () => boolean 
     line.textContent = current?.problem ? t(PROBLEM_TEXT[current.problem][0]) : isPreparing ? t('trayPreparing', current!.done + current!.missing, current!.total)
       : count < photos.length ? t('trayLeftOut', photos.length - count) : '';
     line.hidden = !line.textContent;
-    handle.title = current?.problem ? t(PROBLEM_TEXT[current.problem][1]) : t('trayHint');
+    // Where the bar is narrow the field shows less, so the tooltip has all of it.
+    handle.title = current?.problem ? t(PROBLEM_TEXT[current.problem][1]) : [title.textContent, line.textContent, t('trayHint')].filter(Boolean).join('\n');
     handle.classList.toggle('is-preparing', isPreparing);
     handle.classList.toggle('has-problem', Boolean(current?.problem));
     handle.style.setProperty('--ready', current ? `${Math.round(((current.done + current.missing) / current.total) * 100)}%` : '0%');

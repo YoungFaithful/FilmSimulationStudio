@@ -342,7 +342,9 @@ Metadata for all photos is read in the background after a scan and pushed in bat
   only when it separates photos, the action bar offers only what fits the photos. There is no container for leftovers ("More",
   "Advanced"): a function without a place next to its object needs a better idea or stays in the menu bar.
 - **Action bar** (`actionbar.ts`) below overview and single photo: at the left what it is about, then "Drop" and "Keep RAW"
-  (a second click takes them back), the drag field (`drag-tray.ts`), and at the right one filled button, the next step.
+  (a second click takes them back), the drag field (`drag-tray.ts`), "Back up and clear…" and "Develop". One button is filled, the next step:
+  developing chosen RAW files on the Mac, else backing up. The bar is one line that never overlaps from the smallest window (1000 px) on:
+  what is secondary disappears in narrow windows, then the drag field gives way, the buttons never do.
 - **Hints** are shown until the function was used once (`needsHint()`); the help dialog repeats them.
 - **Selection** (`state.ts`): the circle on a photo, Cmd/Ctrl-click and Shift-click work alike in the overview and in both
   filmstrips. Clicks and arrow keys keep the selection; Esc and "Clear" end it. In the overview commands act on the selection,
@@ -350,11 +352,13 @@ Metadata for all photos is read in the background after a scan and pushed in bat
   frame when it is not part of the selection, which then stays. A message names the photo or the number of photos, with Undo.
   A context menu is about the photo that was clicked, or the selection when it belongs to it.
 - **Decision** (`decision.ts`): a photo is kept, dropped, or kept with its RAW file, one at a time; kept is the normal case, has no mark
-  and shows none. The same button or key takes a decision back. Dropping only marks, and the texts say so. `decisionOf()` reads old marks
+  and shows none. The same button or key takes a decision back. A dropped photo keeps its `raw` mark, which counts again once the drop is
+  taken back; until then `reject` wins, in the page and in the plan. Dropping only marks, and the texts say so. `decisionOf()` reads old marks
   the way `plan.ts` does; `test/decision.test.ts` compares the plans for every combination.
 - **Steps** (`setup.ts`, `hasStep()`): what the user does not need is hidden. The menu still offers it, `share` and `upload`
   included; the single keys of hidden steps do nothing.
-- **Focus**: Enter and Space belong to a focused button first. After a mouse click no button keeps the focus.
+- **Focus** (`keys.ts`): a focused field keeps all its keys but Escape. On a focused button Enter and Space press it, and the keys that mark
+  photos do nothing. After a mouse click no button keeps the focus.
 - **Key names** are written for the Mac and converted by `hotkey()` elsewhere.
 - **Versions**: the newest developed picture stands for a photo until another one is chosen in the single photo.
 - **Grid**: virtualised, day headings, within a day groups split where the gap between shots exceeds a setting
@@ -366,7 +370,7 @@ Metadata for all photos is read in the background after a scan and pushed in bat
   Space/`Z` zoom, `+`/`-`/`0` zoom in, out and fit, Enter/Esc switch grid and loupe, `I` info, `T` adjust capture time, Cmd/Ctrl+`Z` undo, Cmd/Ctrl+Shift+`Z` redo, `?` help.
   While a folder is being scanned, keys, time correction and Finish are blocked.
 - **Photo lab** (`develop.ts`, controls in `develop-panel.ts`, recipes in `recipe-list.ts`): the panel at the right shows recipes or controls, never both, so the
-  picture keeps its size. Groups are named by task (`GROUPS` in `look-text.ts`). Embedded preview at once, small camera preview after a change,
+  picture keeps its size. Groups are named by task (`GROUPS` in `look-text.ts`); closed ones say their values in one line, and the film group always says the chosen film, because its canisters have no captions. Embedded preview at once, small camera preview after a change,
   full-size render for the 100 % window once that has settled. Edits live in memory until the source changes. A recipe from the list takes the same way as
   any other change, so stepping through quickly asks the camera only for the last one. After developing, the stage shows the
   saved file itself. Pictures that could be saved nowhere are listed in `state.unsaved`, apart from the photos, and offered in the
