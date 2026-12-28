@@ -7,5 +7,7 @@
     "types": ["node"],
     "erasableSyntaxOnly": true
   },
-  "include": ["*.mts"]
+  "include": ["*.mts"],
+  // Types only: slot-fieldtest.mts loads the built files.
+  "references": [{ "path": "../src/shared" }, { "path": "../src/core" }, { "path": "../src/main" }]
 }

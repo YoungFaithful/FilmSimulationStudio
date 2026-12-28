@@ -61,6 +61,10 @@ FSS_FAKE_CAMERA=1 FSS_USERDATA="$PWD/data" FSS_SOURCE="$PWD/mnt" npm --prefix <r
 4. While a picture is being developed, run `hdiutil detach -force "$PWD/mnt"`. Expect the picture in the folder on the computer with a reason. Attach again and open the folder: no `.fss-*.part` and no empty file stays.
 5. Detach the image and delete it.
 
+### Custom settings: trying a new field on a camera
+
+Only with the owner of the camera present, and never as part of a test run. `scripts/slot-fieldtest.mts` reads all seven custom settings, saves a copy, writes one field of one slot, reads it back and prints every command. Try it with `FSS_FAKE_CAMERA=1` and a throw-away `FSS_USERDATA` first. A field is added to `ProvenOnCamera` in `native/macos/develop/slots.swift` only after it was written, survived switching the camera off and on, and was put back.
+
 ## Photos
 
 Do not commit photos, and do not attach pictures of people who have not agreed to it. The screenshots in `docs/screenshots` show photos approved for this by the project owner.
