@@ -1,7 +1,8 @@
 // Developed pictures that could be saved nowhere: a small button in the app bar, in every area, until none is left.
 import { keptItem } from './develop.js';
-import { h, icon, openDialog } from './dom.js';
+import { h, openDialog } from './dom.js';
 import { t } from './i18n.js';
+import { icon } from './icons.js';
 import { on, state } from './state.js';
 
 export function createUnsavedChip() {

@@ -2,9 +2,10 @@ import type { Meta } from '../shared/types.js';
 import { h } from './dom.js';
 import { formatAperture, formatBytes, formatComp, formatFocal, formatShutter, formatStamp, grainText, isSet, shiftClock } from './format.js';
 import { t, tv } from './i18n.js';
+import { icon } from './icons.js';
 import { isBackedUp, isStaged, type PagePhoto } from './state.js';
 
-export type Row = [label: string, value: string | number | false | undefined];
+export type Row = [label: string, value: string | number | false | undefined | SVGSVGElement];
 
 /** Content of the info panel for one photo. @param location the group from location.ts */
 export function infoPanel(photo: PagePhoto, meta: Meta = {}, location: HTMLElement) {
@@ -43,8 +44,8 @@ export function infoPanel(photo: PagePhoto, meta: Meta = {}, location: HTMLEleme
     location,
     section(t('iFiles'), [...photo.files.map((f) => [f.name, formatBytes(f.size)] as Row), ...photo.versions.filter((v) => v.place === 'folder').map((v) => [v.name, t('inFolder')] as Row)]),
     section(t('iHistory'), [
-      [t('backedUp'), isBackedUp(photo) && '✓'],
-      [t('staged'), isStaged(photo) && '✓'],
+      [t('backedUp'), isBackedUp(photo) && icon('done')],
+      [t('staged'), isStaged(photo) && icon('done')],
     ]),
   ].filter(Boolean) as HTMLElement[];
 }
@@ -54,4 +55,4 @@ function section(title: string, rows: Row[]) {
   if (!filled.length) return null;
   return h('section', null, h('h3', null, title), rowList(filled));
 }
-export const rowList = (rows: Row[]) => h('dl', null, rows.map(([label, value]) => [h('dt', null, label), h('dd', null, String(value))]));
+export const rowList = (rows: Row[]) => h('dl', null, rows.map(([label, value]) => [h('dt', null, label), h('dd', null, value)]));

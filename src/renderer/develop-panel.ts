@@ -1,9 +1,10 @@
 // The controls of the "Develop" view. Everything offered comes from the look model; what the photo does not allow is locked.
 import { filmById, FILMS, isAllowed, lockOf, valueOf, valuesOf, type Look, type SettingKey } from '../core/look.mjs';
 import type { AsShot } from '../shared/types.js';
-import { h, icon, onDrag, type Child } from './dom.js';
+import { h, onDrag, type Child } from './dom.js';
 import { canister } from './films.js';
 import { t } from './i18n.js';
+import { icon } from './icons.js';
 import { GROUPS, groupSummary, settingName, valueText, type GroupName } from './look-text.js';
 
 /** What the panel shows: a photo, and the changes to it. */
@@ -55,7 +56,7 @@ export function createPanel(options: PanelOptions) {
   return { groups: parts, update: (shot: PanelShot) => updates.forEach((update) => update(shot)) };
 }
 
-/** Closed, a group says its values in one line; a dot says that something in it was changed. */
+/** Closed, a group says its values in one line; a dot says that something in it was changed. The films are pictures, so their name stays. */
 function panelGroup(name: GroupName, keys: SettingKey[], controls: Child[], { onChange, before, summary, open, onToggle }: PanelOptions) {
   const body = h('div.group-body', { hidden: !open.has(name) }, before[name], controls);
   const line = h('span.group-summary');
@@ -65,12 +66,12 @@ function panelGroup(name: GroupName, keys: SettingKey[], controls: Child[], { on
     else open.add(name);
     draw();
     onToggle();
-  } }, icon('back'), h('span.group-name', null, t(name)), h('i.group-dot', { title: t('chipLook') }), line);
+  } }, icon('forward'), h('span.group-name', null, t(name)), h('i.group-dot', { title: t('chipLook') }), line);
   const reset = h('button.quiet.icon-only.group-reset', { title: t('resetGroup'), aria: t('resetGroup'), onclick: () => keys.forEach((key) => onChange(key, null)) }, icon('reset'));
   let isChanged = false;
   const draw = () => {
     toggle.ariaExpanded = String(!body.hidden);
-    line.hidden = !body.hidden;
+    line.hidden = !body.hidden && name !== 'gFilm';
     reset.hidden = body.hidden || !isChanged;
   };
   draw();
@@ -199,7 +200,7 @@ function shiftPad(key: SettingKey, change: Change): ReturnType<Build> {
 }
 
 function filmTiles(key: SettingKey, change: Change): ReturnType<Build> {
-  const tiles = FILMS.map(({ id, label, sub }) => h('button.film-tile', { onclick: () => change(id), title: [label, sub].filter(Boolean).join(' / ') }, canister(id), h('span', null, label)));
+  const tiles = FILMS.map(({ id, label, sub }) => h('button.film-tile', { onclick: () => change(id), title: [label, sub].filter(Boolean).join(' / '), aria: label }, canister(id)));
   const note = h('p.note');
   return {
     element: h('div.films-setting', null, h('div.film-tiles', null, tiles), note),

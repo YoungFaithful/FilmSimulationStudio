@@ -4,13 +4,15 @@ import { commandButton, initActionBar, PHOTO_MENU } from './actionbar.js';
 import { about, defineCommands, isTyping, popupMenu, run, runFromMenu, syncMenu, type Command } from './commands.js';
 import { decided, hasExtraRaw, isTakenBack, type Decision } from './decision.js';
 import { developKey, developKeyUp, initDevelop, labPhotos, labZoom, labZoomFull, showSafety } from './develop.js';
-import { h, icon, type IconName } from './dom.js';
+import { h } from './dom.js';
 import { initTray, openShare, type ToastAction } from './drag-tray.js';
 import { setArtwork } from './films.js';
 import { initFinish, openFinish } from './finish.js';
 import { extendSelection, initGrid, moveRow, relayout } from './grid.js';
 import { initHelp, toggleHelp } from './help.js';
 import { formatShift } from './format.js';
+import { icon, type IconName } from './icons.js';
+import { belongsToControl } from './keys.js';
 import { setLocale, t } from './i18n.js';
 import { initLocation } from './location.js';
 import { closeLibrary, initLibrary, runExport, runImport } from './library.js';
@@ -99,7 +101,7 @@ function initAppBar() {
     return button;
   };
   const select = tab('area-select', 'areaSelect', 'grid', t('areaSelect'), '⌘1');
-  const lab = tab('area-lab', 'areaLab', 'develop', t('areaLab'), '⌘2');
+  const lab = tab('area-lab', 'areaLab', 'lab', t('areaLab'), '⌘2');
   document.getElementById('appbar')!.append(
     h('div.appbar-left', null, sourceButton),
     h('nav.areas', null, select, lab),
@@ -351,9 +353,9 @@ function onKey(event: KeyboardEvent) {
     return;
   }
   if (isBusy() || isTyping() || event.metaKey || event.ctrlKey || event.altKey) return; // those are in the menu
-  if ((event.key === 'Enter' || event.key === ' ') && (event.target as Element).closest?.('button, [role="button"], input, select, summary')) return; // it is about that
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
   if (key === '?') return toggleHelp();
+  if (belongsToControl(event.target as Element, key)) return;
   if (state.mode === 'welcome') {
     if (key === 'l') runKey('library');
     return;
@@ -363,13 +365,12 @@ function onKey(event: KeyboardEvent) {
     return;
   }
   const isLab = state.mode === 'develop';
-  const isField = Boolean((event.target as Element).closest?.('input, select'));
-  const command = isLab && isField ? null : (isLab ? LAB_KEYS : COMMAND_KEYS)[key];
+  const command = (isLab ? LAB_KEYS : COMMAND_KEYS)[key];
   if (command) {
     event.preventDefault();
     if (!(event.repeat && ONCE.includes(command))) runKey(command);
   } else if (isLab) {
-    if (developKey(event, key)) event.preventDefault();
+    if (developKey(key)) event.preventDefault();
   } else if (KEYS[key] && (state.current || key === 'Escape')) {
     event.preventDefault();
     KEYS[key]!(event);

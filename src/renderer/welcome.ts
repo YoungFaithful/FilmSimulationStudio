@@ -1,7 +1,8 @@
 import type { Source } from '../shared/types.js';
 import { run } from './commands.js';
-import { h, icon } from './dom.js';
+import { h } from './dom.js';
 import { t } from './i18n.js';
+import { icon } from './icons.js';
 
 const root = document.getElementById('welcome')!;
 
@@ -19,5 +20,5 @@ export function renderWelcome(view: { sources: Source[]; status: string; openSou
     h('h3', null, t('cards')),
     cardList,
     h('div.welcome-actions', null, h(`button${cards.length ? '' : '.primary'}`, { onclick: pickFolder }, icon('folder'), t('chooseFolder')),
-      h('button.quiet', { onclick: () => run('library') }, icon('film'), t('libraryTitle')))));
+      h('button.quiet', { onclick: () => run('library') }, icon('recipes'), t('libraryTitle')))));
 }

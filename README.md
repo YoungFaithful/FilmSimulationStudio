@@ -30,9 +30,9 @@ The first time, the app asks what you want to do and shows only that: sort out p
 
 1. **Insert the card.** Use a card reader. If a card is already inserted when you start FilmSimulationStudio, it opens by itself. Otherwise pick it from the list, or open any folder.
 2. **Look through and select.** The newest photos come first, grouped by day and by pauses between shots. Click the circle on a photo to select it. The bar at the bottom shows what you can do with the selection.
-3. **Drop what you do not want.** All photos are kept, so there is nothing to mark for the good ones. "Drop" (`⌫`) greys a photo out. It only marks the photo: nothing is deleted before step 6. "Keep RAW" (`R`) backs up the RAW file too. The same button or key again takes it back.
+3. **Drop what you do not want.** All photos are kept, so there is nothing to mark for the good ones. "Drop" (`⌫`) greys a photo out. It only marks the photo: nothing is deleted before step 6. "Keep RAW" (`R`) backs up the RAW file too. The same button or key again takes it back; a photo you no longer drop has its "Keep RAW" again. Both buttons are in the bar at the bottom, and on a photo when you point at it.
 4. **Develop** RAF files in the photo lab, if you like.
-5. **Drag pictures out** into your browser or a folder.
+5. **Drag pictures out** into your browser or a folder, with the dashed field in the bar.
 6. **Back up and clear…** A summary shows what will be copied where, and what will be deleted. You can switch off each part. Cancel is preselected. If anything is to be deleted, the system asks once more. Every copy is read back and compared with the original. Deleting is the last step.
 
 What gets copied:
@@ -73,7 +73,7 @@ What gets copied:
 
 On Linux and Windows, use `Ctrl` instead of `⌘`. The menu bar lists every function with its shortcut, also those of steps you have hidden. The single keys of hidden steps do nothing.
 
-In the grid, `⌫` and `R` mean the photo with the frame. If it is part of your selection, they mean the whole selection. The buttons in the grid always mean the selection. In the single photo, keys and buttons always mean the photo you see. A message says what was marked, with an Undo button.
+In the grid, `⌫` and `R` mean the photo with the frame. If it is part of your selection, they mean the whole selection, like the buttons in the bar. The buttons on a photo mean only that photo. In the single photo, keys and buttons always mean the photo you see. While a button, a slider or a field has the focus, these keys do nothing. Marking a selection also ends it. A message says what was marked, with an Undo button. `X` and `F`, the keys for this up to version 0.3.0, still work.
 
 ## What happens to your card, and when
 
@@ -89,7 +89,7 @@ To rule out any change at all, slide the card's write-protect switch to "Lock". 
 
 ## If the camera clock was wrong
 
-Click the small clock next to a date, or the time in the single photo, and shift it for one photo, a selection, a group, a day or all photos. The app sorts them by the corrected time at once. When you finish, the new time is written **into the copies**. The files on the card and the 30-day safety copies keep the original time. Copies you made earlier are not changed.
+Click the small clock next to the date above the photos, or the time at the top of the single photo, and shift the capture time for one photo, a selection, a group, a day or all photos. The app sorts them by the corrected time at once. When you finish, the new time is written **into the copies**. The files on the card and the 30-day safety copies keep the original time. Copies you made earlier are not changed.
 
 ## Where a photo was taken
 
@@ -97,7 +97,7 @@ Click the small clock next to a date, or the time in the single photo, and shift
 
 Open "Info" in the single photo. You can type coordinates or paste a link from Google Maps or Apple Maps. To give several photos the same location, copy it from one photo and select the others: the bar at the bottom then offers "Paste location to 3 photos". The right mouse button and the menu "Photo > Location" work for a selection too. "Remove" takes the location out, also the names of city and country if the photo has them. The files on the card and the 30-day safety copies stay as they are: the change is written **into the copies** for backup, upload and dragging, and into newly developed pictures. Copies you made earlier are not changed.
 
-To share photos without their location, switch on "Without location". For dragging, click the field "Drag out pictures"; for the upload folder, it is in the summary of "Back up and clear…".
+To share photos without their location, switch on "Without location". For dragging, click the dashed field in the bar; for the upload folder, it is in the summary of "Back up and clear…".
 
 You can also search for a place or click on a map, and see the name of the place next to a photo. Map, search and names come from [OpenStreetMap](https://www.openstreetmap.org/copyright) over the internet, so the app asks you first, see [Privacy](#privacy). Without it, coordinates and links still work. Place names are only shown, not written into your photos.
 
@@ -105,9 +105,9 @@ You can also search for a place or click on a map, and see the name of the place
 
 FilmSimulationStudio does not upload anything itself. There are two ways:
 
-**Drag the pictures over.** Select photos, then drag the field "Drag out pictures" into the browser window with Google Photos. Of each photo the newest developed picture is taken, otherwise the HIF or JPEG. RAW files come along only if you tick "with RAW".
+**Drag the pictures over.** Select photos, then drag the dashed field in the bar, for example "Drag out 3 pictures", into the browser window with Google Photos. Of each photo the newest developed picture is taken, otherwise the HIF or JPEG. RAW files come along only if you tick "with RAW". You find that box when you click the field, which also explains dragging, and in the bar when one of the photos exists only as RAW.
 
-What you drag are verified copies, so nothing can happen to the photos on the card, and a corrected capture time or location is included. The app makes them as soon as you select photos and shows the progress on the field. They need free space on your computer, up to 8 GB at a time, and are removed when you quit. Click the field instead of dragging it to find the option **"Drag originals directly"**: faster and without copies, but if you drop the files in the Finder on the same card or in the Trash, they are **moved** off their place without this app asking. It is off at first.
+What you drag are verified copies, so nothing can happen to the photos on the card, and a corrected capture time or location is included. The app makes them as soon as you select photos and shows the progress on the field. They need free space on your computer, up to 8 GB at a time, and are removed when you quit. A click on the field, and the Settings, have the option **"Drag originals directly"**: faster and without copies, but if you drop the files in the Finder on the same card or in the Trash, they are **moved** off their place without this app asking. It is off at first.
 
 **Or let your browser watch a folder:**
 
@@ -132,7 +132,7 @@ In the photo lab, your camera develops a RAF from the computer or card reader ag
 2. Quit Preview, Photos, Image Capture and X RAW Studio completely, with `⌘ Q`. Closing the window is not enough. They hold on to the camera.
 3. Select photos and click "Develop 3 photos".
 
-The panel at the right has two sides: **Recipes** tries a ready-made look with one click, and the arrow keys step through; **Adjust** has the single settings, grouped as film, light, colour, detail and output. A closed group shows its values in one line, and a dot when you changed something. Every change is rendered by the camera as a small preview, followed by a 100 % sample in the corner of the picture; click it to enlarge it. Pinch, or double-click the picture, to zoom into it; the zoom stays while you change the look. Double-click a slider to reset it. Select several photos in the filmstrip to give them all the same look, one after another. The result is shown right there.
+The panel at the right has two sides: **Recipes** tries a ready-made look with one click, and the arrow keys step through; **Adjust** has the single settings, grouped as film, light, colour, detail and output. The film simulations are small canisters; the name of the chosen one stands above them, the others say theirs when you point at them. A closed group shows its values in one line, and a dot when you changed something. Every change is rendered by the camera as a small preview, followed by a 100 % sample in the corner of the picture; click it to enlarge it. Pinch, or double-click the picture, to zoom into it; the zoom stays while you change the look. Double-click a slider to reset it. Select several photos in the filmstrip to give them all the same look, one after another. The result is shown right there.
 
 You choose where the results go: into a folder on your computer, or on the card next to the original. There the name tells the look, for example `DSCF2484_classic-chrome.HIF`, and the app shows all versions as one photo.
 
@@ -186,6 +186,7 @@ These points have not been tested on real hardware yet:
 - dropping pictures into Google Photos: it may not accept `.HIF` files. Nor is it known whether it accepts the copies renamed to `.HEIC` and the RAF files
 - correcting the time or location of very large videos
 - the photo lab with more than one camera: it has run on a single X-T5 of one owner, with firmware 4.31
+- the interface of version 0.4.0 together with a real camera: so far it has run only with a simulated one
 - whether the camera shows developed pictures that were saved on the card next to the original. Probably not, because of their names; the originals are not affected
 
 These limits are known:
@@ -221,6 +222,8 @@ Bug reports and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md
 ## Licence
 
 [MIT](LICENSE). FilmSimulationStudio includes [ExifTool](https://exiftool.org) by Phil Harvey, which has [its own licence](https://exiftool.org/#license).
+
+The icons of the interface are [Material Design Icons](https://pictogrammers.com/library/mdi/) by the Pictogrammers, under the [Apache License 2.0](THIRD-PARTY-NOTICES.md). The licence is also part of the app, in its resources folder.
 
 The film canister artwork and the app icon were generated with an AI image model. They contain no FUJIFILM logos. The names of the film simulations are trademarks of FUJIFILM and only describe which simulation is meant.
 

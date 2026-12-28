@@ -2,8 +2,9 @@
 // searching and clicking on the map.
 import { editKey, parseLocation, type Location, type MapView } from '../core/location.mjs';
 import type { FoundPlace } from '../shared/types.js';
-import { h, icon, openDialog } from './dom.js';
+import { h, openDialog } from './dom.js';
 import { t } from './i18n.js';
+import { icon } from './icons.js';
 import { createMap } from './location-map.js';
 import { askOnline, isOnline } from './location-online.js';
 import { locationOf, showLocation } from './location-state.js';

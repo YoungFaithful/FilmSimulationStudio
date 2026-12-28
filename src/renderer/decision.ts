@@ -11,9 +11,12 @@ export type Decision = 'dropped' | 'raw' | null;
  */
 export const decisionOf = (mark: Mark): Decision => (mark.reject && !mark.keep ? 'dropped' : mark.raw ? 'raw' : null);
 
-/** `edit`, set before 0.3.0, is no decision of today but still protects the RAW file, so it stays. */
+/**
+ * A dropped photo remembers that its RAW file was wanted, so that taking the drop back loses nothing; as long as it is dropped, only
+ * `reject` counts. `edit`, set before 0.3.0, is no decision of today but still protects the RAW file, so it stays.
+ */
 const withDecision = (mark: Mark, decision: Decision): Mark => ({
-  ...(mark.edit && { edit: true }), ...(decision === 'dropped' && { reject: true }), ...(decision === 'raw' && { raw: true }),
+  ...(mark.edit && { edit: true }), ...(decision === 'dropped' && { reject: true }), ...((decision === 'raw' || (decision === 'dropped' && mark.raw)) && { raw: true }),
 });
 
 /** Whether the RAW file needs a decision: a photo that is only a RAW file is the photo. */
@@ -25,6 +28,6 @@ export const isTakenBack = (marks: Mark[], decision: Decision) => marks.length >
 /** @param isBack see isTakenBack() */
 export function decided(mark: Mark, decision: 'dropped' | 'raw', isBack: boolean): Mark {
   if (!isBack) return withDecision(mark, decision);
-  // Earlier versions could mark a rejected photo for its RAW file as well. No longer dropped, that wish counts again.
+  // No longer dropped, an earlier "Keep RAW" counts again.
   return withDecision(mark, decision === 'dropped' && mark.raw ? 'raw' : null);
 }

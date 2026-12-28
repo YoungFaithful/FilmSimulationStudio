@@ -1,8 +1,9 @@
 // The handle for dragging photos out of the app, into a browser or the Finder. The main process picks the files. It hands
 // out temporary copies, which are made in the background as soon as photos are ticked, unless the user wants the originals.
 import type { DragState } from '../shared/types.js';
-import { h, icon, openDialog } from './dom.js';
+import { h, openDialog } from './dom.js';
 import { t } from './i18n.js';
+import { icon } from './icons.js';
 import { dragLocationChoice } from './location-online.js';
 import { mayHaveLocation } from './location-state.js';
 import { emit, state, type PagePhoto } from './state.js';
@@ -87,7 +88,7 @@ export function createTray(photosOf: () => PagePhoto[], isChosen: () => boolean 
     update();
   } });
   const title = h('strong');
-  const line = h('span');
+  const line = h('span.tray-state');
   const dragged = () => photosOf().filter((photo) => hasPicture(photo) || (raw.checked && photo.raw));
   /** Changes with everything that leads to other copies. */
   const keyOf = (photos: PagePhoto[]) => JSON.stringify([state.source?.scan, raw.checked, state.settings.dragWithoutLocation, photos.map((p) => [p.id, p.versions[0]?.id, p.shiftMin, p.location])]);
@@ -125,7 +126,7 @@ export function createTray(photosOf: () => PagePhoto[], isChosen: () => boolean 
       } else if (missing) notify(t('trayMissing', missing), 'reject', 5000);
       else if (files) notify(t('trayDragging', files));
     },
-  }, icon('drag'), h('span', null, title, line));
+  }, icon('dragOut'), h('span', null, title, line));
   const rawLabel = h('label.check.tray-raw', { title: t('trayRawHint') }, raw, h('span', null, t('trayRaw')));
   const element = h('div.tray', null, handle, rawLabel);
 
@@ -140,7 +141,8 @@ export function createTray(photosOf: () => PagePhoto[], isChosen: () => boolean 
     line.textContent = current?.problem ? t(PROBLEM_TEXT[current.problem][0]) : isPreparing ? t('trayPreparing', current!.done + current!.missing, current!.total)
       : count < photos.length ? t('trayLeftOut', photos.length - count) : '';
     line.hidden = !line.textContent;
-    handle.title = current?.problem ? t(PROBLEM_TEXT[current.problem][1]) : t('trayHint');
+    // Where the bar is narrow the field shows less, so the tooltip has all of it.
+    handle.title = current?.problem ? t(PROBLEM_TEXT[current.problem][1]) : [title.textContent, line.textContent, t('trayHint')].filter(Boolean).join('\n');
     handle.classList.toggle('is-preparing', isPreparing);
     handle.classList.toggle('has-problem', Boolean(current?.problem));
     handle.style.setProperty('--ready', current ? `${Math.round(((current.done + current.missing) / current.total) * 100)}%` : '0%');

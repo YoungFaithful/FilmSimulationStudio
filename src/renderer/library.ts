@@ -1,10 +1,11 @@
 // The recipe library: a shelf of film canisters. The user's own looks first, then the recipes that come with the app.
 import type { Recipe, SavedLook } from '../shared/types.js';
-import { h, icon, type Child } from './dom.js';
+import { h, type Child } from './dom.js';
 import { applyLook } from './develop.js';
 import type { Toast } from './drag-tray.js';
 import { canister, filmColour, filmLabel } from './films.js';
 import { getLocale, t, type TextKey } from './i18n.js';
+import { icon } from './icons.js';
 import { lookOf, lookSheet, type LibraryEntry } from './look-text.js';
 import { askName } from './prompt.js';
 import { SEND_TO_CAMERA, sendToCamera } from './send-to-camera.js';

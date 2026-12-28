@@ -2,9 +2,10 @@
 import type { Location } from '../core/location.mjs';
 import type { CommandName } from '../shared/ipc.js';
 import { defineCommands, isPossible, run } from './commands.js';
-import { h, icon } from './dom.js';
+import { h } from './dom.js';
 import type { Toast } from './drag-tray.js';
 import { t } from './i18n.js';
+import { icon } from './icons.js';
 import { rowList, type Row } from './info.js';
 import { askLocation } from './location-dialog.js';
 import { createMap, type LocationMap } from './location-map.js';

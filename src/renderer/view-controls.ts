@@ -1,6 +1,7 @@
 // Small groups of buttons used by several views.
-import { h, icon } from './dom.js';
+import { h } from './dom.js';
 import { t } from './i18n.js';
+import { icon } from './icons.js';
 import type { Zoom } from './zoom.js';
 
 /** Zoom out, the current zoom, zoom in. @param pill shows the zoom; a click changes it */

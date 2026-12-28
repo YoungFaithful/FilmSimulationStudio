@@ -1,8 +1,9 @@
 // Virtualised grid: day headings, time-gap groups with a time gutter, only visible rows in the DOM.
 import { can, run } from './commands.js';
-import { h, icon } from './dom.js';
+import { h } from './dom.js';
 import { dayKey, formatDay, formatTime } from './format.js';
 import { t } from './i18n.js';
+import { icon } from './icons.js';
 import { clickSelects, on, selectRange, setCurrent, setFilter, setMode, state, type PagePhoto } from './state.js';
 import { createTile, dropTile, fitFrame, updateTile, type Tile } from './thumb.js';
 import { openTimeShift } from './timeshift.js';

@@ -1,8 +1,9 @@
 // A piece of the map of OpenStreetMap with a pin. It consists of squares; moving and zooming ask for the missing ones, and meanwhile the old ones move along.
 import { locationAt, MAX_ZOOM, MIN_ZOOM, pointOf, tileBox, tilesOf, type Location, type MapTile, type MapView } from '../core/location.mjs';
 import type { MapSlot, MapsProblem } from '../shared/types.js';
-import { h, icon, onDrag } from './dom.js';
+import { h, onDrag } from './dom.js';
 import { t } from './i18n.js';
+import { icon } from './icons.js';
 
 const { ft } = window;
 const CLICK_PX = 4;
@@ -18,7 +19,7 @@ export type LocationMap = ReturnType<typeof createMap>;
  */
 export function createMap({ slot, width, height, delayMs, onPick }: { slot: MapSlot; width: number; height: number; delayMs: number; onPick?: (location: Location) => void }) {
   const squares = h('div.map-squares');
-  const pinMark = h('div.map-pin', { hidden: true }, icon('pin'));
+  const pinMark = h('div.map-pin', { hidden: true }, icon('marker'));
   const message = h('div.map-message', { hidden: true });
   // The licence asks for it on every map, always readable.
   const credit = h('button.link.map-credit', { type: 'button', onclick: () => ft.openMapCopyright() }, t('mapCredit'));

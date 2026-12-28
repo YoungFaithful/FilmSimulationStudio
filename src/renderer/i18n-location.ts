@@ -10,7 +10,7 @@ export const de: typeof en = {
   location: 'Aufnahmeort', locationNone: 'Kein Aufnahmeort', locationRemoved: 'Entfernt, nur in den Kopien', locationEdited: 'Von Ihnen festgelegt, nur in den Kopien',
   locationPlace: 'Ort', locationCoordinates: 'Koordinaten',
   locationSet: 'Festlegen…', locationChange: 'Ändern…', locationCopy: 'Kopieren', locationPaste: 'Einsetzen', locationRemove: 'Entfernen', locationReset: 'Zurücksetzen',
-  locationResetHint: 'Zurück zum Ort in der Datei', locationCopyHint: 'Ort dieses Fotos merken, um ihn bei anderen einzusetzen', locationPasteHint: 'Kopierten Ort einsetzen', locationPasteTo: (count) => `Ort bei ${photos(count)} einsetzen`, locationRemoveHint: 'Die Kopien erhalten keinen Ort',
+  locationResetHint: 'Zurück zum Ort in der Datei', locationCopyHint: 'Ort dieses Fotos merken, um ihn bei anderen einzusetzen', locationPasteHint: 'Kopierten Ort einsetzen', locationPasteShort: 'Ort einsetzen', locationPasteTo: (count) => `Ort bei ${photos(count)} einsetzen`, locationRemoveHint: 'Die Kopien erhalten keinen Ort',
   locationAt: (where: string) => `Ort: ${where}`,
   // Messages
   locationSetDone: (count) => `Ort festgelegt · ${photos(count)}`, locationRemoveDone: (count) => `Ort entfernt · ${photos(count)}`, locationResetDone: (count) => `Ort zurückgesetzt · ${photos(count)}`,
@@ -50,7 +50,7 @@ export const en = {
   location: 'Location', locationNone: 'No location', locationRemoved: 'Removed, only in the copies', locationEdited: 'Set by you, only in the copies',
   locationPlace: 'Place', locationCoordinates: 'Coordinates',
   locationSet: 'Set…', locationChange: 'Change…', locationCopy: 'Copy', locationPaste: 'Paste', locationRemove: 'Remove', locationReset: 'Reset',
-  locationResetHint: 'Back to the location in the file', locationCopyHint: 'Remember the location of this photo to paste it to others', locationPasteHint: 'Use the copied location', locationPasteTo: (count: number) => `Paste location to ${photosEn(count)}`, locationRemoveHint: 'The copies get no location',
+  locationResetHint: 'Back to the location in the file', locationCopyHint: 'Remember the location of this photo to paste it to others', locationPasteHint: 'Use the copied location', locationPasteShort: 'Paste location', locationPasteTo: (count: number) => `Paste location to ${photosEn(count)}`, locationRemoveHint: 'The copies get no location',
   locationAt: (where: string) => `Location: ${where}`,
   locationSetDone: (count: number) => `Location set · ${photosEn(count)}`, locationRemoveDone: (count: number) => `Location removed · ${photosEn(count)}`, locationResetDone: (count: number) => `Location reset · ${photosEn(count)}`,
   locationCopied: 'Location copied', locationFailed: 'The location could not be changed.', undoFailed: 'That could not be undone or repeated.',

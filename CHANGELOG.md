@@ -2,26 +2,6 @@
 
 ## Unreleased
 
-**Sorting out is simpler: every photo is kept unless you drop it.**
-
-- "Drop" (`⌫` or `Delete`) greys a photo out, "Keep RAW" (`R`) takes its RAW file along. The same button or key again takes it back. Both also appear on a photo in the overview when you point at it.
-- "Drop" only marks a photo. Nothing is deleted from the card until you confirm "Back up and clear…".
-- "Keep", "Unreviewed" and "Clear mark" are gone, there is nothing left to mark for a photo you like. The app no longer moves on to the next photo by itself.
-- Your existing marks stay valid, and the same files are copied and deleted as before: "Keep" is now simply kept, "Reject" is "Dropped", "RAW" is "Keep RAW".
-- The summary says how many RAW files are not copied, and how many would be deleted with "Also delete RAW files not marked 'Keep RAW'".
-
-Simpler screens with the same functions:
-
-- **Overview:** one line above the photos instead of two toolbars. Filters appear only when they separate photos, for example "Dropped" once there is a dropped photo. File names show on hover and on selected photos. File types are named only where a photo differs from the others.
-- **Wrong camera clock:** the small clock next to each date, or a click on the time in the single photo.
-- **Bar at the bottom:** almost empty until you select something, then only what fits these photos, with one filled button. The "…" menu is gone.
-- **Single photo:** arrows and the circle for selecting are on the picture, film and exposure in the bar.
-- **Photo lab:** the picture is larger. One panel at the right shows either recipes or the settings, grouped as film, light, colour, detail and output. Closed groups say their values in one line, and the app remembers which are open. The 100 % window is a small sample in the corner that grows with a click. The line above the picture mentions the camera only while there is something to wait for.
-- **Dialogs** with shorter texts. The pause that starts a new group is now chosen in the settings.
-- **Help** opens with short tips, then the keys and the introduction. Hints on the screen disappear once you have used the function.
-- Messages with "Undo" appear above the bar at the bottom and no longer cover the photos at the top. Correcting the capture time can be undone there too.
-- "With RAW" for dragging is asked where it matters: in the explanation of the drag field, and in the bar when a photo is only a RAW file.
-
 New:
 
 - **Where a photo was taken.** The capture data of a photo show its location. You can set, change, copy, paste and remove it for one photo or a selection: under "Info", with the right mouse button or in the menu "Photo > Location". While a location is copied, the bar offers "Paste location to 3 photos" for a selection. Type or paste coordinates or a link from Google Maps or Apple Maps. The card is never changed; the location is written into the copies for backup, upload and dragging, and into newly developed pictures.
@@ -35,6 +15,45 @@ Changed:
 - The bar in the single photo says what it is about: "Drag out this photo", "Back up and clear card…".
 - The capture data of photos you opened with an earlier version are read once more, to find their location.
 - If a location cannot be written into a copy, that copy counts as failed and nothing is deleted, as with a corrected capture time.
+
+## 0.4.0 – 2026-12-28
+
+A simpler interface with the same functions, and a simpler way to sort out photos.
+
+**Every photo is kept unless you drop it:**
+
+- "Drop" (`⌫` or `Delete`) greys a photo out, "Keep RAW" (`R`) takes its RAW file along. The same button or key again takes it back, and a photo that is no longer dropped has its "Keep RAW" again. Both also appear on a photo in the overview when you point at it.
+- "Drop" only marks a photo. Nothing is deleted from the card until you confirm "Back up and clear…".
+- "Keep", "Unreviewed" and "Clear mark" are gone, there is nothing left to mark for a photo you like. The arrow keys only move from photo to photo.
+- **What is copied and deleted for a given mark is unchanged.** Your existing marks stay valid: "Keep" is now simply kept, "Reject" is "Dropped", "RAW" is "Keep RAW".
+- The summary says how many RAW files are not copied, and how many would be deleted with "Also delete RAW files not marked 'Keep RAW'".
+
+**Simpler screens:**
+
+- **Overview:** one line above the photos instead of two toolbars. Filters appear only when they separate photos, for example "Dropped" once there is a dropped photo. File names show on hover and on selected photos. File types are named only where a photo differs from the others.
+- **Wrong camera clock:** the small clock next to each date, or a click on the time in the single photo.
+- **Bar at the bottom:** almost empty until you select something, then only what fits these photos, with one filled button for the next step. "Back up and clear…" is always there. The "…" menu is gone.
+- **Single photo:** arrows and the circle for selecting are on the picture, film and exposure in the bar.
+- **Photo lab:** the picture is larger. One panel at the right shows either Recipes or Adjust, with the settings grouped as Film, Light, Colour, Detail and Output. The film simulations are two rows of small canisters. Closed groups say their values in one line, and the app remembers which are open. The 100 % window is a small sample in the corner that grows with a click. The line above the picture mentions the camera only while there is something to wait for.
+- **New icons** from one set, the Material Design Icons: Settings is a gear, the photo lab a flask, recipes an open book.
+- **Dialogs** with shorter texts. The pause that starts a new group is now chosen in the settings.
+- "With RAW" for dragging is asked where it matters: in the explanation of the drag field, and in the bar when a photo is only a RAW file.
+
+**What behaves differently:**
+
+- The app no longer moves on to the next photo by itself after a mark.
+- Any mark on a selection ends the selection, not only some of them.
+- Messages appear above the bar at the bottom and no longer cover the photos at the top. Correcting the capture time can be undone there too.
+- The Help button opens Help: short tips, then the keys and the introduction. Hints on the screen disappear once you have used the function.
+- The keys for marking do nothing while a button, a slider or a field has the focus.
+- On Windows and Linux, where the camera cannot develop, "Back up and clear…" is the filled button.
+
+Known limits, as in 0.3.0:
+
+- Saving to and dragging from a real memory card, and dropping into Google Photos, have only been tried with disk images or in simulation.
+- Google Photos may not accept `.HIF` files. If it refuses them, develop as JPEG or use the upload folder.
+- The Windows and Linux builds have not been tried by hand.
+- The simplified interface has not been used with a real camera yet, only with a simulated one.
 
 ## 0.3.0 – 2026-12-28
 

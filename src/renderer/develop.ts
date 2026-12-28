@@ -6,12 +6,13 @@ import type {
 } from '../shared/types.js';
 import { defineCommands, run, syncMenu } from './commands.js';
 import { createPanel, type Panel } from './develop-panel.js';
-import { h, icon, onDrag, openDialog, type Child, type IconName, type Props } from './dom.js';
+import { h, onDrag, openDialog, type Child, type Props } from './dom.js';
 import { createTray, type Toast, type Tray } from './drag-tray.js';
 import { canister } from './films.js';
 import { changeFolder, shortPath } from './finish.js';
 import { exposureLine, hotkey } from './format.js';
 import { t } from './i18n.js';
+import { icon, type IconName } from './icons.js';
 import { lookSheet, settingName, type GroupName, type LibraryEntry } from './look-text.js';
 import { askName } from './prompt.js';
 import { createRecipeList, type RecipeList } from './recipe-list.js';
@@ -151,13 +152,13 @@ export function initDevelop(options: { toast: Toast }) {
   }, t('before'));
   const tab = (sign: IconName, label: string, hint: string, isRecipes: boolean) =>
     h('button', { title: `${hint} (${hotkey(isRecipes ? '⌘3' : '⌘4')})`, onclick: () => run(isRecipes ? 'recipes' : 'adjust') }, icon(sign), label);
-  recipesButton = tab('film', t('library'), t('recipesHint'), true);
-  adjustButton = tab('develop', t('adjust'), t('adjustHint'), false);
-  lookButtons.append(h('button.quiet', { title: t('resetAllHint'), onclick: () => replaceLook({}) }, icon('reset'), t('resetAll')), h('button.quiet', { onclick: saveCurrentLook }, icon('film'), t('saveLook')));
+  recipesButton = tab('recipes', t('library'), t('recipesHint'), true);
+  adjustButton = tab('adjust', t('adjust'), t('adjustHint'), false);
+  lookButtons.append(h('button.quiet', { title: t('resetAllHint'), onclick: () => replaceLook({}) }, icon('reset'), t('resetAll')), h('button.quiet', { onclick: saveCurrentLook }, icon('save'), t('saveLook')));
   recipeList = createRecipeList({ onPick: (look, entry) => applyLook(look, entry, { quiet: true }), onLibrary: () => setMode('library') });
   tray = createTray(() => [photo].filter(Boolean) as PagePhoto[]);
   applyHint = h('p.note.apply-hint', null, t('applyHint'));
-  insetButton = h('button.icon-only.inset-toggle', { onclick: toggleDetail }, icon('enlarge'));
+  insetButton = h('button.icon-only.inset-toggle', { onclick: toggleDetail });
   inset.append(detail, insetButton);
   controls.append(...panel.groups);
   strip.addEventListener('wheel', (event) => { if (!event.deltaX) strip.scrollLeft += event.deltaY; }, { passive: true });
@@ -262,6 +263,7 @@ function drawInset() {
   inset.classList.toggle('is-open', isOpen);
   insetButton.title = insetButton.ariaLabel = t(isOpen ? 'detailSmall' : 'detailLarge');
   insetButton.ariaExpanded = String(isOpen);
+  insetButton.replaceChildren(icon(isOpen ? 'shrink' : 'enlarge'));
 }
 
 async function enter() {
@@ -530,7 +532,7 @@ function drawResult() {
   if (resultBar.hidden) return;
   tray.update();
   resultBar.replaceChildren(
-    h('div.result-text', null, icon('keep'), h('div', null, h('strong', null, t('developed', result.file.split(/[\\/]/).pop()!)),
+    h('div.result-text', null, icon('done'), h('div', null, h('strong', null, t('developed', result.file.split(/[\\/]/).pop()!)),
       h('span.dim', null, t(result.place === 'original' ? 'savedBeside' : 'savedInFolder')),
       result.fallback && h('span.fallback', null, t('fallbackNote', t('fallback')[result.fallback] || t('unknownError'))),
       result.isLeftBehind && h('span.fallback', null, t('leftBehind')))),
@@ -550,7 +552,7 @@ function drawKept(picture: UnsavedPicture) {
 
 /** @param then gets what became of the picture, '' when it still waits */
 function keptButtons(picture: UnsavedPicture, then: (outcome: string) => void = () => {}) {
-  const save = h('button.primary', { onclick: () => saveKept(picture).then(then) }, icon('disk'), t(picture.isTimeProblem || picture.isLocationProblem ? 'saveUncorrected' : 'saveAs'));
+  const save = h('button.primary', { onclick: () => saveKept(picture).then(then) }, icon('save'), t(picture.isTimeProblem || picture.isLocationProblem ? 'saveUncorrected' : 'saveAs'));
   let isSure = false;
   const discard: HTMLButtonElement = h('button', { onclick: async () => {
     if (!isSure) {
@@ -660,7 +662,7 @@ function openBatch() {
     const reasons = [...new Set(done.map((d) => d.fallback).filter(Boolean))].map((code) => t('fallback')[code!] || t('unknownError'));
     const notDone = failed.length > 0 && t('batchFailed', failed.length);
     fill(t(cancelled ? 'resultAborted' : broken || notDone ? 'resultFailed' : 'resultOk'), null, h('div.sheet-body', null,
-      h('p.result-line', null, icon('keep'), t('batchDone', done.length)),
+      h('p.result-line', null, icon('done'), t('batchDone', done.length)),
       beside > 0 && line(t('batchBeside', beside)),
       reasons.length > 0 && h('div.warning', null, icon('warn'), h('span', null, t('batchFallback', done.length - beside, reasons.join('; ')))),
       done.some((d) => d.isLeftBehind) && line(t('leftBehind')),
@@ -940,7 +942,7 @@ function drawStrip() {
     el.classList.toggle('selected', isSelected(p));
     el.querySelector('.tick')!.ariaPressed = String(isSelected(p));
     const { failed, done, wish, edits } = shotOf(p);
-    const [kind, glyph]: readonly ['Fail' | 'Done' | 'Look', 'warn' | 'keep' | 'develop'] | readonly [] = failed ? ['Fail', 'warn'] : done || p.versions.length ? ['Done', 'keep'] : wish || Object.keys(edits).length ? ['Look', 'develop'] : ([] as const);
+    const [kind, glyph]: readonly ['Fail' | 'Done' | 'Look', 'warn' | 'done' | 'adjust'] | readonly [] = failed ? ['Fail', 'warn'] : done || p.versions.length ? ['Done', 'done'] : wish || Object.keys(edits).length ? ['Look', 'adjust'] : ([] as const);
     const chip = el.lastChild as HTMLElement;
     chip.className = `shot-chip ${kind ? kind.toLowerCase() : ''}`;
     chip.title = kind ? t(`chip${kind}`) : '';
@@ -965,9 +967,8 @@ function scrollToCurrent() {
 // ---- Keyboard ----------------------------------------------------------------------------------------------------
 
 /** Keys that are not commands. @returns whether the key was used */
-export function developKey(event: KeyboardEvent, key: string) {
+export function developKey(key: string) {
   if (key === 'Escape') zoom.isZoomed() ? zoom.toFit() : run('areaSelect');
-  else if ((event.target as Element).closest?.('input, select')) return false;
   else if (key === 'b') showBefore(true);
   else if ((key === 'ArrowUp' || key === 'ArrowDown') && !recipeList.element.hidden) recipeList.step(key === 'ArrowUp' ? -1 : 1);
   else return zoom.key(key);
