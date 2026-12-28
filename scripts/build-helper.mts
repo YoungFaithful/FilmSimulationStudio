@@ -1,4 +1,4 @@
-// Compiles the two macOS helpers for Apple silicon and Intel: previews (ImageIO) and maps (MapKit), and in-camera development
+// Compiles the two macOS helpers for Apple silicon and Intel: previews (ImageIO) and in-camera development
 // (ImageCaptureCore). No-op on other platforms. Nothing is run here.
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, globSync, mkdirSync, rmSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 const MIN_MACOS = '13.0'; // what Electron itself needs, see build.mac.minimumSystemVersion in package.json
 const HELPERS: [name: string, sources: string, without: string][] = [
-  ['filmsimulationstudio-helper', 'helper/*.swift', 'previews fall back to the slower `sips`, and there are no maps'],
+  ['filmsimulationstudio-helper', 'helper.swift', 'previews fall back to the slower `sips`'],
   ['filmsimulationstudio-develop', 'develop/*.swift', 'photos cannot be developed in the camera'],
 ];
 const optional = process.argv.includes('--optional');

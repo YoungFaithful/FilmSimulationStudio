@@ -16,17 +16,20 @@ function registerScheme() {
 }
 
 /**
- * Serves ft://img/<thumb|preview|full>/<id>, ft://video/<id>, ft://develop/<token>, a picture developed by the camera, and ft://map/<token>, a piece of a map. The `s` query parameter names the scan the id
+ * Serves ft://img/<thumb|preview|full>/<id>, ft://video/<id>, ft://develop/<token>, a picture developed by the camera, and ft://map/<token>, a square of a map. The `s` query parameter names the scan the id
  * belongs to, so an image of an earlier scan is never mistaken for the current one; `v` asks for a developed version of the photo.
  */
 function handleScheme(
-  findPhoto: (scan: string | null, id: string | undefined) => Photo | undefined, previews: Previews, findPicture: (token: string | undefined) => string | null, findMap: (token: string | undefined) => string | null,
+  findPhoto: (scan: string | null, id: string | undefined) => Photo | undefined, previews: Previews, findPicture: (token: string | undefined) => string | null, readTile: (token: string | undefined) => Promise<Buffer | null>,
 ) {
   protocol.handle('ft', async (request) => {
     const url = new URL(request.url);
     const parts = url.pathname.split('/').filter(Boolean);
     if (url.host === 'develop') return fs.readFile(findPicture(parts.at(-1))!).then(jpeg, () => new Response(null, { status: 404 }));
-    if (url.host === 'map') return fs.readFile(findMap(parts.at(-1))!).then(jpeg, () => new Response(null, { status: 404 }));
+    if (url.host === 'map') {
+      const tile = await readTile(parts.at(-1));
+      return tile ? new Response(tile as Buffer<ArrayBuffer>, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' } }) : new Response(null, { status: 404 });
+    }
     const photo = findPhoto(url.searchParams.get('s'), parts.at(-1));
     if (!photo) return new Response(null, { status: 404 });
     try {

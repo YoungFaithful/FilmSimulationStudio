@@ -170,10 +170,11 @@ export function formatLocation({ latitude, longitude }: Location, isGerman = fal
 export interface MapView { latitude: number; longitude: number; zoom: number }
 export const MIN_ZOOM = 2;
 export const MAX_ZOOM = 19;
-/** The maps of Apple end here. */
-const MAX_LATITUDE = 85;
+/** Where square maps of the world end. */
+const MAX_LATITUDE = 85.0511;
 const RAD = Math.PI / 180;
-const worldSize = (zoom: number) => 256 * 2 ** zoom;
+const TILE = 256;
+const worldSize = (zoom: number) => TILE * 2 ** zoom;
 
 /** Points from the north-west corner of the world. */
 function project({ latitude, longitude }: Location, zoom: number) {
@@ -199,8 +200,33 @@ export function pointOf(view: MapView, location: Location) {
   return { x: x - Math.round(x / size) * size, y: point.y - middle.y };
 }
 
-export function cleanView(value: unknown): MapView | null {
-  const location = cleanLocation(value);
-  const zoom = (value as Partial<MapView> | null)?.zoom;
-  return location && Number.isInteger(zoom) && zoom! >= MIN_ZOOM && zoom! <= MAX_ZOOM ? { latitude: location.latitude, longitude: location.longitude, zoom: zoom! } : null;
+/** One square of the map: which one from the west and from the north, at a zoom. */
+export interface MapTile { zoom: number; x: number; y: number }
+
+/** The squares a map of this size shows, from the middle outwards, and no others: the server is not there for a stock of maps. */
+export function tilesOf(view: MapView, width: number, height: number): MapTile[] {
+  const middle = project(view, view.zoom);
+  const count = 2 ** view.zoom;
+  const range = (from: number, length: number) => Array.from({ length: Math.ceil((from + length) / TILE) - Math.floor(from / TILE) }, (_, i) => Math.floor(from / TILE) + i);
+  const distance = (x: number, y: number) => Math.hypot((x + 0.5) * TILE - middle.x, (y + 0.5) * TILE - middle.y);
+  return range(middle.y - height / 2, height).filter((y) => y >= 0 && y < count)
+    .flatMap((y) => range(middle.x - width / 2, width).map((x) => ({ x, y })))
+    .sort((a, b) => distance(a.x, a.y) - distance(b.x, b.y))
+    .map(({ x, y }) => ({ zoom: view.zoom, x: ((x % count) + count) % count, y }));
+}
+
+/** Where a square is drawn: its corner in points from the middle of the map, in whole points so that no gaps show, and its size. */
+export function tileBox(view: MapView, tile: MapTile) {
+  const middle = project(view, view.zoom);
+  const world = worldSize(view.zoom);
+  const size = world / 2 ** tile.zoom;
+  const x = (tile.x + 0.5) * size - middle.x;
+  const [left, top] = [x - Math.round(x / world) * world - size / 2, tile.y * size - middle.y];
+  return { left: Math.round(left), top: Math.round(top), width: Math.round(left + size) - Math.round(left), height: Math.round(top + size) - Math.round(top) };
+}
+
+export function cleanTile(value: unknown): MapTile | null {
+  const { zoom, x, y } = Object(value) as Record<string, unknown>;
+  const isUpTo = (number: unknown, from: number, to: number): number is number => Number.isInteger(number) && (number as number) >= from && (number as number) <= to;
+  return isUpTo(zoom, MIN_ZOOM, MAX_ZOOM) && isUpTo(x, 0, 2 ** zoom - 1) && isUpTo(y, 0, 2 ** zoom - 1) ? { zoom, x, y } : null;
 }

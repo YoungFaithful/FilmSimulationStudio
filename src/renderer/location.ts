@@ -8,7 +8,7 @@ import { t } from './i18n.js';
 import { rowList, type Row } from './info.js';
 import { askLocation } from './location-dialog.js';
 import { createMap, type LocationMap } from './location-map.js';
-import { askOnline, hasMaps, isOnline } from './location-online.js';
+import { askOnline, isOnline } from './location-online.js';
 import { canPasteTo, changeLocations, copiedLocation, copyLocation, filePlace, locationOf, mayHaveLocation, removalFor, showLocation } from './location-state.js';
 import { on, setFilter, state, targetPhotos, type PagePhoto } from './state.js';
 import type { Status } from './thumb.js';
@@ -60,7 +60,7 @@ export function initLocation(toast: Toast) {
   document.getElementById('grid')!.before(line);
   for (const event of ['photos', 'view'] as const) on(event, () => { line.hidden = !isFiltered(); });
   on('settings', () => {
-    if (!isOnline()) named = null; // a name from Apple goes with the permission
+    if (!isOnline()) named = null; // a name from OpenStreetMap goes with the permission
     drawGroup();
   });
   on('copied', drawGroup);
@@ -85,7 +85,7 @@ let map: LocationMap | null = null;
 let photoShown: PagePhoto | null = null;
 let named: { key: string; name: string } | null = null;
 let timer: ReturnType<typeof setTimeout> | 0 = 0;
-let isSeen = false; // Apple is only asked while the group is on the screen, not further down in the panel
+let isSeen = false; // OpenStreetMap is only asked while the group is on the screen, not further down in the panel
 
 export function locationGroup(photo: PagePhoto) {
   photoShown = photo;
@@ -116,7 +116,7 @@ function drawGroup() {
     rows.length > 0 ? rowList(rows) : location === null && !photo.location && h('p.dim', null, t('locationNone')),
     photo.location && h('p.dim', null, t(photo.location.removed ? 'locationRemoved' : 'locationEdited'), ' ', button('.link', 'locationReset', t('locationReset'), t('locationResetHint'))),
     online && map!.element,
-    location && hasMaps() && state.settings.onlineMaps === undefined && h('button.link', { onclick: askOnline }, t('onlineShow')),
+    location && state.settings.openStreetMap === undefined && h('button.link', { onclick: askOnline }, t('onlineShow')),
     h('div.location-actions', null,
       button('', 'locationSet', t(location ? 'locationChange' : 'locationSet')), button('', 'locationCopy', t('locationCopy'), t('locationCopyHint')),
       button('', 'locationPaste', t('locationPaste'), t('locationPasteHint')),
@@ -130,7 +130,7 @@ function drawGroup() {
 }
 
 const keyOf = ({ latitude, longitude }: Location) => `${latitude},${longitude}`;
-/** Only for the photo on the screen, only after a moment, and only next to its map, as Apple asks. */
+/** Only for the photo on the screen, only after a moment, and only next to its map, which names the source. */
 function askName(photo: PagePhoto, location: Location) {
   const key = keyOf(location);
   if (named?.key === key) return;

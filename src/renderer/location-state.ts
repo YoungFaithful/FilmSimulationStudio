@@ -1,6 +1,5 @@
 // Where photos were taken, with what the photographer changed about it. Changes are kept by the app and written into copies.
 import { editKey, formatLocation, locationAfter, type Location, type LocationEdit } from '../core/location.mjs';
-import type { FoundPlace } from '../shared/types.js';
 import { getLocale } from './i18n.js';
 import { emit, pushStep, refreshView, state, type PagePhoto } from './state.js';
 
@@ -21,15 +20,6 @@ export function copyLocation(location: Location) {
 }
 /** Whether pasting would change anything. */
 export const canPasteTo = (photos: PagePhoto[]) => copied !== null && photos.some((photo) => editKey(locationOf(photo)) !== editKey(copied));
-
-/** What the dialog would store, and what the search found. */
-export interface Choice {
-  location: Location | null;
-  /** Only shown. Apple's terms do not allow to keep its search results, so the photographer sets the pin: a click on the map, or typing. */
-  found: Location | null;
-}
-export const chosen = (location: Location | null): Choice => ({ location, found: null });
-export const onlyFound = (place: FoundPlace): Choice => ({ location: null, found: place.location });
 
 interface Change { id: number; edit: LocationEdit | null }
 

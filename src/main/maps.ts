@@ -1,215 +1,215 @@
-import { spawn, type ChildProcessByStdio } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
-import type { Readable, Writable } from 'node:stream';
-import { cleanLocation, type Location, type MapView } from '../core/location.mjs';
+import type { Location, MapTile } from '../core/location.mjs';
+import { expiryOf, nameUrl, parseName, parsePlaces, searchUrl, tileUrl, type MapServices } from '../core/osm.js';
 import type { FoundPlace, MapAnswer, MapSlot, MapsProblem } from '../shared/types.js';
+import { MapCache } from './map-cache.js';
 
-type MapsProcess = ChildProcessByStdio<Writable, Readable, null>;
-interface HelperAnswer { id: number; ok: boolean; error?: MapsProblem; places?: unknown[]; name?: unknown[] }
-interface Waiting { resolve: (answer: HelperAnswer) => void; timer: NodeJS.Timeout }
-type Operation = { op: 'snapshot'; latitude: number; longitude: number; zoom: number; width: number; height: number; file: string }
-  | { op: 'search'; text: string } | { op: 'name'; latitude: number; longitude: number; locale: string };
+const TIMEOUT_MS = 15_000;
+const MAX_BYTES = 2_000_000;
+/** The tile server is for people looking at a map: only a few requests at a time. */
+const TILES_AT_ONCE = 2;
+/** Nominatim allows one request per second at most, for search and names together. */
+const PLACES_GAP_MS = 1100;
+const PLACES_KEPT_MS = 30 * 24 * 60 * 60_000;
+const PAUSE_MS = { throttled: 60_000, blocked: 10 * 60_000 };
+const MAX_PAUSE_MS = 60 * 60_000;
 
-const TIMEOUT_MS = 20_000; // the helper gives up after 15 s
-const MAX_CRASHES = 3;
-const MAX_PICTURES = 60;
-const MAX_NAMES = 300;
-/** Apple limits how many places are looked up in a short time, and says neither how many nor how short. */
-const NAME_GAP_MS = 1500;
-const PAUSE_MS = 60_000;
-const NAME_DECIMALS = 4; // about 10 m
-const NAME_PARTS = 3;
+export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
+type Service = keyof MapServices;
 
-export interface MapsDeps {
-  /** Absolute path of filmsimulationstudio-helper. */
-  binary: string;
-  /** For the pictures of the maps. Only for this run of the app: emptied at the start and at the end. */
-  folder: string;
-  /** Whether the user agreed. Asked before everything that leaves this computer. */
+export interface RequesterDeps {
+  /** Whether the user agreed. Asked before every request. */
   isAllowed: () => boolean;
-  /** BCP 47 tag, for the names of places. */
-  locale: string;
-  platform?: string;
-  nameGapMs?: number;
+  fetch: Fetch;
+  userAgent: string;
+}
+export class MapsError extends Error {
+  constructor(readonly problem: MapsProblem, readonly pauseMs = 0) {
+    super(problem); // never the address: it says where a photo was taken
+  }
 }
 
 /**
- * Maps, place search and place names from Apple, through `filmsimulationstudio-helper --maps`. The only part of the app that sends
- * anything about photos to a network service; the process is started by the first question after the user agreed. Names and
- * found places are only kept in memory. Nothing here writes a location to a log or into a file name.
+ * The only function of the app that asks a network service about anything: nothing without the user's agreement, only https, no
+ * cookies, no referrer, no redirects, and always with the name of the app.
+ * @returns the answer with status 200 or 304
+ */
+export async function request(deps: RequesterDeps, url: string, signal: AbortSignal, headers: Record<string, string> = {}): Promise<{ data: Buffer | null; headers: Headers }> {
+  if (!deps.isAllowed()) throw new MapsError('off');
+  if (!url.startsWith('https://')) throw new MapsError('failed');
+  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+  try {
+    const response = await deps.fetch(url, {
+      headers: { ...headers, 'User-Agent': deps.userAgent }, signal: AbortSignal.any([signal, timeout]), credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer',
+    });
+    if (response.status === 304) return { data: null, headers: response.headers };
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      throw problemOf(response);
+    }
+    const data = Buffer.from(await response.arrayBuffer());
+    if (data.length > MAX_BYTES) throw new MapsError('failed');
+    return { data, headers: response.headers };
+  } catch (error) {
+    if (error instanceof MapsError) throw error;
+    throw new MapsError(signal.aborted ? 'cancelled' : timeout.aborted ? 'timeout' : 'network');
+  }
+}
+
+function problemOf({ status, headers }: Response) {
+  const problem = status === 429 || status === 503 ? 'throttled' : status === 403 || status === 418 ? 'blocked' : null;
+  if (!problem) return new MapsError('failed');
+  const wanted = Number(headers.get('retry-after')) * 1000 || 0;
+  return new MapsError(problem, Math.min(MAX_PAUSE_MS, Math.max(PAUSE_MS[problem], wanted)));
+}
+
+export interface MapsDeps extends RequesterDeps {
+  folder: string;
+  services: MapServices;
+  /** For the names of places. */
+  language: string;
+  placesGapMs?: number;
+  now?: () => number;
+}
+
+/**
+ * Maps, place search and place names from OpenStreetMap, only after the user agreed. Answers are kept in a folder until the user
+ * switches maps off. Nothing here writes a location or a search to a log, an error message or into a file name.
  */
 class Maps {
-  readonly available: boolean;
-  #child: MapsProcess | null = null;
-  #waiting = new Map<number, Waiting>();
-  #nextId = 1;
-  #crashes = 0;
-  /** What is shown -> its picture, the longest unused first. */
-  #pictures = new Map<string, { token: string; file: string }>();
-  #names = new Map<string, string[]>();
-  /** The running question of each kind; a new one replaces it. */
-  #latest = new Map<string, number>();
-  #turn = 0;
-  #nextName = 0;
-  #pausedUntil = 0;
+  readonly #cache: MapCache;
+  readonly #now: () => number;
+  /** Aborted when the user no longer agrees and at the end. */
+  #life = new AbortController();
+  #paused: Partial<Record<Service, { until: number; problem: MapsProblem }>> = {};
+  #loading = 0;
+  #queue: (() => void)[] = [];
+  /** The newest view of each map; what an older one still waits for is not asked any more. */
+  #turns = new Map<MapSlot, number>();
+  #nextPlaces = 0;
+  #questions = { search: 0, name: 0 };
 
   constructor(readonly deps: MapsDeps) {
-    this.available = (deps.platform ?? process.platform) === 'darwin' && fs.existsSync(deps.binary);
+    this.#cache = new MapCache(deps.folder);
+    this.#now = deps.now ?? Date.now;
   }
 
-  /** Map pictures of an earlier run that did not end properly. */
-  prepare = () => this.#empty();
+  prepare = () => (this.deps.isAllowed() ? this.#cache.tidy() : this.#cache.clear());
 
-  /** @param slot a new picture for the same place in the page cancels the one before */
-  async picture(slot: MapSlot, view: MapView, width: number, height: number): Promise<MapAnswer<{ token: string }>> {
-    const problem = this.#whyNot();
-    if (problem) return { problem };
-    const key = [view.latitude.toFixed(6), view.longitude.toFixed(6), view.zoom, width, height].join();
-    const known = this.#pictures.get(key);
-    if (known) {
-      this.#cancel(slot);
-      this.#pictures.delete(key);
-      this.#pictures.set(key, known);
-      return { token: known.token };
-    }
-    const token = randomUUID();
-    const file = path.join(this.deps.folder, `${token}.jpg`);
-    await fs.promises.mkdir(this.deps.folder, { recursive: true });
-    const answer = await this.#ask({ op: 'snapshot', latitude: view.latitude, longitude: view.longitude, zoom: view.zoom, width, height, file }, slot);
-    if (!answer.ok || !this.deps.isAllowed()) {
-      await fs.promises.rm(file, { force: true });
-      return { problem: answer.error ?? 'failed' };
-    }
-    this.#pictures.set(key, { token, file });
-    for (const [old, { file: outdated }] of this.#pictures) {
-      if (this.#pictures.size <= MAX_PICTURES) break;
-      this.#pictures.delete(old);
-      fs.promises.rm(outdated, { force: true }).catch(() => {});
-    }
-    return { token };
-  }
-
-  /** @returns the file of a picture, for ft://map/<token> */
-  findPicture = (token: string | undefined) => [...this.#pictures.values()].find((picture) => picture.token === token)?.file ?? null;
-
-  async search(text: string): Promise<MapAnswer<{ places: FoundPlace[] }>> {
-    const problem = this.#whyNot() ?? this.#whyWait();
-    if (problem) return { problem };
-    const answer = await this.#ask({ op: 'search', text }, 'search');
-    if (!answer.ok) return { problem: this.#noted(answer) };
-    const places = (answer.places ?? []).flatMap((place) => {
-      const location = cleanLocation(place);
-      const { name, detail } = place as Partial<FoundPlace>;
-      return location ? [{ name: String(name ?? ''), detail: String(detail ?? ''), location }] : [];
-    });
-    return places.length ? { places } : { problem: 'notFound' };
-  }
-
-  /** The name of a place, from the smallest to the largest part. One question at a time; while one waits, a newer one replaces it. */
-  async name(location: Location): Promise<MapAnswer<{ name: string[] }>> {
-    const key = `${location.latitude.toFixed(NAME_DECIMALS)},${location.longitude.toFixed(NAME_DECIMALS)}`;
-    const known = this.#names.get(key);
-    const problem = this.#whyNot() ?? (known ? null : this.#whyWait());
-    if (problem) return { problem };
-    const turn = ++this.#turn;
-    if (known) return { name: known };
-    const wait = this.#nextName - Date.now();
-    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-    if (turn !== this.#turn) return { problem: 'cancelled' };
-    const later = this.#whyNot() ?? this.#whyWait();
-    if (later) return { problem: later };
-    this.#nextName = Date.now() + (this.deps.nameGapMs ?? NAME_GAP_MS);
-    const answer = await this.#ask({ op: 'name', latitude: location.latitude, longitude: location.longitude, locale: this.deps.locale }, 'name');
-    if (!answer.ok) return { problem: this.#noted(answer) };
-    const name = (answer.name ?? []).filter((part): part is string => typeof part === 'string' && part !== '').slice(0, NAME_PARTS);
-    if (!name.length) return { problem: 'notFound' };
-    this.#names.set(key, name);
-    if (this.#names.size > MAX_NAMES) this.#names.delete(this.#names.keys().next().value!);
-    return { name };
-  }
-
-  /** Ends the process and forgets everything that came from Apple: at the end, and when the user no longer agrees. */
-  async stop() {
-    const child = this.#child;
-    this.#child = null;
-    child?.stdin.end();
-    child?.kill();
-    for (const id of [...this.#waiting.keys()]) this.#settle({ id, ok: false, error: 'cancelled' });
-    this.#names.clear();
-    this.#turn += 1;
-    await this.#empty();
-  }
-
-  async #empty() {
-    this.#pictures.clear();
-    await fs.promises.rm(this.deps.folder, { recursive: true, force: true }).catch(() => {});
-  }
-
-  #whyNot(): MapsProblem | null {
-    if (!this.deps.isAllowed()) return 'off';
-    return this.available && this.#crashes < MAX_CRASHES ? null : 'unavailable';
-  }
-  #whyWait = (): MapsProblem | null => (Date.now() < this.#pausedUntil ? 'throttled' : null);
-
-  /** Too many questions: none at all for a while. For names CoreLocation says "network" then, so that counts as well. */
-  #noted({ error = 'failed' }: HelperAnswer) {
-    if (error === 'throttled' || error === 'network') this.#pausedUntil = Date.now() + (error === 'throttled' ? PAUSE_MS : PAUSE_MS / 6);
-    return error;
-  }
-
-  #cancel(kind: string) {
-    const id = this.#latest.get(kind);
-    this.#latest.delete(kind);
-    if (id === undefined || !this.#waiting.has(id)) return;
-    this.#child?.stdin.write(`${JSON.stringify({ id: this.#nextId++, op: 'cancel', request: id })}\n`);
-    this.#settle({ id, ok: false, error: 'cancelled' });
-  }
-
-  #ask(operation: Operation, kind: string): Promise<HelperAnswer> {
-    this.#cancel(kind);
-    const id = this.#nextId++;
-    this.#latest.set(kind, id);
-    return new Promise((resolve) => {
-      this.#waiting.set(id, { resolve, timer: setTimeout(() => this.#settle({ id, ok: false, error: 'timeout' }), TIMEOUT_MS) });
-      this.#process().stdin.write(`${JSON.stringify({ id, ...operation })}\n`);
-    });
-  }
-
-  #process(): MapsProcess {
-    if (this.#child) return this.#child;
-    const child = spawn(this.deps.binary, ['--maps'], { stdio: ['pipe', 'pipe', 'ignore'] });
-    this.#child = child;
-    let rest = '';
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (chunk: string) => {
-      const lines = (rest + chunk).split('\n');
-      rest = lines.pop()!;
-      for (const line of lines) {
-        try {
-          this.#settle(JSON.parse(line) as HelperAnswer);
-        } catch { /* the question times out */ }
+  /** One square of the map that is on the screen. @param turn another number for each view of the map in `slot` */
+  tile(slot: MapSlot, turn: number, tile: MapTile): Promise<MapAnswer<{ token: string }>> {
+    this.#turns.set(slot, turn);
+    return this.#answer(async () => {
+      const url = tileUrl(this.deps.services, tile);
+      const token = MapCache.nameOf(url);
+      const known = await this.#cache.read(token);
+      if (known && known.notes.expires > this.#now()) return { token };
+      const free = await this.#place();
+      try {
+        if (this.#turns.get(slot) !== turn) throw new MapsError('cancelled');
+        await this.#loadTile(url, token, known);
+      } catch (error) {
+        const { problem } = error as MapsError;
+        if (!known || problem === 'off' || problem === 'cancelled') throw error; // an old map is better than none
+      } finally {
+        free();
       }
+      return { token };
     });
-    const gone = () => {
-      if (this.#child !== child) return;
-      this.#child = null;
-      this.#crashes += 1;
-      for (const id of [...this.#waiting.keys()]) this.#settle({ id, ok: false, error: 'failed' });
-    };
-    child.stdin.on('error', gone);
-    child.on('error', gone);
-    child.on('exit', gone);
-    return child;
   }
 
-  #settle(answer: HelperAnswer) {
-    const waiting = this.#waiting.get(answer.id);
-    if (!waiting) return;
-    this.#waiting.delete(answer.id);
-    clearTimeout(waiting.timer);
-    waiting.resolve(answer);
+  async #loadTile(url: string, token: string, known: Awaited<ReturnType<MapCache['read']>>) {
+    const { data, headers } = await this.#request('tiles', url, {
+      Accept: 'image/png,image/*', ...(known?.notes.etag && { 'If-None-Match': known.notes.etag }), ...(known?.notes.modified && { 'If-Modified-Since': known.notes.modified }),
+    });
+    if (data ? !headers.get('content-type')?.startsWith('image/') : !known) throw new MapsError('failed');
+    const etag = headers.get('etag') ?? known?.notes.etag;
+    const modified = headers.get('last-modified') ?? known?.notes.modified;
+    await this.#keep(token, data ?? known!.data, { expires: expiryOf(headers, this.#now()), ...(etag && { etag }), ...(modified && { modified }) });
+  }
+
+  /** @returns the picture for ft://map/<token> */
+  readTile = async (token: string | undefined) => (await this.#cache.read(token))?.data ?? null;
+
+  search(text: string): Promise<MapAnswer<{ places: FoundPlace[] }>> {
+    return this.#answer(async () => ({ places: await this.#ask('search', searchUrl(this.deps.services, text, this.deps.language), parsePlaces) }));
+  }
+
+  /** The name of a place, from the smallest to the largest part. */
+  name(location: Location): Promise<MapAnswer<{ name: string[] }>> {
+    return this.#answer(async () => ({ name: await this.#ask('name', nameUrl(this.deps.services, location, this.deps.language), parseName) }));
+  }
+
+  async #ask<Entry>(kind: 'search' | 'name', url: string, parse: (body: string) => Entry[] | null) {
+    const own = ++this.#questions[kind];
+    const token = MapCache.nameOf(url);
+    const known = await this.#cache.read(token);
+    let found = known && known.notes.expires > this.#now() ? parse(known.data.toString('utf8')) : null;
+    if (!found) {
+      const { signal } = this.#life;
+      for (let wait = 1; wait > 0;) {
+        if (own !== this.#questions[kind] || signal.aborted) throw new MapsError('cancelled'); // a newer question takes its place
+        wait = this.#nextPlaces - Date.now();
+        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      }
+      this.#nextPlaces = Date.now() + (this.deps.placesGapMs ?? PLACES_GAP_MS);
+      const { data } = await this.#request('places', url, { Accept: 'application/json' });
+      found = data && parse(data.toString('utf8'));
+      if (!found) throw new MapsError('failed');
+      await this.#keep(token, data!, { expires: this.#now() + PLACES_KEPT_MS });
+    }
+    if (!found.length) throw new MapsError('notFound');
+    return found;
+  }
+
+  /** Ends everything that is under way, and forgets all answers when the user no longer agrees. */
+  async stop() {
+    this.#life.abort();
+    this.#life = new AbortController();
+    if (!this.deps.isAllowed()) await this.#cache.clear();
+  }
+
+  async #answer<Result extends object>(work: () => Promise<Result>): Promise<MapAnswer<Result>> {
+    if (!this.deps.isAllowed()) return { problem: 'off' } as MapAnswer<Result>;
+    try {
+      return await work() as MapAnswer<Result>;
+    } catch (error) {
+      return { problem: error instanceof MapsError ? error.problem : 'failed' } as MapAnswer<Result>;
+    }
+  }
+
+  /** After "too many" or "blocked" this service is left alone for a while. */
+  async #request(service: Service, url: string, headers: Record<string, string>) {
+    const pause = this.#paused[service];
+    if (pause && pause.until > this.#now()) throw new MapsError(pause.problem);
+    const { signal } = this.#life;
+    try {
+      const answer = await request(this.deps, url, signal, headers);
+      if (signal.aborted) throw new MapsError('cancelled');
+      return answer;
+    } catch (error) {
+      const { problem, pauseMs } = error as MapsError;
+      if (pauseMs) this.#paused[service] = { until: this.#now() + pauseMs, problem };
+      throw error;
+    }
+  }
+
+  async #keep(...file: Parameters<MapCache['write']>) {
+    if (this.deps.isAllowed()) await this.#cache.write(...file);
+    if (!this.deps.isAllowed()) { // switched off meanwhile
+      await this.#cache.clear();
+      throw new MapsError('off');
+    }
+  }
+
+  /** Waits until fewer than TILES_AT_ONCE are loading. @returns what makes room again */
+  async #place() {
+    if (this.#loading < TILES_AT_ONCE) this.#loading += 1;
+    else await new Promise<void>((resolve) => { this.#queue.push(resolve); });
+    return () => {
+      const next = this.#queue.shift();
+      if (next) next(); // takes over the place
+      else this.#loading -= 1;
+    };
   }
 }
 

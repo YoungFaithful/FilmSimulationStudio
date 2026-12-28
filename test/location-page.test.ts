@@ -78,12 +78,6 @@ test('only photos without location: unread ones are left out, and one that gets 
   s.setFilter('all');
 });
 
-test('a found place is only shown: what can be stored is a point the photographer set', async () => {
-  const { chosen, onlyFound } = await import('../src/renderer/location-state.js');
-  assert.deepEqual(onlyFound({ name: 'Opera', detail: 'Sydney', location: OPERA }), { location: null, found: OPERA });
-  assert.deepEqual(chosen(GATE), { location: GATE, found: null }, 'a click or typing replaces what was found');
-});
-
 test('pasting is offered only while a location is copied and only where it changes something', async (t) => {
   const { s, l, photos } = await open(t);
   let told = 0;

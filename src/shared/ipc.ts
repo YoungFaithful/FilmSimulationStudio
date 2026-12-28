@@ -2,7 +2,7 @@
  * The one contract between the page and the main process. `preload.ts` exposes it as `window.ft`, `ipc.ts` answers the calls.
  * A name that is not in here, a call that preload.ts does not pass on, or other types on one of the sides do not compile.
  */
-import type { Location, LocationEdit, MapView } from '../core/location.mjs';
+import type { Location, LocationEdit, MapTile } from '../core/location.mjs';
 import type { Look } from '../core/look.mjs';
 import type {
   Answer, CameraEvent, Dest, DevelopedPicture, DevelopError, DevelopFormat, DevelopProgress, DragState, ExportResult, FoundPlace, History, MapAnswer, MapSlot, MarkChange, Marks, Meta, OpenedPhoto, PhotoLite, PlanOptions,
@@ -20,7 +20,6 @@ export interface InitInfo {
   fullscreen: boolean;
   simulatedCamera: boolean;
   /** Whether maps, search and place names are possible here at all; the user still has to agree. */
-  hasMaps: boolean;
 }
 
 export interface ScanResult {
@@ -49,14 +48,14 @@ export interface IpcCalls {
   setTimeShift(ids: number[], minutes: number): PhotoLite[];
   /** Only in the app: the card is not touched, copies get it. @param edit `null`: what the camera wrote counts again @returns these photos */
   setLocation(ids: number[], edit: LocationEdit | null): PhotoLite[];
-  /** Sends the piece of the map to Apple, if the user agreed. The picture is ft://map/<token>. @param width in points */
-  mapPicture(slot: MapSlot, view: MapView, width: number, height: number): MapAnswer<{ token: string }>;
-  /** Sends the words to Apple, if the user agreed. */
+  /** Asks OpenStreetMap for one square of the map, if the user agreed. The picture is ft://map/<token>. @param turn another number for each view */
+  mapTile(slot: MapSlot, turn: number, tile: MapTile): MapAnswer<{ token: string }>;
+  /** Sends the words to OpenStreetMap, if the user agreed. */
   findPlaces(text: string): MapAnswer<{ places: FoundPlace[] }>;
-  /** Sends the coordinates to Apple, if the user agreed. */
+  /** Sends the coordinates, rounded to about 100 m, to OpenStreetMap, if the user agreed. */
   placeName(location: Location): MapAnswer<{ name: string[] }>;
-  /** Opens Apple's page about the sources of the map in the browser. */
-  openMapsLegal(): void;
+  /** Opens the page about the sources and the licence of the map in the browser. */
+  openMapCopyright(): void;
   setSettings(patch: Partial<Settings>): Settings;
   previewPlan(options: PlanOptions): PlanPreview;
   runPlan(options: PlanOptions): RunOutcome;

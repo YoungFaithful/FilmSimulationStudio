@@ -1,6 +1,6 @@
-// A piece of Apple's map with a pin, or a pale one where the search found something. It is a picture; moving and zooming ask for the next one, and meanwhile the old one moves along.
-import { locationAt, MAX_ZOOM, MIN_ZOOM, pointOf, type Location, type MapView } from '../core/location.mjs';
-import type { MapSlot } from '../shared/types.js';
+// A piece of the map of OpenStreetMap with a pin. It consists of squares; moving and zooming ask for the missing ones, and meanwhile the old ones move along.
+import { locationAt, MAX_ZOOM, MIN_ZOOM, pointOf, tileBox, tilesOf, type Location, type MapTile, type MapView } from '../core/location.mjs';
+import type { MapSlot, MapsProblem } from '../shared/types.js';
 import { h, icon, onDrag } from './dom.js';
 import { t } from './i18n.js';
 
@@ -8,20 +8,21 @@ const { ft } = window;
 const CLICK_PX = 4;
 const WHEEL_STEP = 60;
 
+const isSameTile = (a: MapTile, b: MapTile) => a.zoom === b.zoom && a.x === b.x && a.y === b.y;
+
 export type LocationMap = ReturnType<typeof createMap>;
 
 /**
- * @param delayMs how long the view has to rest before a picture is asked for
+ * @param delayMs how long the view has to rest before squares are asked for
  * @param onPick makes the map movable; gets the point that was clicked
  */
 export function createMap({ slot, width, height, delayMs, onPick }: { slot: MapSlot; width: number; height: number; delayMs: number; onPick?: (location: Location) => void }) {
-  const picture = h('img', { alt: '', draggable: false, hidden: true });
+  const squares = h('div.map-squares');
   const pinMark = h('div.map-pin', { hidden: true }, icon('pin'));
-  const foundMark = h('div.map-pin.is-found', { hidden: true }, icon('pin'));
   const message = h('div.map-message', { hidden: true });
-  // The pictures come without it, and Apple asks for its name and its sources next to every map.
-  const credit = h('div.map-credit', null, h('span', null, 'Apple Maps'), h('button.link', { type: 'button', onclick: () => ft.openMapsLegal() }, t('mapLegal')));
-  const surface = h('div.map-surface', onPick ? { title: t('mapHint') } : null, picture, foundMark, pinMark);
+  // The licence asks for it on every map, always readable.
+  const credit = h('button.link.map-credit', { type: 'button', onclick: () => ft.openMapCopyright() }, t('mapCredit'));
+  const surface = h('div.map-surface', onPick ? { title: t('mapHint') } : null, squares, pinMark);
   const element = h('div.map', null, surface, message,
     onPick && h('div.map-zoom', null,
       h('button.icon-only', { type: 'button', title: t('mapIn'), aria: t('mapIn'), onclick: () => zoomBy(1) }, icon('plus')),
@@ -31,28 +32,31 @@ export function createMap({ slot, width, height, delayMs, onPick }: { slot: MapS
   element.style.height = `${height}px`;
 
   let view: MapView | null = null;
-  let shown: MapView | null = null; // what the picture shows
+  let shown: { tile: MapTile; image: HTMLImageElement }[] = [];
   let pin: Location | null = null;
-  let found: Location | null = null;
   let timer: ReturnType<typeof setTimeout> | 0 = 0;
   let request = 0;
 
-  function place(target: HTMLElement, x: number, y: number, scale = 1) {
-    target.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+  function draw() {
+    pinMark.hidden = !pin || !view;
+    if (!view) return;
+    if (pin) {
+      const { x, y } = pointOf(view, pin);
+      pinMark.style.transform = `translate(${x}px, ${y}px)`;
+    }
+    for (const { tile, image } of shown) {
+      const box = tileBox(view, tile);
+      for (const side of ['left', 'top', 'width', 'height'] as const) image.style[side] = `${box[side]}px`;
+    }
   }
 
-  function draw() {
-    for (const [mark, location] of [[pinMark, pin], [foundMark, found]] as const) {
-      mark.hidden = !location || !view;
-      if (!location || !view) continue;
-      const { x, y } = pointOf(view, location);
-      place(mark, x, y);
-    }
-    if (!view) return;
-    if (shown) {
-      const { x, y } = pointOf(view, shown);
-      place(picture, x, y, 2 ** (view.zoom - shown.zoom));
-    }
+  /** Drops all other squares. */
+  function keep(tiles: MapTile[]) {
+    shown = shown.filter(({ tile, image }) => {
+      if (tiles.some((other) => isSameTile(tile, other))) return true;
+      image.remove();
+      return false;
+    });
   }
 
   function say(text: string, canRetry = false) {
@@ -68,32 +72,35 @@ export function createMap({ slot, width, height, delayMs, onPick }: { slot: MapS
   async function load() {
     clearTimeout(timer);
     const own = ++request;
-    const wanted = view;
-    if (!wanted) return;
+    if (!view) return;
     say('');
-    const answer = await ft.mapPicture(slot, wanted, width, height).catch(() => ({ problem: 'failed' as const, token: undefined }));
+    const wanted = tilesOf(view, width, height);
+    const problems = await Promise.all(wanted.filter((tile) => !shown.some((other) => isSameTile(tile, other.tile))).map((tile) => loadTile(tile, own)));
     if (own !== request) return;
-    if (answer.problem) return say(t('mapProblems')[answer.problem], true);
-    const next = h('img', { src: `ft://map/${answer.token}` });
-    const isLoaded = await next.decode().then(() => true, () => false);
-    if (own !== request) return;
-    if (!isLoaded) return say(t('mapProblems').failed, true);
-    picture.src = next.src;
-    picture.hidden = false;
-    shown = wanted;
-    draw();
+    keep(wanted);
+    const problem = problems.find(Boolean);
+    if (problem && !shown.length) say(t('mapProblems')[problem], true);
   }
 
-  /** @param nextFound a place that is shown but not chosen */
-  function show(next: MapView, nextPin: Location | null, nextFound: Location | null = null) {
+  async function loadTile(tile: MapTile, own: number): Promise<MapsProblem | null> {
+    const { token, problem } = await ft.mapTile(slot, own, tile).catch(() => ({ problem: 'failed' as const, token: undefined }));
+    if (own !== request) return null;
+    if (problem) return problem;
+    const image = h('img', { src: `ft://map/${token}`, alt: '', draggable: false });
+    const isLoaded = await image.decode().then(() => true, () => false);
+    if (own !== request) return null;
+    if (!isLoaded) return 'failed';
+    shown.push({ tile, image });
+    draw();
+    squares.append(image);
+    return null;
+  }
+
+  function show(next: MapView, nextPin: Location | null) {
     const isSame = view && view.latitude === next.latitude && view.longitude === next.longitude && view.zoom === next.zoom;
     view = next;
     pin = nextPin;
-    found = nextFound;
-    if (shown && !isSame && !onPick) { // another photo: its map must never show the place of the last one
-      shown = null;
-      picture.hidden = true;
-    }
+    if (!isSame && !onPick) keep([]); // another photo: its map must never show the place of the last one
     draw();
     if (!isSame) ask();
   }
@@ -125,7 +132,6 @@ export function createMap({ slot, width, height, delayMs, onPick }: { slot: MapS
       if (!view || moved >= CLICK_PX) return;
       const box = element.getBoundingClientRect();
       pin = locationAt(view, event.clientX - box.left - box.width / 2, event.clientY - box.top - box.height / 2);
-      found = null;
       draw();
       onPick(pin);
     });
@@ -146,8 +152,8 @@ export function createMap({ slot, width, height, delayMs, onPick }: { slot: MapS
     stop() {
       clearTimeout(timer);
       request += 1;
-      view = shown = null;
-      picture.hidden = true;
+      view = null;
+      keep([]);
       say('');
     },
   };

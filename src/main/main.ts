@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { carryOverStores } from '../core/legacy.js';
 import { createMetaReader } from '../core/meta.js';
+import { readServices, userAgent } from '../core/osm.js';
 import type { Plan } from '../core/plan.js';
 import { readSettings, type SettingsDefaults } from '../core/settings.js';
 import { createStore } from '../core/store.js';
@@ -106,16 +107,23 @@ async function start() {
     simulated: isSimulated, unavailable: whyNoCamera(developHelper),
   });
   await develop.prepare();
-  const maps = new Maps({ binary: path.join(nativeDir, 'filmsimulationstudio-helper'), folder: path.join(userData, 'maps'), isAllowed: () => getSettings().onlineMaps === true, locale });
+  // A session of its own that keeps nothing: no cookies, no traces of places in Chromium's cache.
+  const mapsSession = electronSession.fromPartition('maps', { cache: false });
+  const appName = userAgent(app.getVersion());
+  mapsSession.setUserAgent(appName);
+  const maps = new Maps({
+    folder: path.join(userData, 'maps'), isAllowed: () => getSettings().openStreetMap === true, language: locale.startsWith('de') ? 'de' : 'en', userAgent: appName,
+    services: readServices(await fs.readFile(path.join(userData, 'map-services.json'), 'utf8').catch(() => null)), fetch: (url, init) => mapsSession.fetch(url, init),
+  });
   await maps.prepare();
   const dragCopies = new DragCopies({ folder: path.join(userData, 'drag'), metaReader, withoutLocation: () => getSettings().dragWithoutLocation === true, onState: (state) => send('drag', state) });
   await dragCopies.reset();
-  handleScheme((scan, id) => session.findPhoto(scan, id), previews, (token) => develop.findPicture(token), maps.findPicture);
+  handleScheme((scan, id) => session.findPhoto(scan, id), previews, (token) => develop.findPicture(token), maps.readTile);
   registerIpc({
     window, page: PAGE, session, develop, previews, dragCopies, maps, menus: createMenus({ window, strings, send, flow: getSettings().flow }), store, getSettings, strings,
     playbackDir,
     allowedPaths: new Set([openOnStart].filter(Boolean) as string[]),
-    info: () => ({ locale, platform: process.platform, version: app.getVersion(), openOnStart, fullscreen: window!.isFullScreen(), simulatedCamera: isSimulated, hasMaps: maps.available }),
+    info: () => ({ locale, platform: process.platform, version: app.getVersion(), openOnStart, fullscreen: window!.isFullScreen(), simulatedCamera: isSimulated }),
   });
   window.on('enter-full-screen', () => send('fullscreen', true));
   window.on('leave-full-screen', () => send('fullscreen', false));

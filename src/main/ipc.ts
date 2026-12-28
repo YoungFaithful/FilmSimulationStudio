@@ -4,7 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { itemsToDrag, type DragItem } from '../core/drag.js';
 import library from '../core/recipe-library.json';
-import { cleanEdit, cleanLocation, cleanView } from '../core/location.mjs';
+import { cleanEdit, cleanLocation, cleanTile } from '../core/location.mjs';
+import { COPYRIGHT_URL } from '../core/osm.js';
 import type { Photo } from '../core/scan.js';
 import { cleanFlow, DEVELOP_PLACES, HINTS, isListOf, LAB_GROUPS } from '../core/settings.js';
 import type { Store } from '../core/store.js';
@@ -44,8 +45,6 @@ type Handler<Name extends IpcCallName> = (...args: Parameters<IpcCalls[Name]>) =
 
 const GOOGLE_PHOTOS_URL = 'https://photos.google.com/';
 const PROJECT_URL = 'https://github.com/YoungFaithful/FilmSimulationStudio';
-/** What Apple names as the source of its maps. */
-const MAPS_LEGAL_URL = 'https://gspe21-ssl.ls.apple.com/html/attribution.html';
 const MAX_SEARCH = 200;
 const FOLDER_SETTINGS: FolderSetting[] = ['backupDir', 'uploadDir', 'rejectsDir', 'developDir'];
 const FILM_ART = path.join(__dirname, '../../../assets/films');
@@ -143,13 +142,13 @@ function registerIpc({ window, page, session, develop, previews, dragCopies, map
     check(edit === null || clean, 'location');
     return session.setLocation(ids, clean);
   });
-  // These three send something to Apple. `maps` refuses unless the user agreed.
-  handle('mapPicture', (slot, view, width, height) => {
+  // These three send something to OpenStreetMap. `maps` refuses unless the user agreed.
+  handle('mapTile', (slot, turn, tile) => {
     check(slot === 'details' || slot === 'picker', 'slot');
-    const clean = cleanView(view);
-    check(clean, 'view');
-    for (const length of [width, height]) check(Number.isInteger(length) && isWithin(length, 50, 1024), 'size');
-    return maps.picture(slot, clean, width, height);
+    check(Number.isInteger(turn), 'turn');
+    const clean = cleanTile(tile);
+    check(clean, 'tile');
+    return maps.tile(slot, turn, clean);
   });
   handle('findPlaces', (text) => {
     check(isText(text) && text.trim() && text.length <= MAX_SEARCH, 'text');
@@ -160,7 +159,7 @@ function registerIpc({ window, page, session, develop, previews, dragCopies, map
     check(clean, 'location');
     return maps.name(clean);
   });
-  handle('openMapsLegal', () => shell.openExternal(MAPS_LEGAL_URL));
+  handle('openMapCopyright', () => shell.openExternal(COPYRIGHT_URL));
 
   handle('setSettings', async (patch) => {
     check(isObject(patch), 'settings');
@@ -174,7 +173,7 @@ function registerIpc({ window, page, session, develop, previews, dragCopies, map
       else if (key === 'developPlace') check(DEVELOP_PLACES.includes(value as DevelopPlace), key);
       else if (key === 'labGroups') check(isListOf(LAB_GROUPS, value), key);
       else if (key === 'seenHints') check(isListOf(HINTS, value), key);
-      else if (['recipePanel', 'detailOpen', 'tourDone', 'dragOriginals', 'dragOriginalsWarned', 'dragWithoutLocation', 'onlineMaps'].includes(key)) check(typeof value === 'boolean', key);
+      else if (['recipePanel', 'detailOpen', 'tourDone', 'dragOriginals', 'dragOriginalsWarned', 'dragWithoutLocation', 'openStreetMap'].includes(key)) check(typeof value === 'boolean', key);
       else if (key === 'flow') check(cleanFlow(value), key);
       else check(key === 'finishOptions', key);
       clean[key] = key === 'finishOptions' ? planOptions(value) : key === 'flow' ? cleanFlow(value) : value;
@@ -183,7 +182,7 @@ function registerIpc({ window, page, session, develop, previews, dragCopies, map
     if (clean.dragOriginals) clean.dragWithoutLocation = false;
     else if (clean.dragWithoutLocation) clean.dragOriginals = false;
     store.setSettings(clean as Partial<Settings>);
-    if (clean.onlineMaps === false) await maps.stop();
+    if (clean.openStreetMap === false) await maps.stop();
     if (clean.flow) menus.setFlow(getSettings().flow);
     return getSettings();
   });

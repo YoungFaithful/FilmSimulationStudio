@@ -52,9 +52,9 @@ test('what the photo lab and the hints remember survives, a damaged list is drop
 });
 
 test('nothing is sent before the user was asked, and originals cannot be dragged without their location', () => {
-  assert.equal('onlineMaps' in readSettings({}, DEFAULTS), false);
-  assert.equal('onlineMaps' in readSettings({ onlineMaps: 'yes' as never }, DEFAULTS), false);
-  assert.equal(readSettings({ onlineMaps: false }, DEFAULTS).onlineMaps, false);
+  assert.equal('openStreetMap' in readSettings({}, DEFAULTS), false);
+  assert.equal('openStreetMap' in readSettings({ openStreetMap: 'yes' as never }, DEFAULTS), false);
+  assert.equal(readSettings({ openStreetMap: false }, DEFAULTS).openStreetMap, false);
   assert.equal(readSettings({ dragWithoutLocation: true }, DEFAULTS).dragWithoutLocation, true);
   assert.equal(readSettings({ dragWithoutLocation: true, dragOriginals: true }, DEFAULTS).dragWithoutLocation, false);
 });

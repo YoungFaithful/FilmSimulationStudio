@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  cleanEdit, cleanLocation, cleanView, editKey, formatLocation, isSameResult, locationAfter, locationAt, MAX_ZOOM, MIN_ZOOM, parseLocation, pointOf, type Location, type ParseProblem,
+  cleanEdit, cleanLocation, cleanTile, editKey, formatLocation, isSameResult, locationAfter, locationAt, MAX_ZOOM, MIN_ZOOM, parseLocation, pointOf, tileBox, tilesOf, type Location, type ParseProblem,
 } from '../src/core/location.mjs';
 
 const GATE = { latitude: 52.5163, longitude: 13.3777 }; // Brandenburg Gate
@@ -110,12 +110,42 @@ test('the map goes on across the date line and ends at the poles', () => {
   const beyond = locationAt(fiji, 100, 0);
   assert.ok(beyond.longitude < -170);
   assert.ok(Math.abs(pointOf(fiji, beyond).x - 100) < 1);
-  assert.equal(locationAt({ latitude: 84, longitude: 0, zoom: 2 }, 0, -5000).latitude, 85);
+  assert.equal(locationAt({ latitude: 84, longitude: 0, zoom: 2 }, 0, -5000).latitude, 85.0511);
 });
 
-test('only a sensible piece of the map is asked for', () => {
-  assert.deepEqual(cleanView({ ...GATE, altitude: 3, zoom: 12, more: 1 }), { ...GATE, zoom: 12 });
-  for (const zoom of [1, 20, 5.5, '7', undefined, NaN]) assert.equal(cleanView({ ...GATE, zoom }), null);
-  assert.equal(cleanView(null), null);
-  assert.equal(cleanView({ latitude: 95, longitude: 0, zoom: 5 }), null);
+test('only sensible squares of the map are asked for', () => {
+  assert.deepEqual(cleanTile({ zoom: 13, x: 4400, y: 2686, more: 1 }), { zoom: 13, x: 4400, y: 2686 });
+  for (const zoom of [1, 20, 5.5, '7', undefined, NaN]) assert.equal(cleanTile({ zoom, x: 0, y: 0 }), null);
+  for (const tile of [null, 5, { zoom: 2, x: 4, y: 0 }, { zoom: 2, x: 0, y: -1 }, { zoom: 2, x: 0.5, y: 0 }, { zoom: 2, x: '../1', y: 0 }]) assert.equal(cleanTile(tile), null);
+});
+
+test('the squares of a map: exactly those it shows, from the middle outwards', () => {
+  const view = { ...GATE, zoom: 13 };
+  const tiles = tilesOf(view, 264, 150);
+  assert.deepEqual(tiles[0], { zoom: 13, x: 4400, y: 2686 }, 'the one with the gate');
+  assert.ok(tiles.length <= 4);
+  for (const [width, height] of [[264, 150], [640, 340]] as const) {
+    const boxes = tilesOf(view, width, height).map((tile) => tileBox(view, tile));
+    assert.ok(boxes.every(({ left, top }) => left < width / 2 && left + 256 > -width / 2 && top < height / 2 && top + 256 > -height / 2), 'none that is out of sight');
+    const seen = boxes.map((box) => (Math.min(width / 2, box.left + 256) - Math.max(-width / 2, box.left)) * (Math.min(height / 2, box.top + 256) - Math.max(-height / 2, box.top)));
+    assert.equal(seen.reduce((sum, area) => sum + area, 0), width * height, 'no gaps, nothing twice');
+  }
+});
+
+test('squares lie where the pin says', () => {
+  const view = { latitude: 0, longitude: 0, zoom: 3 }; // the middle of the world is a corner of four squares
+  assert.deepEqual(tileBox(view, { zoom: 3, x: 4, y: 4 }), { left: 0, top: 0, width: 256, height: 256 });
+  assert.deepEqual(tileBox(view, { zoom: 3, x: 3, y: 3 }), { left: -256, top: -256, width: 256, height: 256 });
+  assert.deepEqual(tileBox(view, { zoom: 2, x: 2, y: 2 }), { left: 0, top: 0, width: 512, height: 512 }, 'of the zoom before, until the new ones are there');
+  const { x, y } = pointOf(view, locationAt(view, 256, 256));
+  assert.deepEqual([Math.round(x), Math.round(y)], [256, 256]);
+});
+
+test('squares across the date line and at the poles', () => {
+  const tiles = tilesOf({ ...{ latitude: 0, longitude: 179.9 }, zoom: 4 }, 640, 340);
+  assert.deepEqual([...new Set(tiles.map(({ x }) => x))].sort((a, b) => a - b), [0, 1, 14, 15].filter((x) => tiles.some((tile) => tile.x === x)));
+  assert.ok(tiles.some(({ x }) => x === 0) && tiles.some(({ x }) => x === 15));
+  const view = { latitude: 0, longitude: 179.9, zoom: 4 };
+  assert.ok(Math.abs(tileBox(view, { zoom: 4, x: 0, y: 8 }).left) < 5, 'the first one is right of the last one');
+  assert.ok(tilesOf({ latitude: 85, longitude: 0, zoom: 2 }, 640, 340).every(({ y }) => y >= 0));
 });

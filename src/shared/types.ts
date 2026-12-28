@@ -87,8 +87,8 @@ export interface VersionLite {
 }
 
 /** A photo as the page sees it, see "Data shapes" in docs/ARCHITECTURE.md. */
-/** Why there is no map, place or name. `off`: the user has not agreed. `throttled`: asked too often, later again. */
-export type MapsProblem = 'off' | 'unavailable' | 'invalid' | 'busy' | 'network' | 'throttled' | 'notFound' | 'cancelled' | 'timeout' | 'write' | 'failed';
+/** Why there is no map, place or name. `off`: the user has not agreed. `throttled`: asked too often, later again. `blocked`: the service refuses this app. */
+export type MapsProblem = 'off' | 'network' | 'throttled' | 'blocked' | 'notFound' | 'cancelled' | 'timeout' | 'failed';
 export type MapAnswer<Result> = (Result & { problem?: never }) | ({ [Key in keyof Result]?: never } & { problem: MapsProblem });
 /** Where in the page a map is shown. */
 export type MapSlot = 'details' | 'picker';
@@ -164,8 +164,8 @@ export interface Settings extends DestFolders {
   dragOriginalsWarned?: boolean;
   /** Copies for dragging carry no location. Excludes `dragOriginals`. */
   dragWithoutLocation?: boolean;
-  /** Maps, place names and search from Apple. Missing until the user was asked; nothing is sent then. */
-  onlineMaps?: boolean;
+  /** Maps, place names and search from OpenStreetMap. Missing until the user was asked; nothing is sent then. */
+  openStreetMap?: boolean;
   tourDone?: boolean;
   /** `null` until the user was asked. */
   flow: Flow | null;
