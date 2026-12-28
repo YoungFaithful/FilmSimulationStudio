@@ -41,3 +41,12 @@ test('the originals are dragged only after a clear yes', () => {
     assert.equal(readSettings({ dragOriginals: stored } as unknown as Parameters<typeof readSettings>[0], {} as Parameters<typeof readSettings>[1]).dragOriginals, expected);
   }
 });
+
+test('what the photo lab and the hints remember survives, a damaged list is dropped', () => {
+  const read = (stored: unknown) => readSettings(stored as Partial<Settings>, DEFAULTS);
+  const kept = read({ labGroups: ['gLight'], seenHints: ['select', 'batch'] });
+  assert.deepEqual([kept.labGroups, kept.seenHints], [['gLight'], ['select', 'batch']]);
+  assert.deepEqual(read({ labGroups: [] }).labGroups, [], 'all closed is an answer too');
+  const damaged = read({ labGroups: ['gLight', 'gElse'], seenHints: 'select' });
+  assert.ok(!('labGroups' in damaged) && !('seenHints' in damaged));
+});

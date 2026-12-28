@@ -1,9 +1,13 @@
 /** Reads the stored settings, whichever version of the app wrote them. */
 
-import type { DevelopPlace, Flow, FlowStep, PlanOptions, Settings } from '../shared/types.js';
+import type { DevelopPlace, Flow, FlowStep, Hint, LabGroup, PlanOptions, Settings } from '../shared/types.js';
 
 const FLOW_STEPS: FlowStep[] = ['cull', 'develop', 'share', 'backup'];
 const DEVELOP_PLACES: DevelopPlace[] = ['folder', 'original'];
+const LAB_GROUPS: LabGroup[] = ['gFilm', 'gLight', 'gColour', 'gDetail', 'gOutput'];
+const HINTS: Hint[] = ['select', 'batch'];
+/** Whether it is a list of nothing but these names. */
+const isListOf = (names: readonly string[], value: unknown) => Array.isArray(value) && value.every((name) => names.includes(name));
 /** Settings of earlier versions that mean nothing any more: the hand-off to X RAW Studio, until 0.2.0. */
 const DROPPED = ['editDir'] as const;
 
@@ -32,7 +36,9 @@ function readSettings(stored: StoredSettings, defaults: SettingsDefaults): Setti
   settings.flow = cleanFlow(settings.flow);
   settings.dragOriginals = settings.dragOriginals === true; // nothing but a clear yes hands out the originals
   if (!DEVELOP_PLACES.includes(settings.developPlace)) settings.developPlace = 'folder';
+  if (!isListOf(LAB_GROUPS, settings.labGroups)) delete settings.labGroups;
+  if (!isListOf(HINTS, settings.seenHints)) delete settings.seenHints;
   return settings;
 }
 
-export { readSettings, cleanFlow, FLOW_STEPS, DEVELOP_PLACES };
+export { readSettings, cleanFlow, isListOf, FLOW_STEPS, DEVELOP_PLACES, LAB_GROUPS, HINTS };

@@ -65,7 +65,7 @@ async function start() {
     thumbSize: 240,
     developFormat: 'heif',
     developAccepted: false,
-    recipePanel: true,
+    recipePanel: false,
   };
   const getSettings = () => readSettings(store.getSettings(), defaults);
 

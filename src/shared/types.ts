@@ -110,6 +110,11 @@ export interface Source { path: string; name: string; isCard: boolean }
 export type FlowStep = 'cull' | 'develop' | 'share' | 'backup';
 export type Flow = Record<FlowStep, boolean>;
 
+/** Groups of controls in the photo lab. */
+export type LabGroup = 'gFilm' | 'gLight' | 'gColour' | 'gDetail' | 'gOutput';
+/** Hints that are shown until the user has done it once. */
+export type Hint = 'select' | 'batch';
+
 export type DevelopFormat = 'heif' | 'jpeg';
 
 /** A camera error that still counts after the app was restarted. */
@@ -130,7 +135,14 @@ export interface Settings extends DestFolders {
   /** The notes on camera safety were read and accepted. */
   developAccepted: boolean;
   developPlace: DevelopPlace;
+  /** The photo lab shows the recipes instead of the controls. */
   recipePanel: boolean;
+  /** Open groups of controls in the photo lab; missing: the usual ones. */
+  labGroups?: LabGroup[];
+  /** The 100 % window of the photo lab is large. */
+  detailOpen?: boolean;
+  /** Hints that have done their work and are only in the help from now on. */
+  seenHints?: Hint[];
   /** Drag the files themselves instead of temporary copies. */
   dragOriginals: boolean;
   /** The warning about that was read. */
