@@ -1,4 +1,5 @@
 // UI strings. Values are strings or functions; both languages define the same keys.
+import * as camera from './i18n-camera.js';
 import * as develop from './i18n-develop.js';
 import * as flow from './i18n-flow.js';
 import type { Dest, PlanProblem } from '../shared/types.js';
@@ -13,6 +14,7 @@ type TextOf<Key extends TextKey> = Key extends TextKey ? Strings[Key] extends (.
 const de: Strings = {
   ...develop.de,
   ...flow.de,
+  ...camera.de,
   // Welcome
   welcomeTitle: 'FilmSimulationStudio',
   welcomeLead: 'Speicherkarte einlegen oder Ordner öffnen. Vorhandene Dateien auf der Karte bleiben unverändert, bis Sie das Löschen bestätigen.',
@@ -177,6 +179,7 @@ const de: Strings = {
 const en = {
   ...develop.en,
   ...flow.en,
+  ...camera.en,
   welcomeTitle: 'FilmSimulationStudio',
   welcomeLead: 'Insert a memory card or open a folder. Existing files on the card stay unchanged until you confirm deleting.',
   cards: 'Memory cards',

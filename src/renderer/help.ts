@@ -37,7 +37,7 @@ export function toggleHelp() {
           [[key.enter, key.esc], t('kEnter')], [[key.space, 'Z'], t('kZoom')], [['+', '−', '0'], t('kZoomKeys')],
           [[key.pinch], t('kPinch')], [[`${mod} ${key.scroll}`], t('kWheel')], [['I'], t('kInfo')],
           [['D'], t('kDevelop')], [['R', '↑', '↓'], t('kRecipes')], [['L'], t('kLibrary')], [['B'], t('kBefore')],
-          [[`${mod} ${key.enter}`], t('kFinish')], [['?'], t('kHelp')]])))),
+          [[`${mod} 3`], t('kCamera')], [[`${mod} ${key.enter}`], t('kFinish')], [['?'], t('kHelp')]])))),
     h('footer', null, h('p.note', null, t('helpNote')), h('button', { onclick: () => { dialog.close(); showTour(); } }, icon('help'), t('tourAgain')), h('button.primary', null, t('done'))));
   dialog.showModal();
 }

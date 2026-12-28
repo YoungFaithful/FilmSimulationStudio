@@ -448,7 +448,6 @@ input[type='text'] { font: inherit; font-size: 15px; width: 100%; padding: 7px 1
 .recipe-hints dt { color: var(--dim); }
 .recipe > footer { padding-bottom: 8px; }
 .space { flex: 1; }
-.coming-soon { padding: 0 26px 16px; text-align: right; max-width: none; }
 .welcome-actions { display: flex; gap: 8px; }
 
 /* App bar and action bar */

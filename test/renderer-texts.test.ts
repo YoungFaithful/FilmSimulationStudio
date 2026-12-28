@@ -15,6 +15,7 @@ const shape = (value: unknown): unknown => (value && typeof value === 'object' &
 test('German and English have the same texts', async () => {
   for (const [file, { de, en }] of Object.entries({
     'i18n-develop.js': await import('../src/renderer/i18n-develop.js'), 'i18n-flow.js': await import('../src/renderer/i18n-flow.js'),
+    'i18n-camera.js': await import('../src/renderer/i18n-camera.js'),
   })) {
     assert.deepEqual(shape(de), shape(en), file);
   }

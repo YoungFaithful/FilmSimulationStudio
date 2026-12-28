@@ -12,6 +12,8 @@ import { listSources } from '../core/volumes.js';
 import { isCommand, SEPARATOR, type Menus } from './menu.js';
 import type { InitInfo, IpcCallName, IpcCalls } from '../shared/ipc.js';
 import type { DevelopPlace, FolderSetting, PlanOptionName, PlanOptions, Settings } from '../shared/types.js';
+import type { CameraLibraryStore } from '../core/camera-library.js';
+import type { CameraLooks } from './camera-looks.js';
 import type { Develop } from './develop.js';
 import type { DragCopies } from './drag-copies.js';
 import type { Previews } from './previews.js';
@@ -24,6 +26,8 @@ export interface IpcDeps {
   page: string;
   session: Session;
   develop: Develop;
+  cameraLooks: CameraLooks;
+  cameraLibrary: CameraLibraryStore;
   previews: Previews;
   dragCopies: DragCopies;
   menus: Menus;
@@ -70,7 +74,7 @@ async function openPath(target: string) {
  * Every call from the renderer arrives here; nothing is trusted. In particular the renderer cannot name a folder
  * the user did not pick: paths must come from the source list or from a native folder dialog.
  */
-function registerIpc({ window, page, session, develop, previews, dragCopies, menus, store, getSettings, info, strings, allowedPaths, playbackDir }: IpcDeps) {
+function registerIpc({ window, page, session, develop, cameraLooks, cameraLibrary, previews, dragCopies, menus, store, getSettings, info, strings, allowedPaths, playbackDir }: IpcDeps) {
   const handle = <Name extends IpcCallName>(name: Name, fn: Handler<Name>) => ipcMain.handle(`ft:${name}`, (event, ...args) => {
     const trusted = event.sender === window.webContents && isPage(event.senderFrame, page);
     if (!trusted) throw new Error('not allowed');
@@ -139,7 +143,7 @@ function registerIpc({ window, page, session, develop, previews, dragCopies, men
       else if (key === 'groupGapMinutes') check(isWithin(value, 1, 1440), key);
       else if (key === 'thumbSize') check(isWithin(value, 80, 1000), key);
       else if (key === 'developFormat') check(value === 'heif' || value === 'jpeg', key);
-      else if (key === 'developAccepted') check(value === true, key);
+      else if (key === 'developAccepted' || key === 'cameraAccepted') check(value === true, key);
       else if (key === 'developPlace') check(DEVELOP_PLACES.includes(value as DevelopPlace), key);
       else if (key === 'labGroups') check(isListOf(LAB_GROUPS, value), key);
       else if (key === 'seenHints') check(isListOf(HINTS, value), key);
@@ -296,6 +300,48 @@ function registerIpc({ window, page, session, develop, previews, dragCopies, men
     if (canceled || !filePaths[0]) return null;
     check((await fs.promises.stat(filePaths[0])).size < 5e6, 'file');
     return store.importLooks(await fs.promises.readFile(filePaths[0], 'utf8'));
+  });
+
+  // The camera's custom settings: the same rule, with a notice of their own. What may be written is up to CameraLooks and the helper.
+  const usesSlots = <Name extends IpcCallName>(name: Name, fn: Handler<Name>) => handle(name, (...args) => {
+    check(getSettings().cameraAccepted === true, 'not accepted');
+    return fn(...args);
+  });
+  usesSlots('cameraRead', () => cameraLooks.read());
+  usesSlots('cameraBackup', (name) => {
+    check(isText(name) && name.trim(), 'name');
+    return cameraLooks.backup(name);
+  });
+  usesSlots('cameraWrite', (request) => {
+    check(isObject(request), 'request');
+    return cameraLooks.write(request); // checks every field
+  });
+  handle('cameraClose', () => cameraLooks.release());
+  handle('getCameraLibrary', () => cameraLibrary.get());
+  // The library checks names and looks itself, and refuses ids it does not know.
+  handle('createCameraLook', (name, look) => cameraLibrary.createLook(name, look));
+  handle('updateCameraLook', (id, patch) => {
+    check(isObject(patch), 'patch');
+    return cameraLibrary.updateLook(id, patch);
+  });
+  handle('renameCameraBackup', (id, name) => cameraLibrary.renameBackup(id, name));
+  handle('removeFromCameraLibrary', (kind, id) => {
+    check(kind === 'looks' || kind === 'backups' || kind === 'snapshots', 'kind');
+    cameraLibrary.remove(kind, id);
+  });
+  handle('restoreToCameraLibrary', (id) => cameraLibrary.restore(id));
+  handle('exportCameraBackup', async (id) => {
+    const { name, text } = cameraLibrary.exportBackup(id);
+    const { canceled, filePath } = await dialog.showSaveDialog(window, { defaultPath: `${name.replace(/[/\\:*?"<>|]/g, '-')}.json`, filters: LOOK_FILES });
+    if (canceled || !filePath) return false;
+    await fs.promises.writeFile(filePath, text);
+    return true;
+  });
+  handle('importCameraBackup', async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(window, { properties: ['openFile'], filters: LOOK_FILES });
+    if (canceled || !filePaths[0]) return null;
+    check((await fs.promises.stat(filePaths[0])).size < 1e6, 'file');
+    return cameraLibrary.importBackup(await fs.promises.readFile(filePaths[0], 'utf8'));
   });
 
   handle('openVideo', async (id) => {

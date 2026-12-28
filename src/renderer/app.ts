@@ -3,6 +3,7 @@ import type { FlowStep, Source } from '../shared/types.js';
 import { commandButton, initActionBar, PHOTO_MENU } from './actionbar.js';
 import { about, defineCommands, isTyping, popupMenu, run, runFromMenu, syncMenu, type Command } from './commands.js';
 import { decided, hasExtraRaw, isTakenBack, type Decision } from './decision.js';
+import { initCamera, leaveChoice } from './camera.js';
 import { developKey, developKeyUp, initDevelop, labPhotos, labZoom, labZoomFull, showSafety } from './develop.js';
 import { h } from './dom.js';
 import { initTray, openShare, type ToastAction } from './drag-tray.js';
@@ -81,7 +82,11 @@ const isBusy = () => document.body.ariaBusy === 'true';
 function onSources(list: Source[]) {
   sources = list;
   const card = state.source?.card;
-  if (card && !list.some((s) => s.path === card) && !document.querySelector('dialog[open]')) showWelcome(t('sourceGone'));
+  if (card && !list.some((s) => s.path === card) && !document.querySelector('dialog[open]')) {
+    const wasInCamera = inCamera(); // the card can be in the camera, which is connected in another way here
+    showWelcome(t('sourceGone'));
+    if (wasInCamera) setMode('camera');
+  }
   else if (state.mode === 'welcome') drawWelcome();
 }
 
@@ -91,6 +96,7 @@ const SELECT_MODES: Mode[] = ['grid', 'loupe'];
 let lastSelectMode: Mode = 'grid';
 const inSelect = () => SELECT_MODES.includes(state.mode);
 const inLab = () => state.mode === 'develop' || state.mode === 'library';
+const inCamera = () => state.mode === 'camera';
 const toSelect = () => { if (!inSelect()) setMode(state.source ? lastSelectMode : 'welcome'); };
 
 function initAppBar() {
@@ -101,15 +107,16 @@ function initAppBar() {
   };
   const select = tab('area-select', 'areaSelect', 'grid', t('areaSelect'), '⌘1');
   const lab = tab('area-lab', 'areaLab', 'lab', t('areaLab'), '⌘2');
+  const camera = tab('area-camera', 'areaCamera', 'camera', t('areaCamera'), '⌘3');
   document.getElementById('appbar')!.append(
     h('div.appbar-left', null, sourceButton),
-    h('nav.areas', null, select, lab),
+    h('nav.areas', null, select, lab, camera),
     h('div.appbar-right', null, createUnsavedChip(),
       commandButton('settings', '.quiet.spoken', [icon('settings'), h('span', null, t('settingsTitle'))], t('settingsTitle'), '⌘,'),
       commandButton('help', '.quiet.spoken', [icon('help'), h('span', null, t('helpButton'))], t('helpButton'), '?')));
   return () => {
     lab.hidden = !hasStep('develop') && !inLab();
-    for (const [button, isOn] of [[select, !inLab()], [lab, inLab()]] as const) {
+    for (const [button, isOn] of [[select, !inLab() && !inCamera()], [lab, inLab()], [camera, inCamera()]] as const) {
       button.classList.toggle('active', isOn);
       button.ariaPressed = String(isOn);
     }
@@ -272,8 +279,9 @@ function initCommands() {
     keepRaw: { when: hasTarget, isOn: () => hasTarget() && isDecided(targets().filter(hasExtraRaw), 'raw'), run: () => decide('raw') },
     shift: { when: hasTarget, run: () => openTimeShift() },
     reveal: { when: () => listed().length > 0 && targets().length > 0, run: revealTarget },
-    areaSelect: { isOn: () => !inLab(), run: toSelect },
+    areaSelect: { isOn: () => !inLab() && !inCamera(), run: toSelect },
     areaLab: { isOn: inLab, run: () => setMode('develop') },
+    areaCamera: { isOn: inCamera, run: () => setMode('camera') },
     grid: { when: () => state.source && state.mode !== 'grid', run: () => setMode('grid') },
     single: { when: () => state.source && state.current && state.mode !== 'loupe', run: () => setMode('loupe') },
     info: { when: () => state.mode === 'loupe', isOn: isInfoOpen, run: toggleInfo },
@@ -363,6 +371,10 @@ function onKey(event: KeyboardEvent) {
     if (key === 'Escape') closeLibrary();
     return;
   }
+  if (inCamera()) {
+    if (key === 'Escape') leaveChoice();
+    return;
+  }
   const isLab = state.mode === 'develop';
   const command = (isLab ? LAB_KEYS : COMMAND_KEYS)[key];
   if (command) {
@@ -395,7 +407,7 @@ function showMode(mode: Mode) {
   if (SELECT_MODES.includes(mode)) lastSelectMode = mode;
   document.getElementById('welcome')!.hidden = mode !== 'welcome';
   document.getElementById('browser')!.hidden = mode !== 'grid';
-  for (const name of ['loupe', 'develop', 'library']) document.getElementById(name)!.hidden = mode !== name;
+  for (const name of ['loupe', 'develop', 'library', 'camera']) document.getElementById(name)!.hidden = mode !== name;
 }
 
 async function start() {
@@ -417,6 +429,7 @@ async function start() {
   setArtwork((await ft.getLibrary()).art); // before anything draws a canister
   initDevelop({ toast });
   initLibrary({ toast });
+  initCamera({ toast });
   initHelp();
   initTimeShift((count, minutes) => {
     if (count) toast(minutes ? t('shiftDone', count, formatShift(minutes)) : t('shiftCleared'), '', UNDO_MS, { label: t('kUndo'), run: () => run('undo') });

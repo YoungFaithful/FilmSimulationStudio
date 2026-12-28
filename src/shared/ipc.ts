@@ -4,6 +4,9 @@
  */
 import type { Look } from '../core/look.mjs';
 import type {
+  CameraAnswer, CameraBackup, CameraLibrary, CameraProgress, CameraRead, CameraWriteRequest, CameraWritten, OwnLook,
+} from './types.js';
+import type {
   Answer, CameraEvent, Dest, DevelopedPicture, DevelopError, DevelopFormat, DevelopProgress, DragState, ExportResult, History, MarkChange, Marks, Meta, OpenedPhoto, PhotoLite, PlanOptions,
   PlanPreview, Progress, Recipe, RenderSlot, RunOutcome, SavedLook, Settings, Source,
 } from './types.js';
@@ -86,6 +89,24 @@ export interface IpcCalls {
   exportLooks(): boolean;
   /** @returns how many were added, `null` when the user cancelled */
   importLooks(): number | null;
+  /** Reads C1 to C7. The connection stays open until cameraClose(). */
+  cameraRead(): CameraAnswer<CameraRead>;
+  /** Reads C1 to C7 and keeps them under this name. */
+  cameraBackup(name: string): CameraAnswer<CameraRead & { backup: CameraBackup }>;
+  /** Writes what is proven of the difference, after saving a copy of the slot. */
+  cameraWrite(request: CameraWriteRequest): CameraAnswer<CameraWritten>;
+  cameraClose(): void;
+  getCameraLibrary(): CameraLibrary;
+  createCameraLook(name: string, look: Look): OwnLook;
+  updateCameraLook(id: string, patch: { name?: string; look?: Look }): OwnLook;
+  renameCameraBackup(id: string, name: string): void;
+  /** @returns false when the user cancelled */
+  exportCameraBackup(id: string): boolean;
+  /** @returns `null` when the user cancelled */
+  importCameraBackup(): CameraBackup | null;
+  removeFromCameraLibrary(kind: 'looks' | 'backups' | 'snapshots', id: string): void;
+  /** Takes the last call of removeFromCameraLibrary() for this entry back. */
+  restoreToCameraLibrary(id: string): void;
 }
 export type IpcCallName = keyof IpcCalls;
 
@@ -105,6 +126,8 @@ export interface IpcEvents {
   drag: DragState;
   /** A photo that was developed. */
   versions: PhotoLite;
+  /** What the camera's custom settings are being used for. */
+  camera: CameraProgress;
 }
 export type IpcEventName = keyof IpcEvents;
 /** Pushes an event to the page. */
@@ -122,7 +145,7 @@ export type FtApi = {
 export type CommandName =
   | 'open' | 'changeSource' | 'importLooks' | 'exportLooks' | 'folders' | 'settings' | 'flow' | 'finish' | 'upload' | 'share' | 'undo' | 'redo' | 'selectAll' | 'selectNone' | 'toggleSelect'
   | 'copyLook' | 'pasteLook' | 'saveLook' | 'resetLook' | 'drop' | 'keepRaw' | 'develop' | 'developPhoto' | 'developSelection' | 'shift'
-  | 'reveal' | 'areaSelect' | 'areaLab' | 'grid' | 'single' | 'info' | 'recipes' | 'library' | 'previous' | 'next' | 'newest' | 'oldest' | 'zoomIn' | 'zoomOut'
+  | 'reveal' | 'areaSelect' | 'areaLab' | 'areaCamera' | 'grid' | 'single' | 'info' | 'recipes' | 'library' | 'previous' | 'next' | 'newest' | 'oldest' | 'zoomIn' | 'zoomOut'
   | 'zoomFit' | 'zoomFull' | 'before' | 'tour' | 'help' | 'safety' | 'projectPage';
 /** A command or a separator line. */
 export type MenuEntry = CommandName | '-';

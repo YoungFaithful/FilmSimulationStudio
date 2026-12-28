@@ -43,6 +43,8 @@ export interface DevelopDeps {
   simulated?: boolean;
   /** Why there is no camera access. */
   unavailable: DevelopErrorCode | null;
+  /** Resolves when nothing else uses the camera. */
+  claimCamera?: () => Promise<void>;
   /** Replaces fs.statfs in tests. */
   statfs?: (folder: string) => Promise<{ bavail: number; bsize: number }>;
 }
@@ -90,7 +92,7 @@ class Develop {
     this.unsaved = new Map();
     this.nextFile = 1;
     this.batch = null;
-    this.queue = new DevelopQueue((photo) => this.#openSession(photo));
+    this.queue = new DevelopQueue((photo) => this.#openSession(photo), () => this.claimCamera?.() ?? Promise.resolve());
   }
 
   async prepare() {
@@ -221,6 +223,14 @@ class Develop {
     await this.queue.close();
     if (this.queue.session) return;
     this.send('develop', { state: this.queue.halted ? 'halted' : 'idle' });
+  }
+
+  /** Set while the camera must be switched off and on before anything is sent; counts for everything that uses the camera. */
+  get halted() { return this.queue.halted; }
+  halt(error: CameraError) {
+    this.queue.halted = error;
+    this.saveHalt?.({ code: error.code, reason: error.message });
+    this.send('develop', { state: 'halted', error: describe(error) });
   }
 
   reset() {

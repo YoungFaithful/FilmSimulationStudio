@@ -51,7 +51,7 @@ export interface UnsavedPicture {
   /** Its capture time could not be corrected; it can be saved without that. */
   isTimeProblem: boolean;
 }
-export type Mode = 'welcome' | 'grid' | 'loupe' | 'develop' | 'library';
+export type Mode = 'welcome' | 'grid' | 'loupe' | 'develop' | 'library' | 'camera';
 export type FilterName = 'all' | 'rejected' | 'raw' | 'developed' | 'video' | 'new';
 
 export interface State {

@@ -35,7 +35,7 @@ export const FILMS: readonly Film[] = [
   { id: 'acros', label: 'ACROS', code: 12 },
 ];
 // Films a photo can have been taken with, but that cannot be asked for.
-const OTHER_FILMS: Record<number, string> = { 6: 'Monochrome', 7: 'Monochrome + Ye', 8: 'Monochrome + R', 9: 'Monochrome + G', 10: 'Sepia', 13: 'ACROS + Ye', 14: 'ACROS + R', 15: 'ACROS + G' };
+export const OTHER_FILMS: Record<number, string> = { 6: 'Monochrome', 7: 'Monochrome + Ye', 8: 'Monochrome + R', 9: 'Monochrome + G', 10: 'Sepia', 13: 'ACROS + Ye', 14: 'ACROS + R', 15: 'ACROS + G' };
 
 const steps = (from: number, to: number, step: number) => Array.from({ length: Math.round((to - from) / step) + 1 }, (_, i) => from + i * step);
 const at = (cell: number, entries: [string | number, number][]) =>

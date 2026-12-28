@@ -1,5 +1,6 @@
 // The recipe library: a shelf of film canisters. The user's own looks first, then the recipes that come with the app.
 import type { Recipe, SavedLook } from '../shared/types.js';
+import { chooseForCamera } from './camera.js';
 import { h, type Child } from './dom.js';
 import { applyLook } from './develop.js';
 import type { Toast } from './drag-tray.js';
@@ -8,7 +9,6 @@ import { getLocale, t, type TextKey } from './i18n.js';
 import { icon } from './icons.js';
 import { lookOf, lookSheet, type LibraryEntry } from './look-text.js';
 import { askName } from './prompt.js';
-import { SEND_TO_CAMERA, sendToCamera } from './send-to-camera.js';
 import { emit, on, setMode, state, type Mode } from './state.js';
 
 const { ft } = window;
@@ -49,7 +49,7 @@ export function initLibrary(options: { toast: Toast }) {
   });
 }
 
-export const closeLibrary = () => setMode(back === 'develop' ? 'develop' : state.source ? back : 'welcome');
+export const closeLibrary = () => setMode(back === 'develop' || back === 'camera' ? back : state.source ? back : 'welcome');
 export const runImport = act(importLooks, 'importFailed', 4000);
 export const runExport = act(exportLooks);
 
@@ -121,7 +121,7 @@ function open(entry: LibraryEntry) {
         }),
       }, t('rename')),
       h('span.space'),
-      h('button', { disabled: !SEND_TO_CAMERA, title: SEND_TO_CAMERA ? '' : t('comingSoon'), onclick: act(() => sendToCamera(look, 1)) }, t('sendToCamera')),
+      h('button', { onclick: () => { sheet.close(); chooseForCamera(entry); } }, icon('camera'), t('sendToCamera')),
       !own && h('button', {
         onclick: act(async () => {
           const saved = await ft.saveLook(entry.name, look);
@@ -136,8 +136,7 @@ function open(entry: LibraryEntry) {
           sheet.close();
           applyLook(look, entry);
         },
-      }, t('tryOn'))),
-    (!SEND_TO_CAMERA && h('p.note.coming-soon', null, t('comingSoon'))) as HTMLElement);
+      }, t('tryOn'))));
   if (!sheet.open) sheet.showModal();
   sheet.querySelector<HTMLElement>('footer .primary')!.focus();
 }

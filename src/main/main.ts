@@ -6,9 +6,11 @@ import { carryOverStores } from '../core/legacy.js';
 import { createMetaReader } from '../core/meta.js';
 import type { Plan } from '../core/plan.js';
 import { readSettings, type SettingsDefaults } from '../core/settings.js';
-import { createStore } from '../core/store.js';
+import { createCameraLibrary, type CameraLibraryData } from '../core/camera-library.js';
+import { createStore, jsonFile } from '../core/store.js';
 import { purgeOldRejects } from '../core/transfer.js';
 import { listSources } from '../core/volumes.js';
+import { CameraLooks } from './camera-looks.js';
 import { Develop } from './develop.js';
 import { DragCopies } from './drag-copies.js';
 import { ImageHelper } from './helper.js';
@@ -65,6 +67,7 @@ async function start() {
     thumbSize: 240,
     developFormat: 'heif',
     developAccepted: false,
+    cameraAccepted: false,
     recipePanel: false,
   };
   const getSettings = () => readSettings(store.getSettings(), defaults);
@@ -85,7 +88,9 @@ async function start() {
   const playbackDir = path.join(userData, 'playback');
   await fs.rm(playbackDir, { recursive: true, force: true }).catch(() => {});
   const metaReader = createMetaReader();
-  await reportDamagedFiles(store.damagedFiles(), strings);
+  const damaged = store.damagedFiles();
+  const cameraLibrary = createCameraLibrary(jsonFile<CameraLibraryData>(path.join(userData, 'camera-library.json'), (keptAs) => { damaged.cameraLibrary = keptAs; }));
+  await reportDamagedFiles(damaged, strings);
 
   window = createWindow();
   const send: Send = (event, payload) => {
@@ -102,14 +107,18 @@ async function start() {
     loadHalt: () => (isSimulated ? null : store.getSettings().cameraHalt),
     saveHalt: (cameraHalt) => { if (!isSimulated) store.setSettings({ cameraHalt }); },
     onSaved: (photo, file, place) => session.addDeveloped(photo, file, place), isSourceBusy: () => Boolean(session.run), journal: store.journal,
-    simulated: isSimulated, unavailable: whyNoCamera(developHelper),
+    simulated: isSimulated, unavailable: whyNoCamera(developHelper), claimCamera: () => cameraLooks.release(),
   });
   await develop.prepare();
+  const cameraLooks: CameraLooks = new CameraLooks({
+    binary: developHelper, logFile: path.join(userData, 'camera.log'), folder: path.join(userData, 'camera-settings'), library: cameraLibrary, develop, send,
+  });
+  await cameraLooks.prepare();
   const dragCopies = new DragCopies({ folder: path.join(userData, 'drag'), metaReader, onState: (state) => send('drag', state) });
   await dragCopies.reset();
   handleScheme((scan, id) => session.findPhoto(scan, id), previews, (token) => develop.findPicture(token));
   registerIpc({
-    window, page: PAGE, session, develop, previews, dragCopies, menus: createMenus({ window, strings, send, flow: getSettings().flow }), store, getSettings, strings,
+    window, page: PAGE, session, develop, cameraLooks, cameraLibrary, previews, dragCopies, menus: createMenus({ window, strings, send, flow: getSettings().flow }), store, getSettings, strings,
     playbackDir,
     allowedPaths: new Set([openOnStart].filter(Boolean) as string[]),
     info: () => ({ locale, platform: process.platform, version: app.getVersion(), openOnStart, fullscreen: window!.isFullScreen(), simulatedCamera: isSimulated }),
@@ -118,7 +127,7 @@ async function start() {
   window.on('leave-full-screen', () => send('fullscreen', false));
   pollSources(send);
 
-  cleanup.push(() => develop.dispose(), () => dragCopies.dispose(), () => helper.close(), () => metaReader.close(), () => store.flush());
+  cleanup.push(() => cameraLooks.dispose(), () => cameraLibrary.flush(), () => develop.dispose(), () => dragCopies.dispose(), () => helper.close(), () => metaReader.close(), () => store.flush());
   app.on('before-quit', (event) => {
     if (closing) return;
     event.preventDefault();
@@ -177,8 +186,8 @@ function whyNoCamera(binary: string): DevelopErrorCode | null {
   return shotFile && !isSimulated ? 'screenshot' : null;
 }
 
-async function reportDamagedFiles({ marks, shifts, settings, history, copies, developed, versions, leftovers, looks }: Record<string, string>, strings: Strings) {
-  const other = [settings, history, copies, developed, versions, leftovers].filter(Boolean) as string[];
+async function reportDamagedFiles({ marks, shifts, settings, history, copies, developed, versions, leftovers, looks, cameraLibrary }: Record<string, string>, strings: Strings) {
+  const other = [settings, history, copies, developed, versions, leftovers, cameraLibrary].filter(Boolean) as string[];
   const detail = [
     marks && strings.damagedMarks(marks), shifts && strings.damagedShifts(shifts), looks && strings.damagedLooks(looks), other.length && strings.damagedOther(other),
   ].filter(Boolean).join('\n\n');

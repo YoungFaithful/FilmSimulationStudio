@@ -220,7 +220,7 @@ let propSlotName: UInt32 = 0xD18D
 let settingsHandle: UInt32 = 0         // the settings file of the whole camera; read only
 
 /// Why the pointer is read.
-enum PointerRead { case original, moved, beforeWrite, still, restored }
+enum PointerRead: String { case original, moved, beforeWrite = "before write", still, restored }
 enum SlotMoment { case before, after }
 
 enum SlotStepID: Equatable {

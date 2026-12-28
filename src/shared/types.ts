@@ -3,6 +3,7 @@
  * the preload script and the page can all use this file. What only the core knows (paths, for example) is in `src/core`.
  */
 import type { Look, SettingKey } from '../core/look.mjs';
+import type { SlotField } from '../core/slots.mjs';
 
 // ---- Photos ------------------------------------------------------------------------------------------------------
 
@@ -135,6 +136,8 @@ export interface Settings extends DestFolders {
   developFormat: DevelopFormat;
   /** The notes on camera safety were read and accepted. */
   developAccepted: boolean;
+  /** The same for reading and writing the camera's custom settings. */
+  cameraAccepted: boolean;
   developPlace: DevelopPlace;
   /** The photo lab shows the recipes instead of the controls. */
   recipePanel: boolean;
@@ -239,6 +242,7 @@ export type History = Record<'upload' | 'backup', Record<string, string[]>>;
 export type DevelopErrorCode =
   | 'apps' | 'busy' | 'noCamera' | 'severalCameras' | 'open' | 'model' | 'firmware' | 'mode' | 'raf' | 'photo' | 'disk' | 'refused' | 'timeout' | 'camera' | 'lost'
   | 'leftover' | 'rejected' | 'result'
+  | 'slotChanged' | 'slotPointer' | 'slotRefused' | 'slotDiffers'
   | 'space' | 'folder' | 'save' | 'time' | 'helper' | 'platform' | 'screenshot';
 
 /** Errors reach the page as data. Any other error of the system passes its own code on. */
@@ -338,3 +342,55 @@ export interface Recipe {
   best_for_en: string;
   best_for_de: string;
 }
+
+// ---- The camera's custom settings C1 to C7 -------------------------------------------------------------------------
+
+/** The camera's own 16-bit number of every field, see src/core/slots.mts. */
+export type SlotValues = Record<SlotField, number>;
+export interface SlotContent { name: string; values: SlotValues }
+/** @property slot 1 to 7 */
+export interface CameraSlot extends SlotContent { slot: number }
+/** What the helper writes in normal operation, because it was tried on a real camera. */
+export interface SlotProven { fields: number[]; name: boolean; selectedSlot: boolean }
+
+/** All slots, as read from the camera. */
+export interface CameraRead {
+  model: string;
+  firmware: string;
+  /** The slot the camera is on. */
+  selected: number;
+  slots: CameraSlot[];
+  read: number;
+  proven: SlotProven;
+}
+/** Seven slots kept on the computer. Never holds a serial number. */
+export interface CameraBackup { id: string; name: string; created: number; model: string; firmware: string; slots: CameraSlot[] }
+/** One slot as it was right before this app wrote to it. */
+export interface CameraSnapshot extends CameraSlot { id: string; created: number; model: string; firmware: string }
+/** A look made in the camera area. */
+export interface OwnLook extends SavedLook { changed: number }
+export interface CameraLibrary {
+  looks: OwnLook[];
+  backups: CameraBackup[];
+  /** Newest first. */
+  snapshots: CameraSnapshot[];
+  /** The file was written by a newer version of the app: it is left alone, nothing can be saved. */
+  isLocked: boolean;
+}
+
+export interface CameraWriteRequest { slot: number; /** What the user saw. */ expected: SlotContent; /** What the user wants. */ target: SlotContent }
+export interface CameraWritten { slot: CameraSlot; written: SlotField[]; isNameWritten: boolean; snapshot: string }
+/** What is known about a slot after something went wrong. */
+export interface CameraWriteError extends DevelopError {
+  /** Written and confirmed before that. */
+  written?: SlotField[];
+  /** Whether the new name was written and confirmed. */
+  isNameWritten?: boolean;
+  /** The camera said no to these. `name`: the slot's name */
+  refused?: SlotField | 'name' | undefined;
+  /** Sent, but it is not known what the slot holds now. */
+  uncertain?: SlotField | 'name' | undefined;
+  snapshot?: string | undefined;
+}
+export type CameraAnswer<T> = (T & { error?: never }) | { error: CameraWriteError };
+export interface CameraProgress { state: 'searching' | 'reading' | 'saving' | 'writing' | 'idle'; done: number; total: number; /** One that was just read. */ slot?: CameraSlot }

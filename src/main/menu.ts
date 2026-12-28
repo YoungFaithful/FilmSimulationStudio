@@ -39,6 +39,7 @@ const COMMANDS: Record<CommandName, { accelerator?: string; key?: string; checkb
   reveal: { accelerator: 'CmdOrCtrl+Shift+R' },
   areaSelect: { accelerator: 'CmdOrCtrl+1', checkbox: true },
   areaLab: { accelerator: 'CmdOrCtrl+2', checkbox: true },
+  areaCamera: { accelerator: 'CmdOrCtrl+3', checkbox: true },
   grid: { key: 'Esc' },
   single: { key: '↩' },
   info: { key: 'I', checkbox: true },
@@ -101,7 +102,7 @@ function createMenus({ window, strings, send, flow }: { window: BrowserWindow; s
       {
         label: strings.view,
         submenu: [
-          ...items('areaSelect', 'areaLab', '-', 'grid', 'single', 'info', '-', 'recipes', 'library', 'before', '-', 'previous', 'next', 'newest', 'oldest', '-',
+          ...items('areaSelect', 'areaLab', 'areaCamera', '-', 'grid', 'single', 'info', '-', 'recipes', 'library', 'before', '-', 'previous', 'next', 'newest', 'oldest', '-',
             'zoomIn', 'zoomOut', 'zoomFit', 'zoomFull', '-'),
           { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as const]),
         ],

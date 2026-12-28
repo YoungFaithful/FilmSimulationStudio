@@ -30,7 +30,7 @@ type FileIdentity = Pick<PhotoFile, 'name' | 'size' | 'mtimeMs'>;
 
 /** Values per source folder and photo. */
 type PerRoot<T> = Record<string, Record<string, T>>;
-interface JsonFile<T extends object> {
+export interface JsonFile<T extends object> {
   data: T;
   /** Notes that `data` changed; it is written a moment later. */
   changed(): void;
@@ -267,4 +267,4 @@ async function writeAtomically(file: string, text: string) {
   await fs.promises.rename(tmp, file);
 }
 
-export { createStore };
+export { createStore, jsonFile };

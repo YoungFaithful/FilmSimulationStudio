@@ -55,6 +55,27 @@ func afterFailure(_ failure: SlotFailure) -> AfterFailure {
     }
 }
 
+extension SlotStepID: CustomStringConvertible {
+    /// For the log: "field 0xD1A0 before".
+    var description: String {
+        switch self {
+        case .info: return "info"
+        case .mode: return "mode"
+        case .pointer(let which): return "pointer, \(which.rawValue)"
+        case .select(let n): return "select \(n)"
+        case .restore: return "restore"
+        case .name(let m): return "name \(m == .before ? "before" : "after")"
+        case .field(let f, let m): return "field \(hex32(f.rawValue)) \(m == .before ? "before" : "after")"
+        case .writeName: return "WRITE name"
+        case .verifyName: return "verify name"
+        case .write(let f): return "WRITE \(hex32(f.rawValue))"
+        case .verify(let f): return "verify \(hex32(f.rawValue))"
+        case .describeSettings: return "describe settings"
+        case .downloadSettings: return "download settings"
+        }
+    }
+}
+
 final class SlotSession: SessionDriver {
     private let link: CameraLink
     private var gate: SlotGate

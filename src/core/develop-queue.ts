@@ -54,10 +54,12 @@ class DevelopQueue<Photo extends { id: unknown }, Info, Handle extends SessionHa
   /** Error that needs the camera to be switched off and on. */
   halted: CameraError | null;
   running: Promise<void> | null;
+  claim: () => Promise<void>;
 
-  /** @param openSession may throw a CameraError */
-  constructor(openSession: (photo: Photo) => Handle) {
+  /** @param openSession may throw a CameraError @param claim resolves when nothing else uses the camera; may reject with a CameraError */
+  constructor(openSession: (photo: Photo) => Handle, claim = async () => {}) {
     this.openSession = openSession;
+    this.claim = claim;
     this.waiting = [];
     this.session = null;
     this.active = null;
@@ -110,6 +112,10 @@ class DevelopQueue<Photo extends { id: unknown }, Info, Handle extends SessionHa
       let hasBegun = false;
       try {
         if (this.session?.closing || this.session?.photo.id !== op.photo.id) await this.#closeSession();
+        if (!this.session && !op.interrupted) {
+          await this.claim();
+          if (this.halted) throw this.halted; // by whoever used the camera until now
+        }
         const handle = op.interrupted ? null : this.#sessionFor(op.photo);
         const info = await handle?.ready;
         hasBegun = !op.interrupted;
