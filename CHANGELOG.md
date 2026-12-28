@@ -24,6 +24,7 @@ Changed:
 Under the hood:
 
 - The code base is now TypeScript; no change in behaviour.
+- Fixed: the settings showed `rejectsDirHint` in place of the text for the folder of rejected photos.
 
 Also new since 0.2.0:
 

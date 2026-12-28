@@ -53,7 +53,7 @@ export async function firstRun() {
 export function openSettings() {
   const body = h('div.sheet-body');
   const folder = (name: FolderSetting) => h('div.destination', null,
-    h('div.destination-text', null, h('strong', null, t(name)), h('span.dim', null, t(`${name}Hint` as 'backupDirHint'))),
+    h('div.destination-text', null, h('strong', null, t(name)), h('span.dim', null, t(`${name}Hint`))),
     h('span.path', { title: state.settings[name] }, shortPath(state.settings[name])),
     h('button', { onclick: async () => { if (await changeFolder(name)) draw(); } }, t('change')));
   function draw() {
