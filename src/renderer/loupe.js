@@ -3,8 +3,10 @@ import { h, icon } from './dom.js';
 import { exposureLine, filmLine, formatStamp } from './format.js';
 import { t } from './i18n.js';
 import { infoPanel } from './info.js';
-import { aspectOf, imageUrl, markOf, on, setCurrent, setMode, state, videoUrl } from './state.js';
+import { aspectOf, clickSelects, faceOf, imageUrl, markOf, on, setCurrent, setMode, state, videoUrl } from './state.js';
 import { createTile, fitFrame, markChips, statusOf, updateTile } from './thumb.js';
+import { lookLabel, versionTitle } from './versions.js';
+import { viewSwitch, zoomBar } from './view-controls.js';
 import { createZoom } from './zoom.js';
 
 const PRELOAD = [1, 2, 3, 4, 5, -1, -2]; // steps in browsing direction, most likely first
@@ -13,8 +15,8 @@ const DWELL_MS = 350;
 const STRIP_GAP = 6;
 
 const root = document.getElementById('loupe');
-const pool = new Map(); // photo id -> { img, ready } for previews, least recently used first
-let full = null; // { photo, img, ready }: only one, a decoded 40 MP image needs ~160 MB
+const pool = new Map(); // photo and version -> { img, ready } for previews, least recently used first
+let full = null; // { key, img, ready }: only one, a decoded 40 MP image needs ~160 MB
 let shown = null;
 let dwell = 0;
 let direction = 1;
@@ -23,7 +25,8 @@ const stripTiles = new Map();
 
 const stage = h('div.stage');
 const frame = h('div.photo');
-const pill = h('div.zoom-pill', { hidden: true });
+const pill = h('button.zoom-pill', { onclick: () => toggleZoom() });
+const versionBar = h('div.version-bar.segments', { hidden: true });
 const title = h('div.loupe-title');
 const position = h('div.loupe-position');
 const marksBox = h('div.loupe-marks');
@@ -35,14 +38,13 @@ const panel = h('aside.info', { hidden: true });
 const zoom = createZoom({ stage, frame, isOn: () => Boolean(shown) && !shown.video, onDraw: drawZoom, onClick: toggleZoom });
 
 export function initLoupe() {
-  stage.append(frame, marksBox, pill);
+  stage.append(frame, marksBox, zoomBar(zoom, pill), versionBar);
   strip.append(stripTrack);
   root.append(
     h('header.loupe-top', null,
-      h('button.quiet', { onclick: () => setMode('grid') }, icon('back'), t('grid')),
+      viewSwitch('loupe'),
       title,
-      h('div.loupe-right', null, position, h('button.quiet', { onclick: () => setMode('develop'), title: `${t('developKey')} (D)` }, icon('develop'), t('develop')),
-        h('button.quiet', { onclick: toggleInfo, title: `${t('info')} (I)` }, icon('info'), t('info')))),
+      h('div.loupe-right', null, position, h('button.quiet', { onclick: toggleInfo, title: `${t('info')} (I)` }, icon('info'), t('info')))),
     h('div.loupe-body', null, stage, panel),
     h('footer.loupe-bottom', null, h('div.caption-line', null, film, exposure), strip),
   );
@@ -55,6 +57,11 @@ export function initLoupe() {
   on('current', (dir) => {
     if (dir) direction = dir;
     if (state.mode === 'loupe') show();
+  });
+  on('versions', () => {
+    if (state.mode !== 'loupe') return;
+    shown = null;
+    show();
   });
   on('photos', () => {
     pool.clear();
@@ -73,6 +80,7 @@ export function initLoupe() {
     renderMarks();
     for (const tile of stripTiles.values()) updateTile(tile);
   }));
+  on('selection', active(() => stripTiles.forEach(updateTile)));
   on('shifts', active(() => {
     renderDetails();
     renderMarks();
@@ -98,8 +106,9 @@ function show() {
   if (!photo) return setMode('grid');
   if (shown !== photo) {
     shown = photo;
-    if (full?.photo !== photo) full = null;
+    if (!isFull(photo)) full = null;
     renderPhoto(photo);
+    renderVersions();
   }
   renderDetails();
   renderPosition();
@@ -125,7 +134,7 @@ function renderPhoto(photo) {
       layoutPhoto();
     });
   }
-  if (full?.photo === photo && full.ready) frame.append(full.img);
+  if (isFull(photo) && full.ready) frame.append(full.img);
   layoutPhoto();
 }
 
@@ -152,12 +161,31 @@ function renderVideo(photo) {
   layoutPhoto();
 }
 
+const keyOf = (photo) => `${photo.id}|${faceOf(photo)}`;
+/** Is that the full resolution of what the photo shows right now? */
+const isFull = (photo) => Boolean(full) && full.key === keyOf(photo);
+
+/** One button per picture of the photo: what was developed, newest first, and the original. */
+function renderVersions() {
+  const photo = shown;
+  versionBar.hidden = !photo.versions.length;
+  const button = (id, label, title) => h(`button${faceOf(photo) === id ? '.active' : ''}`, {
+    title, onclick: () => {
+      photo.face = id;
+      shown = null;
+      show();
+    },
+  }, label);
+  versionBar.replaceChildren(...photo.versions.map((v) => button(v.id, lookLabel(v.look), versionTitle(v))), button(null, t('original'), photo.files[0].name));
+}
+
 /** Preview image from the pool; creating it starts loading and decoding. */
 function previewOf(photo) {
-  let entry = pool.get(photo.id);
+  const key = keyOf(photo);
+  let entry = pool.get(key);
   if (entry) {
-    pool.delete(photo.id);
-    pool.set(photo.id, entry);
+    pool.delete(key);
+    pool.set(key, entry);
     return entry;
   }
   const img = h('img', { alt: '', draggable: false, src: imageUrl(photo, 'preview') });
@@ -168,10 +196,10 @@ function previewOf(photo) {
       return (entry.ready = true);
     },
     () => {
-      pool.delete(photo.id);
+      pool.delete(key);
       return false;
     });
-  pool.set(photo.id, entry);
+  pool.set(key, entry);
   for (const [id, old] of pool) {
     if (pool.size <= POOL_LIMIT) break;
     if (!old.ready) old.img.removeAttribute('src');
@@ -189,13 +217,14 @@ function preload() {
 }
 
 async function loadFull(photo) {
-  if (full?.photo === photo || shown !== photo) return;
+  if (isFull(photo) || shown !== photo) return;
+  const key = keyOf(photo);
   const preview = previewOf(photo);
   await preview.done;
   const target = zoom.isZoomed() ? Infinity : Math.max(frame.offsetWidth, frame.offsetHeight) * devicePixelRatio;
-  if (shown !== photo || full?.photo === photo || target <= 1920) return;
+  if (shown !== photo || key !== keyOf(photo) || isFull(photo) || target <= 1920) return;
   const img = h('img', { alt: '', draggable: false, src: imageUrl(photo, 'full') });
-  const entry = (full = { photo, img, ready: false });
+  const entry = (full = { key, img, ready: false });
   renderPill();
   try {
     await img.decode();
@@ -204,7 +233,7 @@ async function loadFull(photo) {
     renderPill();
     return;
   }
-  if (full !== entry || shown !== photo) return;
+  if (full !== entry || shown !== photo || key !== keyOf(photo)) return;
   entry.ready = true;
   frame.append(img);
   layoutPhoto();
@@ -212,7 +241,7 @@ async function loadFull(photo) {
 
 /** Pixel size of the photo at 100 %, as displayed (already rotated). */
 function fullSize(photo) {
-  if (full?.photo === photo && full.ready) return { w: full.img.naturalWidth, h: full.img.naturalHeight };
+  if (isFull(photo) && full.ready) return { w: full.img.naturalWidth, h: full.img.naturalHeight };
   const aspect = aspectOf(photo);
   const meta = state.meta.get(photo.id);
   const long = Math.max(meta?.width || 7728, meta?.height || 0);
@@ -235,11 +264,10 @@ function drawZoom(isMoving) {
 }
 
 function renderPill() {
-  pill.hidden = !zoom.isZoomed();
-  if (pill.hidden) return;
-  const loading = !(full?.photo === shown && (full.ready || full.failed));
+  pill.parentElement.hidden = Boolean(shown.video);
+  const loading = !(isFull(shown) && (full.ready || full.failed));
   const size = fullSize(shown);
-  const text = loading ? t('loadingFull') : t('zoomLabel', Math.round(zoom.scale() * 100), Math.round(size.w), Math.round(size.h));
+  const text = !zoom.isZoomed() ? t('zoomFit') : loading ? t('loadingFull') : t('zoomLabel', Math.round(zoom.scale() * 100), Math.round(size.w), Math.round(size.h));
   if (pill.textContent !== text) pill.textContent = text;
 }
 
@@ -258,7 +286,9 @@ export function leaveZoom() {
   return true;
 }
 
+/** @param {'+' | '-' | '0'} key */
 export const zoomKey = (key) => zoom.key(key);
+export const isInfoOpen = () => infoVisible;
 
 export function toggleInfo() {
   infoVisible = !infoVisible;
@@ -315,7 +345,8 @@ function renderStrip() {
     let tile = stripTiles.get(photo);
     if (!tile) {
       tile = createTile(photo, { caption: false });
-      tile.addEventListener('click', () => {
+      tile.addEventListener('click', (event) => {
+        if (clickSelects(state.view, photo, event)) return;
         const delta = state.view.indexOf(photo) - state.view.indexOf(state.current);
         setCurrent(photo, Math.sign(delta));
       });

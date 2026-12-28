@@ -13,6 +13,9 @@ export const GROUPS = [
   ['gColour', ['colour', 'colour-chrome', 'fx-blue']],
   ['gDetail', ['sharpness', 'nr', 'clarity', 'grain', 'smooth-skin', 'lens-optimizer']],
 ];
+/** The look of a saved look or of a recipe from the library. */
+export const lookOf = (entry) => entry.look || { film: entry.film, ...entry.settings };
+
 export const settingName = (key) => t('settings')[key];
 
 const THIRDS = { 0.33: '⅓', 0.67: '⅔' };

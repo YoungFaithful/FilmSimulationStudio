@@ -1,6 +1,6 @@
 // All view state and the rules for marks, filters and undo. Views subscribe to the events they care about.
 const events = new EventTarget();
-/** Events: 'photos' (list or order changed), 'view' (filter result changed), 'current', 'marks', 'meta', 'mode', 'shifts', 'selection' */
+/** Events: 'photos' (list or order changed), 'view' (filter result changed), 'current', 'marks', 'meta', 'mode', 'shifts', 'selection', 'versions' (a photo was developed), 'settings' */
 export const on = (type, listener) => events.addEventListener(type, (e) => listener(e.detail));
 export const emit = (type, detail) => events.dispatchEvent(new CustomEvent(type, { detail }));
 
@@ -12,7 +12,8 @@ export const state = {
   byId: new Map(),
   view: [], // photos that pass the filter
   current: null,
-  selection: new Set(), // photo ids, only for explicit multi-selection in the grid
+  selection: new Set(), // ids of the ticked photos, always part of `view`; the same in the grid, the single photo and the lab
+  menuPhotos: null, // what an open context menu is about, when that is not the selection
   marks: new Map(), // photo key -> mark
   meta: new Map(), // photo id -> meta
   history: { upload: {}, backup: {} },
@@ -21,27 +22,42 @@ export const state = {
   mode: 'welcome',
 };
 
+let anchor = null; // where a range selection starts
+let base = new Set(); // what was selected besides that range
 const undoStack = [];
 const redoStack = [];
 
 export const markOf = (photo) => state.marks.get(photo.key) || {};
-export const isBackedUp = (photo) => Boolean(state.history.backup[photo.key]);
+/** Also every picture developed since then. */
+export const isBackedUp = (photo) => {
+  const copied = state.history.backup[photo.key];
+  return Boolean(copied) && photo.versions.every((v) => v.place !== 'original' || copied.includes(v.name));
+};
 export const isStaged = (photo) => Boolean(state.history.upload[photo.key]);
+
+/** Whether the user wants this step of the work shown: 'cull' | 'develop' | 'share' | 'backup'. All until asked. */
+export const hasStep = (name) => state.settings.flow?.[name] !== false;
+export const canUndo = () => undoStack.length > 0;
+export const canRedo = () => redoStack.length > 0;
 
 export const FILTERS = {
   all: () => true,
   open: (p) => !markOf(p).reject && !markOf(p).keep,
   rejected: (p) => markOf(p).reject,
   raw: (p) => markOf(p).raw,
+  developed: (p) => p.versions.length > 0,
   video: (p) => p.video,
   new: (p) => !isBackedUp(p),
 };
 
-export const imageUrl = (photo, size) => `ft://img/${size}/${photo.id}?s=${state.source.scan}`;
+/** The picture that stands for the photo: the version the user looked at last, else the newest developed one, else (null) the original. */
+export const faceOf = (photo) => (photo.face !== undefined ? photo.face : photo.versions[0]?.id ?? null);
+/** @param {string | null} [version] id of a developed version, null for the original */
+export const imageUrl = (photo, size, version = faceOf(photo)) => `ft://img/${size}/${photo.id}?s=${state.source.scan}${version ? `&v=${version}` : ''}`;
 export const videoUrl = (photo) => `ft://video/${photo.id}?s=${state.source.scan}`;
 
-/** "HIF+RAF", "RAF", "MOV" */
-export const typeLabel = (photo) => photo.files.map((f) => f.name.split('.').pop().toUpperCase()).join('+');
+/** "HIF+RAF", "RAF", "MOV": the files of the shot, without what was developed from it */
+export const typeLabel = (photo) => photo.files.filter((f) => !photo.versions.some((v) => v.name === f.name)).map((f) => f.name.split('.').pop().toUpperCase()).join('+');
 
 /** Width / height as displayed. Falls back to the 3:2 sensor format until metadata or an image tells more. */
 export function aspectOf(photo) {
@@ -53,18 +69,73 @@ export function aspectOf(photo) {
   return photo.portrait ? 2 / 3 : 3 / 2;
 }
 
-
 export function setMode(mode) {
   if (state.mode === mode) return;
   state.mode = mode;
-  if (mode === 'loupe') clearSelection();
   emit('mode', mode);
 }
 
+export const isSelected = (photo) => state.selection.has(photo.id);
+export const selectedPhotos = () => state.view.filter(isSelected);
+/** What a command acts on: the selection, except in the single-photo view, where it is the photo on the screen. */
+export const targetPhotos = () =>
+  state.menuPhotos ?? (state.mode !== 'loupe' && state.selection.size ? selectedPhotos() : [state.current].filter(Boolean));
+
 export function clearSelection() {
+  anchor = null;
+  base = new Set();
   if (!state.selection.size) return;
   state.selection.clear();
   emit('selection');
+}
+
+/** The next range starts here. */
+export function startRange(photo) {
+  anchor = photo;
+  base = new Set(state.selection);
+}
+
+export function toggleSelected(photo) {
+  if (!state.selection.delete(photo.id)) state.selection.add(photo.id);
+  startRange(photo);
+  emit('selection');
+}
+
+/** Selects everything from the start of the range to this photo, in addition to what was selected before. */
+export function selectRange(list, photo) {
+  if (!list.includes(anchor)) startRange(state.current);
+  const [from, to] = [list.indexOf(anchor), list.indexOf(photo)].sort((a, b) => a - b);
+  state.selection = new Set([...base, ...list.slice(Math.max(from, 0), to + 1).map((p) => p.id)]);
+  emit('selection');
+}
+
+export function selectAll(list) {
+  state.selection = new Set(list.map((p) => p.id));
+  base = new Set();
+  emit('selection');
+}
+
+/** What a click on a photo in a list means for the selection; the same in the grid and in both filmstrips. @returns {boolean} whether it was about the selection */
+export function clickSelects(list, photo, event) {
+  if (event.shiftKey) selectRange(list, photo);
+  else if (event.metaKey || event.ctrlKey || event.target.closest('.tick')) {
+    // As in the Finder: after a click on one photo, Cmd-click on another one means both.
+    if (!event.target.closest('.tick') && !state.selection.size && anchor && anchor !== photo && list.includes(anchor)) state.selection.add(anchor.id);
+    toggleSelected(photo);
+  } else {
+    startRange(photo);
+    return false;
+  }
+  return true;
+}
+
+/** A photo was developed: takes over its new list of files and shows the new picture. */
+export function updateVersions({ id, key, size, files, versions }) {
+  const photo = state.byId.get(id);
+  if (photo?.key !== key) return;
+  Object.assign(photo, { size, files, versions, face: undefined });
+  emit('versions', photo);
+  if (state.filter === 'developed') updateView();
 }
 
 export function setSource(result) {
@@ -79,7 +150,7 @@ export function setSource(result) {
     film: '',
     current: result.photos[0] || null,
   });
-  state.selection.clear();
+  clearSelection();
   undoStack.length = redoStack.length = 0;
   refilter();
   emit('photos');
@@ -88,7 +159,7 @@ export function setSource(result) {
 
 export function clearSource() {
   Object.assign(state, { source: null, photos: [], view: [], byId: new Map(), meta: new Map(), current: null });
-  state.selection.clear();
+  clearSelection();
   setMode('welcome');
 }
 
@@ -103,6 +174,7 @@ function updateView() {
   const oldIndex = before.indexOf(state.current);
   refilter();
   const visible = new Set(state.view);
+  const selectedBefore = state.selection.size;
   for (const id of state.selection) if (!visible.has(state.byId.get(id))) state.selection.delete(id);
   const isLost = !visible.has(state.current);
   if (isLost) {
@@ -110,13 +182,13 @@ function updateView() {
       before.slice(0, Math.max(oldIndex, 0)).findLast((p) => visible.has(p)) || state.view[0] || null;
   }
   emit('view');
+  if (state.selection.size !== selectedBefore) emit('selection');
   if (isLost) emit('current');
 }
 
 export function setFilter(filter, film = state.film) {
   state.filter = filter;
   state.film = film;
-  state.selection.clear();
   updateView();
   emit('current');
   emit('marks');
@@ -188,7 +260,7 @@ export function changeMarks(photos, change) {
 }
 
 function afterMarks() {
-  if (state.filter !== 'all' && state.filter !== 'video' && state.filter !== 'new') updateView();
+  if (state.filter !== 'all' && state.filter !== 'video' && state.filter !== 'new' && state.filter !== 'developed') updateView();
   emit('marks');
 }
 

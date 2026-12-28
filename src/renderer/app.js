@@ -1,23 +1,35 @@
-import { developKey, developKeyUp, initDevelop } from './develop.js';
+import { commandButton, initActionBar, PHOTO_MENU } from './actionbar.js';
+import { defineCommands, popupMenu, run, runFromMenu, syncMenu } from './commands.js';
+import { developKey, developKeyUp, initDevelop, labPhotos, labZoom, labZoomFull, showSafety } from './develop.js';
 import { h, icon } from './dom.js';
+import { initTray } from './drag-tray.js';
 import { setArtwork } from './films.js';
 import { initFinish, openFinish } from './finish.js';
 import { extendSelection, initGrid, moveRow, relayout, reveal } from './grid.js';
 import { initHelp, toggleHelp } from './help.js';
 import { formatShift } from './format.js';
 import { setLocale, t } from './i18n.js';
-import { closeLibrary, initLibrary } from './library.js';
-import { initLoupe, leaveZoom, toggleInfo, toggleZoom, zoomKey } from './loupe.js';
+import { closeLibrary, initLibrary, runExport, runImport } from './library.js';
+import { initLoupe, isInfoOpen, leaveZoom, toggleInfo, toggleZoom, zoomKey } from './loupe.js';
+import { askFlow, firstRun, openSettings } from './setup.js';
 import {
-  addMeta, changeMarks, clearSelection, clearSource, FILTERS, markOf, on, redo, setCurrent, setFilter, setMode, setSource, state, step, undo,
+  addMeta, canRedo, canUndo, changeMarks, clearSelection, clearSource, emit, faceOf, FILTERS, hasStep, markOf, on, redo, selectAll, setCurrent, setFilter, setMode,
+  setSource, startRange, state, step, targetPhotos, toggleSelected, undo, updateVersions,
 } from './state.js';
 import { initTimeShift, openTimeShift } from './timeshift.js';
+import { showTour } from './tour.js';
+import { viewSwitch } from './view-controls.js';
 import { renderWelcome } from './welcome.js';
 
 const { ft } = window;
 const FILTER_LABELS = {
-  all: 'filterAll', open: 'filterOpen', rejected: 'filterRejected', raw: 'filterRaw', video: 'filterVideo', new: 'filterNew',
+  all: 'filterAll', open: 'filterOpen', rejected: 'filterRejected', raw: 'filterRaw', developed: 'filterDeveloped', video: 'filterVideo', new: 'filterNew',
 };
+/** Filters that make sense only for someone who does this step. */
+const FILTER_STEPS = { open: 'cull', rejected: 'cull', raw: 'cull', developed: 'develop', new: 'backup' };
+const LAB_MENU = [
+  'developPhoto', 'developSelection', '-', 'copyLook', 'pasteLook', 'saveLook', 'resetLook', '-', 'toggleSelect', 'selectAll', 'selectNone', '-', 'recipes', 'before', 'reveal',
+];
 const GAP_CHOICES = [5, 15, 30, 60, 120, 240];
 
 let sources = [];
@@ -49,8 +61,10 @@ async function openSource(path) {
   try {
     const result = await ft.scan(path);
     if (own !== scanRequest) return;
+    document.body.ariaBusy = 'false';
     setSource(result);
-    setMode('grid');
+    if (state.mode === 'develop') emit('mode', 'develop'); // opened from the photo lab
+    else setMode('grid');
   } catch {
     if (own !== scanRequest) return;
     showWelcome(t('scanFailed'));
@@ -59,7 +73,6 @@ async function openSource(path) {
 }
 
 const isBusy = () => document.body.ariaBusy === 'true';
-const whenIdle = (action) => () => { if (!isBusy()) action(); };
 
 function onSources(list) {
   sources = list;
@@ -68,10 +81,43 @@ function onSources(list) {
   else if (state.mode === 'welcome') drawWelcome();
 }
 
+// ---- Areas -------------------------------------------------------------------------------------------------------
+
+const SELECT_MODES = ['grid', 'loupe'];
+let lastSelectMode = 'grid';
+const inSelect = () => SELECT_MODES.includes(state.mode);
+const inLab = () => state.mode === 'develop' || state.mode === 'library';
+const toSelect = () => { if (!inSelect()) setMode(state.source ? lastSelectMode : 'welcome'); };
+
+function initAppBar() {
+  const tab = (id, name, sign, label, key) => {
+    const button = commandButton(name, '.area', [icon(sign), h('span', null, label)], label, key);
+    button.id = id;
+    return button;
+  };
+  const select = tab('area-select', 'areaSelect', 'grid', t('areaSelect'), '⌘1');
+  const lab = tab('area-lab', 'areaLab', 'develop', t('areaLab'), '⌘2');
+  document.getElementById('appbar').append(
+    h('div.appbar-left', null, sourceButton),
+    h('nav.areas', null, select, lab),
+    h('div.appbar-right', null,
+      commandButton('settings', '.quiet', [icon('settings'), h('span', null, t('settingsTitle'))], t('settingsTitle'), '⌘,'),
+      commandButton('tour', '.quiet', [icon('help'), h('span', null, t('helpButton'))], t('tourAgain'))));
+  return () => {
+    lab.hidden = !hasStep('develop') && !inLab();
+    for (const [button, isOn] of [[select, !inLab()], [lab, inLab()]]) {
+      button.classList.toggle('active', isOn);
+      button.ariaPressed = String(isOn);
+    }
+    sourceButton.hidden = !state.source;
+    if (state.source) sourceButton.replaceChildren(icon(state.source.card ? 'card' : 'folder'), h('span', null, state.source.name));
+  };
+}
+
 // ---- Toolbar -----------------------------------------------------------------------------------------------------
 
 const toolbar = document.getElementById('toolbar');
-const sourceButton = h('button.quiet.source-button', { onclick: () => showWelcome() });
+const sourceButton = h('button.quiet.source-button', { onclick: () => run('changeSource') });
 const chips = Object.keys(FILTERS).map((name) => {
   const chip = h('button.filter', { onclick: () => setFilter(name) });
   chip.dataset.filter = name;
@@ -81,9 +127,7 @@ const filmSelect = h('select', { onchange: (e) => { setFilter(state.filter, e.ta
 const gapSelect = h('select', { onchange: (e) => { updateSettings({ groupGapMinutes: Number(e.target.value) }); e.target.blur(); } });
 const sizeSlider = h('input', { type: 'range', min: 140, max: 480, step: 20 });
 const statusText = h('div.grid-status');
-
-const iconButton = (name, label, key, onclick) =>
-  h('button.quiet.icon-only', { onclick, title: `${label} (${key})`, aria: label }, icon(name));
+const undoButtons = [];
 
 function initToolbar() {
   sizeSlider.addEventListener('input', () => {
@@ -101,15 +145,12 @@ function initToolbar() {
   const gap = state.settings.groupGapMinutes;
   const choices = [...new Set([...GAP_CHOICES, gap])].sort((a, b) => a - b);
   gapSelect.replaceChildren(...choices.map((n) => h('option', { value: n, selected: n === gap }, t('gapMinutes', n))));
-  toolbar.append(
-    sourceButton,
-    h('nav.filters', null, chips),
-    h('div.toolbar-right', null, filmSelect, gapSelect, sizeSlider,
-      iconButton('develop', t('developKey'), 'D', whenIdle(() => setMode('develop'))),
-      iconButton('film', t('libraryTitle'), 'L', whenIdle(() => setMode('library'))),
-      iconButton('clock', t('shiftButton'), 'T', whenIdle(openTimeShift)),
-      iconButton('help', t('help'), '?', toggleHelp),
-      h('button.finish-button', { onclick: whenIdle(openFinish) }, t('finish'))));
+  const buttons = [
+    commandButton('undo', '.quiet.icon-only', icon('undo'), t('kUndo'), '⌘Z'), commandButton('redo', '.quiet.icon-only', icon('redo'), t('kRedo'), '⇧⌘Z'),
+    commandButton('shift', '.quiet', [icon('clock'), h('span.wide', null, t('shiftShort'))], t('shiftButton'), 'T'),
+  ];
+  toolbar.append(viewSwitch('grid'), h('nav.filters', null, chips), h('div.toolbar-right', null, filmSelect, gapSelect, sizeSlider, buttons));
+  undoButtons.push(...buttons.slice(0, 2));
   toolbar.after(statusText);
 }
 
@@ -122,10 +163,12 @@ async function updateSettings(patch) {
 function drawToolbar() {
   if (!state.source) return;
   filmSelect.value = state.film;
-  sourceButton.replaceChildren(icon(state.source.card ? 'card' : 'folder'), state.source.name);
+  undoButtons[0].disabled = !canUndo();
+  undoButtons[1].disabled = !canRedo();
   for (const chip of chips) {
     const name = chip.dataset.filter;
     const count = state.photos.filter(FILTERS[name]).length;
+    chip.hidden = Boolean(FILTER_STEPS[name]) && !hasStep(FILTER_STEPS[name]) && state.filter !== name;
     chip.classList.toggle('active', state.filter === name);
     chip.classList.toggle('zero', !count && name !== 'all');
     chip.replaceChildren(t(FILTER_LABELS[name]), h('span.count', null, count));
@@ -137,7 +180,7 @@ function drawStatus() {
   if (!state.source) return;
   const read = state.meta.size;
   const total = state.photos.length;
-  statusText.textContent = state.selection.size > 1 ? t('selected', state.selection.size) : read < total ? t('readingMeta', read, total) : '';
+  statusText.textContent = read < total ? t('readingMeta', read, total) : '';
 }
 
 function drawFilms() {
@@ -165,8 +208,7 @@ function toast(text, kind = '', duration = 1400) {
   toastTimer = setTimeout(() => (toastBox.className = ''), duration);
 }
 
-const targets = () =>
-  state.mode === 'grid' && state.selection.size > 1 ? state.view.filter((p) => state.selection.has(p.id)) : [state.current];
+const targets = targetPhotos;
 
 function announce(photos, label, kind) {
   if (photos.length > 1) toast(t('toastMany', label, photos.length), kind);
@@ -175,7 +217,7 @@ function announce(photos, label, kind) {
 
 function decide(name) {
   const photos = targets();
-  if (state.selection.size === 1) clearSelection();
+  const isSelection = state.mode === 'grid' && !state.menuPhotos && state.selection.size > 0;
   const before = state.current;
   const other = name === 'reject' ? 'keep' : 'reject';
   changeMarks(photos, (mark) => {
@@ -183,7 +225,8 @@ function decide(name) {
     return { ...mark, [name]: true };
   });
   announce(photos, t(name === 'reject' ? 'rejected' : 'kept'), name);
-  if (photos.length === 1 && state.current === before) step(1);
+  if (isSelection) clearSelection(); // done with these, the next ones can be ticked
+  else if (photos.length === 1 && photos[0] === before && state.current === before) step(1);
 }
 
 function clearMarks() {
@@ -205,102 +248,150 @@ function toggleRaw() {
   announce(photos, t(enable ? 'rawTaken' : 'rawOff'), enable ? 'raw' : '');
 }
 
+async function replayStep(action, done) {
+  try {
+    toast(t(await action() ? done : 'nothingToUndo'));
+  } catch {
+    toast(t('shiftFailed'));
+  }
+  drawToolbar();
+}
+
+// ---- Commands ----------------------------------------------------------------------------------------------------
+
+/** The photos one can walk through right now. */
+const listed = () => (state.mode === 'develop' ? labPhotos() : inSelect() ? state.view : []);
+const neighbour = (delta) => listed()[listed().indexOf(state.current) + delta];
+const walk = (delta) => ({ when: () => Boolean(neighbour(delta)), run: () => setCurrent(neighbour(delta), delta) });
+const zoomBy = (key) => ({
+  when: () => (state.mode === 'loupe' && !state.current?.video) || (state.mode === 'develop' && Boolean(state.current)),
+  run: () => (state.mode === 'loupe' ? zoomKey(key) : labZoom(key)),
+});
+const hasTarget = () => inSelect() && targets().length > 0;
+
+function initCommands() {
+  defineCommands({
+    open: { run: pickFolder },
+    changeSource: { when: () => state.source, run: () => showWelcome() },
+    importLooks: { run: runImport },
+    exportLooks: { run: runExport },
+    folders: { run: openSettings },
+    settings: { run: openSettings },
+    flow: { run: askFlow },
+    finish: { when: () => state.photos.length > 0, run: () => { toSelect(); openFinish(); } },
+    undo: { when: () => inSelect() && canUndo(), run: () => replayStep(undo, 'undone') },
+    redo: { when: () => inSelect() && canRedo(), run: () => replayStep(redo, 'redone') },
+    selectAll: { when: () => listed().length > 0, run: () => selectAll(listed()) },
+    selectNone: { when: () => state.selection.size > 0, run: clearSelection },
+    toggleSelect: { when: () => listed().length > 0 && Boolean(state.menuPhotos?.[0] || state.current), run: () => toggleSelected(state.menuPhotos?.[0] || state.current) },
+    keep: { when: hasTarget, run: () => decide('keep') },
+    reject: { when: hasTarget, run: () => decide('reject') },
+    clearMarks: { when: () => hasTarget() && targets().some((p) => Object.keys(markOf(p)).length), run: clearMarks },
+    takeRaw: { when: () => hasTarget() && targets().some((p) => p.raw), run: toggleRaw },
+    shift: { when: hasTarget, run: openTimeShift },
+    reveal: { when: () => listed().length > 0 && targets().length > 0, run: () => { const [photo] = targets(); ft.revealPhoto(photo.id, faceOf(photo)); } },
+    areaSelect: { isOn: () => !inLab(), run: toSelect },
+    areaLab: { isOn: inLab, run: () => setMode('develop') },
+    grid: { when: () => state.source && state.mode !== 'grid', run: () => setMode('grid') },
+    single: { when: () => state.source && state.current && state.mode !== 'loupe', run: () => setMode('loupe') },
+    info: { when: () => state.mode === 'loupe', isOn: isInfoOpen, run: toggleInfo },
+    library: { when: () => state.mode !== 'library', run: () => setMode('library') },
+    previous: walk(-1),
+    next: walk(1),
+    newest: { when: () => listed().length > 0, run: () => setCurrent(listed()[0], 1) },
+    oldest: { when: () => listed().length > 0, run: () => setCurrent(listed().at(-1), -1) },
+    zoomIn: zoomBy('+'),
+    zoomOut: zoomBy('-'),
+    zoomFit: zoomBy('0'),
+    zoomFull: { when: zoomBy('0').when, run: () => (state.mode === 'loupe' ? toggleZoom() : labZoomFull()) },
+    tour: { run: showTour },
+    help: { run: toggleHelp },
+    safety: { run: showSafety },
+    projectPage: { run: () => ft.openProjectPage() },
+  });
+}
+
 // ---- Keyboard ----------------------------------------------------------------------------------------------------
 
-function browse(delta, event) {
-  const next = state.view[state.view.indexOf(state.current) + delta];
+/** With Shift the way there is selected. The selection stays otherwise, only Esc and "Clear" end it. */
+function browse(next, delta, event) {
   if (!next) return;
   if (state.mode === 'grid' && event.shiftKey) return extendSelection(next);
-  clearSelection();
   setCurrent(next, Math.sign(delta));
+  startRange(next);
 }
+const browseRow = (delta, event) => browse(state.mode === 'grid' ? moveRow(delta) : neighbour(delta), delta, event);
 
-function browseRow(delta, event) {
-  if (state.mode === 'loupe') return browse(delta, event);
-  const next = moveRow(delta);
-  if (!next) return;
-  if (event.shiftKey) return extendSelection(next);
-  clearSelection();
-  setCurrent(next, delta);
-}
-
+/** Keys that mean more than one command, or something else in the overview than in the single photo. */
 const KEYS = {
-  ArrowLeft: (e) => browse(-1, e),
-  ArrowRight: (e) => browse(1, e),
+  ArrowLeft: (e) => browse(neighbour(-1), -1, e),
+  ArrowRight: (e) => browse(neighbour(1), 1, e),
   ArrowUp: (e) => browseRow(-1, e),
   ArrowDown: (e) => browseRow(1, e),
-  Home: () => { clearSelection(); setCurrent(state.view[0], 1); },
-  End: () => { clearSelection(); setCurrent(state.view.at(-1), -1); },
-  Enter: () => setMode(state.mode === 'grid' ? 'loupe' : 'grid'),
+  Enter: () => run(state.mode === 'grid' ? 'single' : 'grid'),
   Escape: () => {
-    if (state.mode === 'loupe') {
-      if (!leaveZoom()) setMode('grid');
-    } else clearSelection();
+    if (state.mode !== 'loupe') run('selectNone');
+    else if (!leaveZoom()) setMode('grid');
   },
-  ' ': () => (state.mode === 'grid' ? setMode('loupe') : toggleZoom()),
-  z: () => (state.mode === 'grid' ? setMode('loupe') : toggleZoom()),
-  t: () => openTimeShift(),
-  d: () => setMode('develop'),
-  l: () => setMode('library'),
-  i: () => { if (state.mode === 'loupe') toggleInfo(); },
+  ' ': () => run(state.mode === 'grid' ? 'single' : 'zoomFull'),
+  z: () => run(state.mode === 'grid' ? 'single' : 'zoomFull'),
   ...Object.fromEntries(['+', '=', '-', '0'].map((key) => [key, () => { if (state.mode === 'loupe') zoomKey(key); }])),
 };
-// Holding one of these down must not run through the card.
-const MARK_KEYS = {
-  x: () => decide('reject'),
-  Delete: () => decide('reject'),
-  Backspace: () => decide('reject'),
-  p: () => decide('keep'),
-  u: clearMarks,
-  f: toggleRaw,
+const COMMAND_KEYS = {
+  Home: 'newest', End: 'oldest', s: 'toggleSelect', t: 'shift', d: 'develop', l: 'library', i: 'info',
+  x: 'reject', Delete: 'reject', Backspace: 'reject', p: 'keep', u: 'clearMarks', f: 'takeRaw',
 };
+const LAB_KEYS = { ArrowLeft: 'previous', ArrowRight: 'next', s: 'toggleSelect', l: 'library', r: 'recipes', z: 'zoomFull' };
+/** Holding one of these down must not run through the card. */
+const ONCE = ['reject', 'keep', 'clearMarks', 'takeRaw', 'toggleSelect', 'recipes'];
 
-async function onKey(event) {
+function onKey(event) {
   if (document.querySelector('dialog[open]')) {
     if (event.key === '?' && document.querySelector('dialog.help[open]')) toggleHelp();
     return;
   }
-  if (isBusy()) return;
-  if (state.mode === 'welcome') {
-    if (event.key === '?') toggleHelp();
-    if (event.key.toLowerCase() === 'l') setMode('library');
-    return;
-  }
+  if (isBusy() || event.metaKey || event.ctrlKey || event.altKey) return; // those are in the menu
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-  if (state.mode === 'develop' || state.mode === 'library') {
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
-    if (key === '?') toggleHelp();
-    else if (state.mode === 'develop') {
-      if (developKey(event, key)) event.preventDefault();
-    } else if (key === 'Escape') closeLibrary();
-    else if (key === 'd' && state.source) setMode('develop');
-    return;
-  }
-  if (event.metaKey || event.ctrlKey) {
-    if (key === 'z') {
-      event.preventDefault();
-      try {
-        const done = await (event.shiftKey ? redo() : undo());
-        toast(t(!done ? 'nothingToUndo' : event.shiftKey ? 'redone' : 'undone'));
-      } catch {
-        toast(t('shiftFailed'));
-      }
-    }
-    return;
-  }
-  if (event.altKey) return;
   if (key === '?') return toggleHelp();
-  const mark = MARK_KEYS[key];
-  const action = mark || KEYS[key];
-  if (!action || (!state.current && key !== 'Escape')) return;
+  if (state.mode === 'welcome') {
+    if (key === 'l') run('library');
+    return;
+  }
+  if (state.mode === 'library') {
+    if (key === 'Escape') closeLibrary();
+    return;
+  }
+  const isLab = state.mode === 'develop';
+  const isField = Boolean(event.target.closest?.('input, select'));
+  const command = isLab && isField ? null : (isLab ? LAB_KEYS : COMMAND_KEYS)[key];
+  if (command) {
+    event.preventDefault();
+    if (!(event.repeat && ONCE.includes(command))) run(command);
+  } else if (isLab) {
+    if (developKey(event, key)) event.preventDefault();
+  } else if (KEYS[key] && (state.current || key === 'Escape')) {
+    event.preventDefault();
+    KEYS[key](event);
+  }
+}
+
+/** Right click: about the photo under the pointer, or about the selection when it belongs to it. */
+function onContextMenu(event) {
   event.preventDefault();
-  if (mark && event.repeat) return;
-  action(event);
+  if (document.querySelector('dialog[open]') || isBusy()) return;
+  const tile = event.target.closest('.tile, .shot');
+  const onStage = event.target.closest('.stage, .dev-stage');
+  const photo = tile?.photo || (onStage && state.current);
+  if (!photo) return;
+  const isOfSelection = state.mode !== 'loupe' && state.selection.has(photo.id);
+  if (tile) setCurrent(photo);
+  popupMenu(state.mode === 'develop' ? LAB_MENU : PHOTO_MENU, isOfSelection ? null : [photo]);
 }
 
 // ---- Start -------------------------------------------------------------------------------------------------------
 
 function showMode(mode) {
+  if (SELECT_MODES.includes(mode)) lastSelectMode = mode;
   document.getElementById('welcome').hidden = mode !== 'welcome';
   document.getElementById('browser').hidden = mode !== 'grid';
   for (const name of ['loupe', 'develop', 'library']) document.getElementById(name).hidden = mode !== name;
@@ -315,6 +406,9 @@ async function start() {
 
   // Registered first, so the views are visible and measurable when their own listeners run.
   on('mode', showMode);
+  initTray(toast);
+  initCommands();
+  const drawAppBar = initAppBar();
   initToolbar();
   initGrid();
   initLoupe();
@@ -326,17 +420,21 @@ async function start() {
     if (count) toast(minutes ? t('shiftDone', count, formatShift(minutes)) : t('shiftCleared'));
   }, () => toast(t('shiftFailed')));
   initFinish(({ ejected }) => (ejected ? showWelcome() : openSource(state.source.root)));
-  for (const event of ['photos', 'view', 'marks']) on(event, drawToolbar);
+  const drawActionBar = initActionBar();
+  for (const event of ['photos', 'view', 'marks', 'versions', 'settings', 'shifts']) on(event, drawToolbar);
+  for (const event of ['photos', 'mode', 'settings']) on(event, drawAppBar);
+  for (const event of ['photos', 'mode', 'selection', 'current']) on(event, syncMenu);
   on('photos', drawFilms);
   on('meta', () => {
     drawFilms();
     drawStatus();
   });
-  on('selection', drawStatus);
   document.addEventListener('keydown', onKey);
   document.addEventListener('keyup', (event) => developKeyUp(event.key.toLowerCase()));
   window.addEventListener('blur', () => developKeyUp('b'));
-  document.addEventListener('close', () => onSources(sources), true);
+  document.addEventListener('contextmenu', onContextMenu);
+  document.addEventListener('close', () => { onSources(sources); drawActionBar(); syncMenu(); }, true);
+  for (const event of ['toggle', 'focusin', 'focusout']) document.addEventListener(event, syncMenu, true);
   // Buttons keep no focus, so Space and Enter always act on the photo.
   document.addEventListener('click', (e) => {
     if (!e.target.closest('dialog, #welcome')) e.target.closest('button')?.blur();
@@ -345,24 +443,18 @@ async function start() {
   ft.on('meta', addMeta);
   ft.on('sources', onSources);
   ft.on('fullscreen', (value) => document.body.classList.toggle('fullscreen', value));
-  ft.on('command', (name) => {
-    if (document.querySelector('dialog[open]')) return;
-    if (name === 'open') pickFolder();
-    if (name === 'help') toggleHelp();
-    if (name === 'library') setMode('library');
-    if (!state.source || isBusy()) return;
-    if (name === 'develop') setMode('develop');
-    if (state.mode !== 'grid' && state.mode !== 'loupe') return;
-    if (name === 'shift') openTimeShift();
-    if (name === 'finish') openFinish();
-  });
+  ft.on('versions', updateVersions);
+  ft.on('command', runFromMenu);
 
   sources = await ft.listSources();
   showMode('welcome');
   drawWelcome();
+  drawAppBar();
   const cards = sources.filter((s) => s.isCard);
   const first = state.env.openOnStart || (cards.length === 1 ? cards[0].path : null);
   if (first) await openSource(first);
+  syncMenu();
+  await firstRun();
 }
 
 start();

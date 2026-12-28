@@ -3,7 +3,7 @@
 import { h, icon } from './dom.js';
 import { formatBytes } from './format.js';
 import { problemText, t } from './i18n.js';
-import { markOf, state } from './state.js';
+import { hasStep, markOf, state } from './state.js';
 
 const dialog = h('dialog.sheet.finish');
 let options = {};
@@ -26,6 +26,9 @@ export function initFinish(finished) {
   }, true);
 }
 
+/** Someone who does not want to share is not shown the folder for the upload, and nothing is copied there. */
+const hidden = () => (hasStep('share') ? {} : { upload: false });
+
 export function openFinish() {
   if (!state.source || !state.photos.length || dialog.open) return;
   options = {
@@ -34,6 +37,7 @@ export function openFinish() {
     // What gets deleted is decided anew every time and never remembered.
     del: state.photos.some((p) => markOf(p).reject),
     delUnmarkedRaw: false,
+    ...hidden(),
   };
   summary = null;
   renderSummary();
@@ -56,7 +60,8 @@ async function refresh(note = '') {
 function setOption(name, value) {
   options = { ...options, [name]: value };
   if (name !== 'del' && name !== 'delUnmarkedRaw') {
-    const { del, delUnmarkedRaw, ...remembered } = options;
+    const { del, delUnmarkedRaw, ...chosen } = options;
+    const remembered = { ...chosen, ...(!hasStep('share') && { upload: state.settings.finishOptions?.upload !== false }) };
     state.settings.finishOptions = remembered;
     window.ft.setSettings({ finishOptions: remembered });
   }
@@ -77,7 +82,7 @@ const counts = (s) => [
 
 /** HIF, JPEG or both, depending on what the source contains. */
 function imageWord() {
-  const types = new Set(state.photos.map((p) => p.image).filter(Boolean));
+  const types = new Set(state.photos.flatMap((p) => [p.image, ...p.versions.map((v) => v.name.split('.').pop().toUpperCase())]).filter(Boolean));
   const jpeg = types.has('JPG') || types.has('JPEG');
   const heif = [...types].find((ext) => ext !== 'JPG' && ext !== 'JPEG');
   return [heif, jpeg && 'JPEG'].filter(Boolean).join('/');
@@ -129,7 +134,8 @@ function deleteStep() {
     del && (del.files ? h('strong', null, t('delSummary', del.files, del.photos, formatBytes(del.bytes))) : h('span.dim', null, t('delNothing'))),
     [
       check('keepRejects', t('keepRejects')),
-      options.keepRejects && del?.files > 0 && folderRow('rejectsDir', summary.rejects),
+      !options.keepRejects && summary?.keptDeveloped > 0 && h('p.note', null, t('keptDeveloped', summary.keptDeveloped)),
+      (options.keepRejects || summary?.keptDeveloped > 0) && del?.files > 0 && folderRow('rejectsDir', summary.rejects),
       check('delUnmarkedRaw', t('delUnmarkedRaw')),
       h('p.note', null, t('delNote')),
     ]);
@@ -150,7 +156,7 @@ function renderSummary(note = '') {
       summary?.shifted.photos > 0 && h('p.shift-line', null, icon('clock'), t('shiftSummary', summary.shifted.photos)),
       summary?.shifted.outdated > 0 && h('p.shift-line', null, icon('clock'), t('shiftOutdated', summary.shifted.outdated)),
       copyStep('backup', t('stepBackup'), 'backupDir', [hasVideo && check('backupVideos', t('includeVideos'))]),
-      copyStep('upload', t('stepUpload'), 'uploadDir', [hasVideo && check('uploadVideos', t('includeVideos')), check('uploadAsHeic', t('asHeic'))]),
+      hasStep('share') && copyStep('upload', t('stepUpload'), 'uploadDir', [hasVideo && check('uploadVideos', t('includeVideos')), check('uploadAsHeic', t('asHeic'))]),
       deleteStep(),
       summary?.warnings.map((w) => warning(problemText(w)))),
     h('footer', null, h('p.note', null, summary ? t('hiddenNote') : note ? '' : t('calculating')), goButton, cancel));

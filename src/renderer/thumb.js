@@ -2,10 +2,12 @@
 import { h, icon } from './dom.js';
 import { formatShift } from './format.js';
 import { t } from './i18n.js';
-import { aspectOf, imageUrl, isBackedUp, isStaged, markOf, state, typeLabel } from './state.js';
+import { aspectOf, imageUrl, isBackedUp, isSelected, isStaged, markOf, state, typeLabel } from './state.js';
+import { lookLabel } from './versions.js';
 
 /** Icon and text for everything the app knows about a photo besides its marks. */
 export const statusOf = (photo) => [
+  photo.versions.length > 0 && ['develop', `${t('chipDone')}: ${photo.versions.map((v) => lookLabel(v.look)).join(', ')}`, photo.versions.length],
   photo.shiftMin && ['clock', t('shifted', formatShift(photo.shiftMin))],
   isBackedUp(photo) && ['disk', t('backedUp')],
   isStaged(photo) && ['cloud', t('staged')],
@@ -32,18 +34,21 @@ export function createTile(photo, { caption }) {
     frame.classList.add('loaded', 'missing');
     if (!frame.querySelector('.missing-label')) frame.append(h('span.missing-label', null, typeLabel(photo)));
   });
-  img.src = imageUrl(photo, 'thumb');
   if (photo.video) frame.append(h('span.play', null, icon('play')));
   if (caption) {
     tile.badges = h('span.badges');
     tile.append(h('div.caption', null, h('span.name', null, photo.name), tile.badges));
   }
   tile.marks = h('div.marks');
-  tile.firstChild.append(tile.marks);
+  tile.tick = tickBox();
+  tile.firstChild.append(tile.marks, tile.tick);
   fitFrame(tile);
   updateTile(tile);
   return tile;
 }
+
+/** The checkbox on every photo, the obvious way to select it. */
+export const tickBox = () => h('button.tick', { title: t('selectPhoto'), aria: t('selectPhoto'), tabIndex: -1 }, h('i.box', null, icon('keep')));
 
 export function fitFrame(tile) {
   const aspect = aspectOf(tile.photo);
@@ -54,14 +59,21 @@ export function fitFrame(tile) {
 export function updateTile(tile) {
   const { photo } = tile;
   const mark = markOf(photo);
+  const src = imageUrl(photo, 'thumb');
+  const img = tile.frame.firstChild;
+  if (img.getAttribute('src') !== src) {
+    img.hidden = false;
+    img.src = src;
+  }
+  tile.tick.ariaPressed = String(isSelected(photo));
   tile.classList.toggle('rejected', Boolean(mark.reject));
   tile.classList.toggle('kept', Boolean(mark.keep));
   tile.classList.toggle('current', photo === state.current);
-  tile.classList.toggle('selected', state.selection.has(photo.id));
+  tile.classList.toggle('selected', isSelected(photo));
   tile.marks.replaceChildren(...markChips(mark));
   if (!tile.badges) return;
   tile.badges.replaceChildren(
-    ...statusOf(photo).map(([name, title]) => h(name === 'clock' ? 'span.badge.badge-time' : 'span.badge', { title }, icon(name))),
+    ...statusOf(photo).map(([name, title, count]) => h(`span.badge.badge-${name}`, { title }, icon(name), count)),
     h('span.type', null, typeLabel(photo)));
 }
 

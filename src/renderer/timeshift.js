@@ -3,7 +3,7 @@
 import { h } from './dom.js';
 import { dayKey, formatMinute, shiftClock } from './format.js';
 import { t } from './i18n.js';
-import { changeShifts, state } from './state.js';
+import { changeShifts, isSelected, state } from './state.js';
 
 const MAX_MINUTES = 14 * 24 * 60;
 const dialog = h('dialog.sheet.timeshift');
@@ -35,7 +35,7 @@ function groupOf(photo) {
 }
 
 function scopesFor(photo) {
-  const selected = state.mode === 'grid' && state.selection.size > 1 ? state.photos.filter((p) => state.selection.has(p.id)) : null;
+  const selected = state.mode === 'grid' && state.selection.size > 0 ? state.photos.filter(isSelected) : null;
   return [
     selected ? ['selection', selected] : ['photo', [photo]],
     ['group', groupOf(photo)],

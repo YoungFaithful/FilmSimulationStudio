@@ -1,8 +1,9 @@
 // Virtualised grid: day headings, time-gap groups with a time gutter, only visible rows in the DOM.
+import { run } from './commands.js';
 import { h } from './dom.js';
 import { dayKey, formatDay, formatTime } from './format.js';
 import { t } from './i18n.js';
-import { emit, on, setCurrent, setFilter, setMode, state } from './state.js';
+import { clickSelects, on, selectRange, setCurrent, setFilter, setMode, state } from './state.js';
 import { createTile, dropTile, fitFrame, updateTile } from './thumb.js';
 
 const GUTTER = 74;
@@ -24,7 +25,6 @@ let rows = []; // photo rows only
 let cell = { w: 0, h: 0, columns: 1 };
 let live = new Map(); // block -> element
 const spare = new Map(); // photo -> tile of the previous layout, reused so images do not flash
-let anchor = null; // start of a shift selection
 let frameRequest = 0;
 
 export function initGrid() {
@@ -33,11 +33,10 @@ export function initGrid() {
   root.addEventListener('scroll', schedule, { passive: true });
   root.addEventListener('click', onClick);
   root.addEventListener('dblclick', (e) => {
-    if (e.target.closest('.tile')) setMode('loupe');
+    if (e.target.closest('.tile') && !e.target.closest('.tick')) setMode('loupe');
   });
   new ResizeObserver(() => relayout()).observe(root);
   on('photos', () => {
-    anchor = null;
     relayout(true);
     root.scrollTop = 0;
   });
@@ -46,7 +45,7 @@ export function initGrid() {
     relayout();
     if (wasVisible && !isCurrentVisible()) reveal();
   });
-  on('marks', refresh);
+  for (const event of ['marks', 'selection', 'versions']) on(event, refresh);
   on('shifts', () => {
     refresh();
     reveal();
@@ -128,6 +127,7 @@ function showEmpty() {
   if (state.view.length || !state.source) return;
   empty.replaceChildren(h('p', null, t(state.photos.length ? 'emptyFilter' : 'emptySource')));
   if (state.photos.length) empty.append(h('button', { onclick: () => setFilter('all', '') }, t('showAll')));
+  else empty.append(h('p.dim', null, t('emptySourceHint')), h('button', { onclick: () => run('open') }, t('chooseFolder')));
 }
 
 function topPhoto() {
@@ -220,33 +220,14 @@ export function moveRow(delta) {
 }
 
 function onClick(event) {
-  let photo = event.target.closest('.tile')?.photo;
+  const photo = event.target.closest('.tile')?.photo;
   if (!photo) return;
-  if (event.shiftKey) extendSelection(photo);
-  else if (event.metaKey || event.ctrlKey) {
-    if (state.selection.size < 2) state.selection = new Set(state.current ? [state.current.id] : []);
-    if (!state.selection.delete(photo.id)) state.selection.add(photo.id);
-    else if (state.selection.size) {
-      const index = state.view.indexOf(photo);
-      const isSelected = (p) => state.selection.has(p.id);
-      photo = state.view.slice(index).find(isSelected) || state.view.slice(0, index).findLast(isSelected);
-    }
-    anchor = photo;
-  } else {
-    state.selection.clear();
-    anchor = photo;
-  }
+  clickSelects(state.view, photo, event);
   setCurrent(photo);
-  refresh();
-  emit('selection');
 }
 
-/** Selects everything between the selection start and the given photo. */
+/** Selects everything between the start of the selection and the given photo. */
 export function extendSelection(photo) {
-  const start = state.view.indexOf(state.selection.size > 1 && position.has(anchor) ? anchor : state.current);
-  anchor = state.view[start];
-  const end = state.view.indexOf(photo);
-  state.selection = new Set(state.view.slice(Math.min(start, end), Math.max(start, end) + 1).map((p) => p.id));
+  selectRange(state.view, photo);
   setCurrent(photo);
-  emit('selection');
 }

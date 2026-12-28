@@ -1,15 +1,21 @@
-// The "Develop" view: the camera develops the RAW file, the page only shows and asks. Every change leads to a small
+// The photo lab: the camera develops the RAW file, the page only shows and asks. Every change leads to a small
 // picture first and to a full-size one for the 100 % window once the preview has settled.
 import { change, fitLook, HEIF_NEEDS, heifProblem, styleOf } from '../core/look.mjs';
+import { defineCommands, run, syncMenu } from './commands.js';
 import { createPanel, panelGroup } from './develop-panel.js';
 import { h, icon, onDrag, openDialog } from './dom.js';
+import { createTray } from './drag-tray.js';
 import { canister } from './films.js';
 import { changeFolder, shortPath } from './finish.js';
 import { exposureLine, trimmed } from './format.js';
 import { t } from './i18n.js';
 import { lookSheet, settingName } from './look-text.js';
 import { askName } from './prompt.js';
-import { clearSelection, emit, imageUrl, on, setCurrent, setMode, state } from './state.js';
+import { createRecipeList } from './recipe-list.js';
+import { openSettings } from './setup.js';
+import { clickSelects, hasStep, imageUrl, isSelected, on, setCurrent, setMode, state, targetPhotos } from './state.js';
+import { tickBox } from './thumb.js';
+import { zoomBar } from './view-controls.js';
 import { createZoom } from './zoom.js';
 
 const { ft } = window;
@@ -22,6 +28,8 @@ const FULL_LONG = 7728; // long side of the full-size picture, which is what 100
 const STEP_TEXT = {
   searching: 'camSearching', uploading: 'camUploading', ready: 'camReady', halted: 'camHalted', preview: 'working', detail: 'workingDetail',
 };
+/** Problems that are solved outside the app and then looked at again. */
+const CHECK_AGAIN = ['apps', 'noCamera', 'mode', 'open', 'severalCameras'];
 /** Why there is no HEIF, and the button that changes it. */
 const HEIF_TEXT = { clarity: ['heifClarity', 'clarityZero'], 'colour-space': ['heifSpace', 'useSrgb'] };
 
@@ -38,8 +46,12 @@ let marked = null; // the part of the photo that window shows
 let sharp = null; // the full-size picture of what the stage shows, once decoded
 let showsBefore = false;
 let exporting = false;
-let looks = [];
 let panel = null;
+let recipeList = null;
+let tray = null;
+let copiedLook = null;
+let scope = null; // ids of the photos that were selected when the lab was opened
+let showsAll = false; // the filmstrip shows the others too
 
 const pill = h('div.camera-pill');
 const title = h('div.loupe-title');
@@ -48,28 +60,36 @@ const marker = h('i.detail-marker', { hidden: true });
 const notice = h('div.dev-notice', { hidden: true });
 const bar = h('div.working-bar', { hidden: true });
 const beforeLabel = h('div.before-label', { hidden: true });
-const zoomPill = h('button.zoom-pill', { hidden: true, onclick: () => zoom.toFit() });
-const stage = h('div.dev-stage', null, frame, marker, bar, beforeLabel, zoomPill, notice);
+const zoomPill = h('button.zoom-pill', { onclick: () => zoom.toggle() });
+const resultBar = h('div.result-bar', { hidden: true });
+const stage = h('div.dev-stage', null, frame, marker, bar, beforeLabel);
+const body = h('div.dev-body');
+const scopeBox = h('div.segments.scope', { hidden: true });
 const statusLeft = h('span');
 const statusRight = h('span.dim');
 const track = h('div.dev-track');
 const strip = h('div.dev-strip', { onscroll: drawStrip }, track);
 const detailPill = h('span.detail-pill');
 const detail = h('div.detail', null, detailPill);
-const looksBox = h('div.look-chips');
 const notesBox = h('div.look-notes', { hidden: true });
 const conflict = h('div.conflict', { hidden: true });
 const formatBox = h('div.segments');
 const folderLine = h('div.folder-line');
 const developButton = h('button.primary', { onclick: developCurrent });
 const applyButton = h('button', { onclick: openBatch });
-let zoom, beforeButton, resetButton, applyHint; // have texts, and the language is not known while this file loads
+let zoom, beforeButton, recipesButton, resetButton, saveButton, applyHint; // have texts, and the language is not known while this file loads
 
-/** @returns {{ asShot: object | null, edits: object, wish: object | null, notes: object[], format?: string, preview?: object, detail?: object, before?: object, done?: boolean, failed?: boolean }} what is known and wanted; a new scan brings new photos */
+/** The exposure belongs to the photo, so changing it leaves the look as it is. */
+const signature = ({ 'push-pull': _push, ...edits }) => JSON.stringify(Object.entries(edits).sort());
+/** The name of the saved look or recipe the photo has right now, '' when something was changed since. */
+const appliedName = (shot) => (shot?.applied && (shot.wish || shot.applied.edits === signature(shot.edits)) ? shot.applied.name : '');
+
+/** @returns {{ asShot: object | null, edits: object, wish: object | null, notes: object[], format?: string, preview?: object, detail?: object, before?: object, applied?: { name: string, edits?: string }, result?: object, done?: boolean, failed?: boolean }} what is known and wanted; a new scan brings new photos */
 const shotOf = (p) => (p.shot ??= { asShot: null, edits: {}, wish: null, notes: [] });
 const current = () => (photo ? shotOf(photo) : null);
-const rawPhotos = () => state.view.filter((p) => p.raw);
-const selected = () => rawPhotos().filter((p) => state.selection.has(p.id));
+/** The photos in the filmstrip. */
+const rawPhotos = () => state.view.filter((p) => p.raw && (!scope || showsAll || scope.has(p.id)));
+const selected = () => state.view.filter((p) => p.raw && isSelected(p));
 const formatOf = (shot) => shot?.format || state.settings.developFormat;
 const picture = (src, props) => h('img', { alt: '', draggable: false, src, ...props });
 const isMac = () => state.env.platform === 'darwin';
@@ -84,36 +104,42 @@ export function initDevelop(options) {
   beforeButton = h('button.before-button', {
     title: t('beforeHint'), onpointerdown: () => showBefore(true), onpointerup: release, onpointerleave: release, onpointercancel: release,
   }, t('before'));
+  recipesButton = h('button', { title: `${t('recipesHint')} (R)`, onclick: () => run('recipes') }, icon('film'), t('library'));
   resetButton = h('button', { title: t('resetAllHint'), onclick: () => replaceLook({}) }, t('resetAll'));
+  saveButton = h('button', { onclick: saveCurrentLook }, t('saveLook'));
+  recipeList = createRecipeList({ onPick: (look, name) => applyLook(look, name, { quiet: true }), onLibrary: () => setMode('library'), onClose: toggleRecipes });
+  tray = createTray(() => [photo].filter(Boolean));
   applyHint = h('p.note.apply-hint', null, t('applyHint'));
   strip.addEventListener('wheel', (event) => { if (!event.deltaX) strip.scrollLeft += event.deltaY; }, { passive: true });
 
   root.append(
     h('header.loupe-top', null,
-      h('div.dev-top-left', null, h('button.quiet', { onclick: () => setMode('grid') }, icon('back'), t('grid')), pill),
+      h('div.dev-top-left', null, recipesButton, pill),
       title,
-      h('div.loupe-right', null, beforeButton, h('button.quiet', { onclick: () => setMode('library'), title: `${t('libraryTitle')} (L)` }, icon('film'), t('library')))),
-    h('div.dev-body', null,
-      h('div.dev-left', null, stage, h('div.dev-status', null, statusLeft, statusRight), strip),
+      h('div.loupe-right', null, beforeButton, h('button.quiet', { onclick: () => setMode('library'), title: `${t('libraryTitle')} (L)` }, icon('grid'), t('libraryTitle')))),
+    body);
+  body.append(recipeList.element,
+      h('div.dev-left', null, stage, h('div.dev-status', null, statusLeft, scopeBox, statusRight), strip),
       h('aside.dev-panel', null,
         detail,
         h('div.dev-scroll', null,
-          panelGroup('gLooks', h('button.link', { onclick: () => setMode('library') }, t('browseLibrary')), looksBox, notesBox,
-            h('div.look-buttons', null, resetButton, h('button', { onclick: saveCurrentLook }, t('saveLook')))),
+          panelGroup('gLooks', null, notesBox,
+            h('div.look-buttons', null, resetButton, saveButton)),
           panel.groups,
           panelGroup('gOutput', null,
             h('div.setting', null, h('span.setting-name', null, t('format')), formatBox),
             panel.control('colour-space'),
             folderLine)),
-        h('footer.dev-actions', null, conflict, developButton, applyButton, applyHint))));
+        h('footer.dev-actions', null, conflict, applyHint, applyButton, developButton)));
 
   const pickSpot = (event) => {
     const { x, y } = zoom.pointAt(event);
     moveSpot(x, y);
   };
   zoom = createZoom({ stage, frame, margin: 40, isOn: () => Boolean(imageIn(frame)), onDraw: drawZoom, onClick: pickSpot, onPress: pickSpot });
+  stage.append(zoomBar(zoom, zoomPill), resultBar, notice);
   frame.addEventListener('dblclick', (event) => zoom.toggle(event));
-  zoomPill.title = `${t('zoomFitHint')} (0)`;
+  zoomPill.title = t('zoomToggleHint');
   onDrag(detail, (press) => {
     const { offsetWidth: width, offsetHeight: height } = imageIn(detail) || {};
     const { x, y } = spot;
@@ -122,9 +148,15 @@ export function initDevelop(options) {
   const active = (...draw) => () => { if (state.mode === 'develop') draw.forEach((fn) => fn()); };
   new ResizeObserver(active(layout)).observe(stage);
   on('mode', (mode) => (mode === 'develop' ? enter() : leave(mode)));
-  on('photos', () => { photo = null; });
+  on('photos', () => {
+    photo = scope = null;
+    clearFrame();
+  });
   on('current', show);
   on('selection', active(drawStrip, drawActions));
+  on('versions', active(drawStrip));
+  on('settings', active(drawActions));
+  on('looks', loadLooks);
   on('meta', active(drawTitle, drawStrip));
   ft.on('develop', (event) => {
     camera = event;
@@ -135,16 +167,56 @@ export function initDevelop(options) {
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && exporting && document.querySelector('dialog.batch')) event.preventDefault();
   }, true);
+  defineCommands({
+    develop: { when: () => state.view.some((p) => p.raw), run: openLab },
+    recipes: { when: () => state.mode === 'develop', isOn: () => state.settings.recipePanel, run: toggleRecipes },
+    before: { when: () => state.mode === 'develop' && Boolean(photo), isOn: () => showsBefore, run: () => showBefore(!showsBefore) },
+    developPhoto: { when: isReady, run: developCurrent },
+    developSelection: { when: () => isReady() && selected().length > 0, run: openBatch },
+    copyLook: { when: isReady, run: copyLook },
+    pasteLook: { when: () => Boolean(copiedLook) && targetPhotos().some((p) => p.raw), run: pasteLook },
+    saveLook: { when: isReady, run: saveCurrentLook },
+    resetLook: { when: () => isReady() && Object.keys(current().edits).length > 0, run: () => replaceLook({}) },
+  });
+}
+
+const isReady = () => state.mode === 'develop' && Boolean(current()?.asShot) && !exporting;
+
+/** From the overview or the single photo, with what is selected there. */
+function openLab() {
+  const photos = targetPhotos();
+  const raws = photos.filter((p) => p.raw);
+  if (!raws.length) return toast(t(photos.length > 1 ? 'noRawSelected' : 'noRaw'), 'reject', 4000);
+  if (!raws.includes(state.current)) setCurrent(raws[0]);
+  if (raws.length < photos.length) toast(t('labWithoutRaw', photos.length - raws.length), '', 5000);
+  setMode('develop');
+}
+
+async function loadLooks() {
+  const { looks, recipes } = await ft.getLibrary();
+  recipeList.setEntries(looks, recipes);
+}
+
+async function toggleRecipes() {
+  state.settings.recipePanel = !state.settings.recipePanel;
+  drawRecipes();
+  layout();
+  await ft.setSettings({ recipePanel: state.settings.recipePanel });
 }
 
 async function enter() {
-  looks = (await ft.getLibrary()).looks;
-  if (state.mode !== 'develop') return;
+  drawAll();
+  await loadLooks();
+  if (state.mode !== 'develop' || !state.source) return;
   if (isMac() && !state.settings.developAccepted && !(await askConsent())) return setMode('grid');
+  if (!scope && selected().length) {
+    scope = new Set(selected().map((p) => p.id));
+    showsAll = false;
+  }
   const photos = rawPhotos();
   if (!photos.includes(state.current)) {
     const index = state.view.indexOf(state.current);
-    setCurrent(state.view.slice(Math.max(index, 0)).find((p) => p.raw) || photos.at(-1)); // calls show()
+    setCurrent(photos.find((p) => state.view.indexOf(p) >= index) || photos.at(-1)); // calls show()
   }
   show();
 }
@@ -154,14 +226,17 @@ function leave(mode) {
   showBefore(false);
   // The library is a side trip; everywhere else the camera is free for other programs.
   if (mode === 'library') return;
-  photo = null;
+  photo = scope = null;
   problem = null;
   clearFrame();
   detail.replaceChildren(detailPill);
   if (isMac()) ft.developClose();
 }
 
-async function askConsent() {
+/** The notes on camera safety, to read again. */
+export const showSafety = () => askConsent(true);
+
+async function askConsent(isReading = false) {
   const accept = async () => {
     Object.assign(state.settings, await ft.setSettings({ developAccepted: true }));
     dialog.close();
@@ -169,7 +244,8 @@ async function askConsent() {
   const dialog = h('dialog.sheet.consent', null,
     h('header', null, h('h2', null, t('noticeTitle')), h('p.dim', null, t('noticeLead'))),
     h('div.sheet-body', null, h('ul', null, t('noticePoints').map((point) => h('li', null, point)))),
-    h('footer', null, h('button', { onclick: () => dialog.close() }, t('cancel')), h('button.primary', { onclick: accept }, t('noticeAccept'))));
+    h('footer', null, isReading ? h('button.primary', { onclick: () => dialog.close() }, t('done'))
+      : [h('button', { onclick: () => dialog.close() }, t('cancel')), h('button.primary', { onclick: accept }, t('noticeAccept'))]));
   await openDialog(dialog);
   return state.settings.developAccepted;
 }
@@ -271,7 +347,7 @@ function setValue(key, value) {
 function replaceLook(edits) {
   const shot = current();
   if (!shot) return;
-  Object.assign(shot, { edits, notes: [], wish: null, done: false, failed: false });
+  Object.assign(shot, { edits, notes: [], wish: null, result: null, done: false, failed: false });
   drawPanel();
   drawStrip();
   ask(CHANGE_DELAY_MS);
@@ -280,21 +356,44 @@ function replaceLook(edits) {
 function takeWish(shot) {
   const { look, notes } = fitLook(shot.wish, shot.asShot);
   Object.assign(shot, { edits: look, notes, wish: null });
+  if (shot.applied) shot.applied.edits = signature(look);
 }
 
-/** A saved look or recipe for the current photo. The exposure correction belongs to the photo and stays. */
-export function applyLook(look, name) {
+/** The exposure correction belongs to the photo and stays. */
+function giveLook(shot, look, name) {
+  const push = shot.edits['push-pull'];
+  Object.assign(shot, {
+    wish: { ...(push && { 'push-pull': push }), ...look }, applied: name ? { name } : null, result: null, done: false, failed: false, preview: null, detail: null,
+  });
+  if (shot.asShot) takeWish(shot);
+}
+
+/** A saved look or recipe for the current photo. @param {{ quiet?: boolean }} [options] quiet: the list beside the photo shows it anyway */
+export function applyLook(look, name, { quiet = false } = {}) {
   if (!state.current?.raw) setCurrent(rawPhotos()[0]);
   if (!state.current?.raw) return;
-  const shot = shotOf(state.current);
-  const push = shot.edits['push-pull'];
-  Object.assign(shot, { wish: { ...(push && { 'push-pull': push }), ...look }, done: false, failed: false, preview: null, detail: null });
-  if (shot.asShot) takeWish(shot);
-  toast(t('applied', name));
+  giveLook(shotOf(state.current), look, name);
+  if (!quiet) toast(t('applied', name));
   if (state.mode !== 'develop') return setMode('develop');
   drawPanel();
   drawStrip();
-  ask(0);
+  ask(CHANGE_DELAY_MS);
+}
+
+function copyLook() {
+  const shot = current();
+  copiedLook = { look: styleOf(shot.edits, shot.asShot), name: appliedName(shot) };
+  toast(t('lookCopied'));
+}
+
+function pasteLook() {
+  const photos = targetPhotos().filter((p) => p.raw);
+  for (const p of photos) giveLook(shotOf(p), copiedLook.look, copiedLook.name);
+  toast(t('lookPasted', photos.length));
+  if (state.mode !== 'develop') return;
+  drawPanel();
+  drawStrip();
+  if (photos.includes(photo)) ask(CHANGE_DELAY_MS);
 }
 
 async function saveCurrentLook() {
@@ -304,8 +403,7 @@ async function saveCurrentLook() {
   if (!name) return;
   try {
     const saved = await ft.saveLook(name, styleOf(shot.edits, shot.asShot));
-    looks.push(saved);
-    drawLooks();
+    await loadLooks();
     toast(t('savedLook', saved.name), 'keep');
   } catch {
     toast(t('lookFailed'), 'reject');
@@ -322,18 +420,22 @@ const conflictContent = (key, jpegLabel, useJpeg, set) => [
   h('button', { onclick: () => set(key, HEIF_NEEDS[key]) }, t(HEIF_TEXT[key][1])),
 ];
 
-const folderContent = (changed) => [
+const isBeside = () => state.settings.developPlace === 'original';
+const folderContent = (changed) => (isBeside() ? [
+  h('span.path', { title: t('place_originalText') }, t('besideOriginal')),
+  h('button.link', { onclick: () => openSettings().then(changed) }, t('change')),
+] : [
   h('span.path', { title: state.settings.developDir }, shortPath(state.settings.developDir)),
   h('button.link', { onclick: async () => { if (await changeFolder('developDir')) changed(); } }, t('change')),
-];
+]);
 
 const tagWarning = (warnings) => warnings.length > 0 && t('tagWarning', [...new Set(warnings)].map(settingName).join(', '));
 const noteLines = (notes) => [...new Set(notes.map((note) => t('noteTexts')[note.reason](note)))];
 
-async function exportPhotos(photos, look, format) {
+async function exportPhotos(photos, look, format, name) {
   exporting = true;
   const failed = (error) => ({ done: [], failed: [], error: { code: 'unknown', reason: error.message } });
-  const result = await ft.developExport(photos.map((p) => p.id), look, format).catch(failed);
+  const result = await ft.developExport(photos.map((p) => p.id), look, format, name).catch(failed);
   exporting = false;
   return result;
 }
@@ -341,25 +443,46 @@ async function exportPhotos(photos, look, format) {
 async function developCurrent() {
   const shot = current();
   if (!shot?.asShot || exporting || conflictOf(shot)) return;
-  const running = exportPhotos([photo], shot.edits, formatOf(shot));
+  const running = exportPhotos([photo], shot.edits, formatOf(shot), appliedName(shot));
   drawActions();
   const result = await running;
   const [done] = result.done;
   const error = result.error || result.failed[0]?.error;
   Object.assign(shot, { done: Boolean(done), failed: Boolean(error) });
-  if (done) toast([t('developed', done.file.split('/').pop()), tagWarning(done.warnings)].filter(Boolean).join('. '), 'keep', done.warnings.length ? 6000 : undefined);
+  if (done) {
+    shot.result = { ...done, isShown: true };
+    if (done.warnings.length) toast(tagWarning(done.warnings), 'reject', 6000);
+    if (photo && shot === current()) drawPicture();
+  }
   else if (error?.powerCycle) setProblem(error);
   else toast([t('developFailed'), error && problemTextOf(error)].filter(Boolean).join(': '), 'reject', 6000);
   drawActions();
   drawStrip();
+  drawResult();
+}
+
+/** The saved picture stays on the stage with what can be done next, so nobody has to look for the file. */
+function drawResult() {
+  const result = current()?.result;
+  resultBar.hidden = !result?.isShown || Boolean(problem);
+  if (resultBar.hidden) return;
+  tray.update();
+  resultBar.replaceChildren(
+    h('div.result-text', null, icon('keep'), h('div', null, h('strong', null, t('developed', result.file.split(/[\\/]/).pop())),
+      h('span.dim', null, t(result.place === 'original' ? 'savedBeside' : 'savedInFolder')),
+      result.fallback && h('span.fallback', null, t('fallbackNote', t('fallback')[result.fallback] || t('unknownError'))))),
+    h('div.result-actions', null, hasStep('share') && tray.element,
+      h('button', { onclick: () => ft.revealPhoto(photo.id, result.version) }, icon('folder'), t('showFile')),
+      h('button', { onclick: () => { result.isShown = false; drawResult(); drawPicture(); } }, t('continueEditing'))));
 }
 
 function openBatch() {
   const shot = current();
   const photos = selected();
-  if (!shot?.asShot || photos.length < 2 || exporting) return;
+  if (!shot?.asShot || !photos.length || exporting) return;
   let style = styleOf(shot.edits, shot.asShot);
   let format = state.settings.developFormat;
+  let name = appliedName(shot);
   const dialog = h('dialog.sheet.batch', { oncancel: (event) => { if (exporting) event.preventDefault(); } });
   const fill = (heading, lead, body, ...buttons) =>
     dialog.replaceChildren(h('header', null, h('h2', null, heading), lead && h('p.dim', null, lead)), body, h('footer', null, buttons));
@@ -373,6 +496,7 @@ function openBatch() {
       h('div.batch-line', null, h('span.dim', null, t('target')), folderContent(summary)),
       blocked && h('div.conflict', null, conflictContent(blocked, 'allAsJpeg', () => { format = 'jpeg'; summary(); }, (key, value) => {
         style = { ...style, [key]: value };
+        name = '';
         summary();
       }))),
     h('button', { onclick: () => dialog.close() }, t('cancel')), h('button.primary', { disabled: Boolean(blocked), onclick: start }, t('batchStart')));
@@ -398,12 +522,12 @@ function openBatch() {
       else if (!stop.disabled) file.textContent = p.name;
       drawStrip();
     });
-    const result = await exportPhotos(photos, style, format);
+    const result = await exportPhotos(photos, style, format, name);
     off();
     // The photos keep the look they were developed with, as a starting point.
     for (const { id } of result.done) {
       const other = shotOf(state.byId.get(id));
-      if (other !== shot) Object.assign(other, { wish: { ...style }, edits: {}, preview: null, detail: null, asShot: null });
+      if (other !== shot) Object.assign(other, { wish: { ...style }, applied: name ? { name } : null, edits: {}, result: null, preview: null, detail: null, asShot: null });
     }
     showResult(result);
   };
@@ -413,15 +537,20 @@ function openBatch() {
     if (broken?.powerCycle) setProblem(broken);
     if (cancelled) ask(0);
     const left = photos.length - done.length - failed.length;
+    const beside = done.filter((d) => d.place === 'original').length;
+    const reasons = [...new Set(done.map((d) => d.fallback).filter(Boolean))].map((code) => t('fallback')[code] || t('unknownError'));
     const notDone = failed.length > 0 && t('batchFailed', failed.length);
     fill(t(cancelled ? 'resultAborted' : broken || notDone ? 'resultFailed' : 'resultOk'), null, h('div.sheet-body', null,
       h('p.result-line', null, icon('keep'), t('batchDone', done.length)),
+      beside > 0 && line(t('batchBeside', beside)),
+      reasons.length > 0 && h('div.warning', null, icon('warn'), h('span', null, t('batchFallback', done.length - beside, reasons.join('; ')))),
       left > 0 && !broken && line(t('batchLeft', left)),
       [tagWarning(done.flatMap((d) => d.warnings)), broken && notDone, ...noteLines(done.flatMap((d) => d.notes))].filter(Boolean).map((text) => line(text)),
       broken && h('div.warning', null, icon('warn'), h('span', null, broken.powerCycle ? `${t('restartTitle')}. ${t('slotHalted')}` : problemTextOf(broken))),
       !broken && notDone && h('details.problems', { open: true }, h('summary', null, icon('warn'), notDone),
         h('ul', null, failed.map((f) => h('li', null, h('strong', null, f.name), h('span.dim', null, problemTextOf(f.error))))))),
-    done.length > 0 && h('button', { onclick: () => ft.reveal('develop') }, t('showFolder')), h('button.primary', { onclick: () => dialog.close() }, t('done')));
+    done.length > beside && h('button', { onclick: () => ft.reveal('develop') }, t('showFolder')),
+    done.length > 0 && h('button', { onclick: () => { dialog.close(); setMode('grid'); } }, icon('grid'), t('backToSelect')), h('button.primary', { onclick: () => dialog.close() }, t('done')));
     drawStrip();
   };
 
@@ -440,7 +569,7 @@ function problemTextOf({ code, reason }) {
 // ---- Drawing -----------------------------------------------------------------------------------------------------
 
 function drawAll() {
-  for (const draw of [drawTitle, drawCamera, drawNotice, drawLooks, drawPanel, drawStrip, layout]) draw();
+  for (const draw of [drawTitle, drawCamera, drawNotice, drawRecipes, drawPanel, drawScope, drawStrip, drawResult, layout]) draw();
 }
 
 function drawTitle() {
@@ -464,11 +593,13 @@ function drawNotice() {
 
 function noticeContent() {
   if (!isMac()) return [h('h2', null, t('macOnly')), h('p', null, t('problems').platform)];
-  if (!photo) return [h('p', null, t('noRawPhotos')), h('button', { onclick: () => setMode('grid') }, t('grid'))];
+  const toSelect = (kind) => h(`button${kind}`, { onclick: () => run('areaSelect') }, icon('grid'), t('backToSelect'));
+  if (!state.source) return [h('h2', null, t('labEmpty')), h('p', null, t('labEmptyText')), h('div.welcome-actions', null, h('button.primary', { onclick: () => run('open') }, icon('folder'), t('chooseFolder')), toSelect(''))];
+  if (!photo) return [h('p', null, t('noRawPhotos')), toSelect('.primary')];
   if (!problem) return null;
   const isPhoto = ['raf', 'photo', 'refused'].includes(problem.code);
   const [heading, text, label] = problem.powerCycle ? [t('restartTitle'), t('restartText'), t('restarted')]
-    : [t(isPhoto ? 'photoTitle' : 'problemTitle'), problemTextOf(problem), t('retry')];
+    : [t(isPhoto ? 'photoTitle' : 'problemTitle'), problemTextOf(problem), t(CHECK_AGAIN.includes(problem.code) ? 'checkAgain' : 'retry')];
   return [icon('warn'), h('h2', null, heading), h('p', null, text), h('button.primary', { onclick: retry }, label)];
 }
 
@@ -483,18 +614,41 @@ function drawStatus() {
   drawDetailPill();
 }
 
-function drawLooks() {
-  looksBox.replaceChildren(...looks.map(({ look, name }) => h('button.look-chip', { onclick: () => applyLook(look, name), title: name }, canister(look.film || null), h('span', null, name))));
-  looksBox.hidden = !looks.length;
+function drawRecipes() {
+  const isOpen = state.settings.recipePanel !== false;
+  recipeList.element.hidden = !isOpen;
+  body.classList.toggle('with-recipes', isOpen);
+  recipesButton.classList.toggle('active', isOpen);
+  recipesButton.ariaPressed = String(isOpen);
+  recipeList.setActive(appliedName(current()), Boolean(photo) && isMac());
+}
+
+/** The photos chosen before, or all of them. */
+function drawScope() {
+  const all = state.view.filter((p) => p.raw);
+  const own = scope ? all.filter((p) => scope.has(p.id)).length : 0;
+  scopeBox.hidden = !own || own === all.length;
+  const choose = (value) => () => {
+    showsAll = value;
+    drawScope();
+    drawStrip();
+    scrollToCurrent();
+    drawTitle();
+  };
+  scopeBox.replaceChildren(
+    h(`button${showsAll ? '' : '.active'}`, { onclick: choose(false) }, t('scopeYours', own)), h(`button${showsAll ? '.active' : ''}`, { onclick: choose(true) }, t('scopeAll', all.length)));
 }
 
 function drawPanel() {
   const shot = current() || { edits: {}, asShot: null, notes: [] };
   panel.update(shot);
   resetButton.disabled = !Object.keys(shot.edits).length;
+  saveButton.disabled = !shot.asShot;
   notesBox.hidden = !shot.notes.length;
   notesBox.replaceChildren(...noteLines(shot.notes).map((text) => h('p', null, icon('info'), text)));
+  recipeList.setActive(appliedName(current()), Boolean(photo) && isMac());
   drawActions();
+  drawResult();
 }
 
 function drawActions() {
@@ -509,10 +663,11 @@ function drawActions() {
   developButton.disabled = !ready || Boolean(reason);
   developButton.textContent = exporting ? t('developing') : `${t('developPhoto')} · ${format.toUpperCase()}`;
   const count = selected().length;
-  applyButton.hidden = count < 2;
+  applyButton.hidden = !count || (count === 1 && isSelected(photo || {}));
   applyButton.disabled = !ready;
   applyButton.textContent = t('applyTo', count);
-  applyHint.hidden = count > 1 || rawPhotos().length < 2;
+  applyHint.hidden = !applyButton.hidden || rawPhotos().length < 2;
+  syncMenu();
 }
 
 async function chooseFormat(format) {
@@ -523,30 +678,39 @@ async function chooseFormat(format) {
 
 const imageIn = (box) => box.querySelector('img');
 const srcOf = (developed) => `ft://develop/${developed.token}`;
-const shownPicture = () => current()?.[showsBefore ? 'before' : 'preview'];
+/** What belongs on the stage: the saved result, else what the camera made of the current look, else the preview in the RAW. */
+function shownSrc() {
+  const shot = current();
+  if (!showsBefore && shot?.result?.isShown && shot.result.version) return imageUrl(photo, 'preview', shot.result.version);
+  const developed = shot?.[showsBefore ? 'before' : 'preview'];
+  return developed ? srcOf(developed) : imageUrl(photo, 'preview', null);
+}
 
 function clearFrame() {
   frame.replaceChildren();
   sharp = null;
-  marker.hidden = zoomPill.hidden = true;
+  marker.hidden = true;
+  if (zoomPill.parentElement) zoomPill.parentElement.hidden = true;
 }
 
 async function drawPicture() {
   if (!photo) return clearFrame();
   const own = photo;
-  const shown = shownPicture();
-  const img = picture(shown ? srcOf(shown) : imageUrl(own, 'preview'));
+  const src = shownSrc();
+  const img = picture(src);
   if (!imageIn(frame) || frame.photo !== own) {
-    frame.replaceChildren(picture(imageUrl(own, 'thumb'), { onload: layout }));
+    frame.replaceChildren(picture(imageUrl(own, 'thumb', null), { onload: layout }));
     sharp = null;
     frame.photo = own;
     drawDetail();
   }
   await img.decode().catch(() => {});
-  if (photo !== own || shownPicture() !== shown) return;
+  if (photo !== own || shownSrc() !== src) return;
   if (!img.naturalWidth) {
-    if (!shown || !showsBefore) return;
-    current().before = null;
+    const shot = current();
+    if (showsBefore && shot.before) shot.before = null;
+    else if (!showsBefore && shot.result?.isShown) shot.result.version = null; // saved, only not shown
+    else return;
     return drawPicture();
   }
   frame.replaceChildren(img);
@@ -573,7 +737,7 @@ function drawZoom(isMoving) {
   const scale = zoom.scale();
   const text = zoom.isZoomed() ? `${Math.round(scale * 100)} %` : t('zoomFit');
   if (zoomPill.textContent !== text) zoomPill.textContent = text;
-  zoomPill.hidden = false;
+  zoomPill.parentElement.hidden = false;
   drawMarker();
   // The full-size picture goes on top of the preview, in the same place, when the preview has too few pixels.
   if (!isMoving && sharp && !sharp.isConnected && scale * FULL_LONG > longSide(imageIn(frame))) frame.append(sharp);
@@ -640,6 +804,7 @@ function showBefore(value) {
   beforeLabel.textContent = t('asShotLabel');
   beforeButton.classList.toggle('active', value);
   if (photo) drawPicture();
+  syncMenu();
 }
 
 // ---- Filmstrip ---------------------------------------------------------------------------------------------------
@@ -653,13 +818,16 @@ function drawStrip() {
   const present = new Map([...track.children].map((el) => [el.photo, el]));
   for (const [i, p] of wanted.entries()) {
     const el = present.get(p) || h('div.shot', { photo: p, onclick: (event) => clickShot(p, event) },
-      h('div.shot-pic', null, picture(imageUrl(p, 'thumb'))), h('span.shot-name', null, p.name), h('span.shot-chip'));
+      h('div.shot-pic', null, picture(imageUrl(p, 'thumb'))), tickBox(), h('span.shot-name', null, p.name), h('span.shot-chip'));
+    const src = imageUrl(p, 'thumb');
+    if (imageIn(el).getAttribute('src') !== src) imageIn(el).src = src; // developed since
     if (!el.isConnected) track.append(el);
     el.style.left = `${(first + i) * SHOT_WIDTH}px`;
     el.classList.toggle('current', p === photo);
-    el.classList.toggle('selected', state.selection.has(p.id));
+    el.classList.toggle('selected', isSelected(p));
+    el.querySelector('.tick').ariaPressed = String(isSelected(p));
     const { failed, done, wish, edits } = shotOf(p);
-    const [kind, glyph] = failed ? ['Fail', 'warn'] : done ? ['Done', 'keep'] : wish || Object.keys(edits).length ? ['Look', 'develop'] : [];
+    const [kind, glyph] = failed ? ['Fail', 'warn'] : done || p.versions.length ? ['Done', 'keep'] : wish || Object.keys(edits).length ? ['Look', 'develop'] : [];
     const chip = el.lastChild;
     chip.className = `shot-chip ${kind ? kind.toLowerCase() : ''}`;
     chip.title = kind ? t(`chip${kind}`) : '';
@@ -668,23 +836,12 @@ function drawStrip() {
 }
 
 function clickShot(p, event) {
-  const { selection } = state;
-  if (event.metaKey || event.ctrlKey) {
-    if (!selection.size && photo) selection.add(photo.id);
-    if (!selection.delete(p.id)) selection.add(p.id);
-    return emit('selection');
-  }
-  if (event.shiftKey && photo) {
-    const photos = rawPhotos();
-    const [from, to] = [photos.indexOf(photo), photos.indexOf(p)].sort((a, b) => a - b);
-    selection.clear();
-    for (const one of photos.slice(from, to + 1)) selection.add(one.id);
-    return emit('selection');
-  }
-  // A click inside the selection only changes the photo, so the look can be judged on several of them.
-  if (!selection.has(p.id)) clearSelection();
-  setCurrent(p);
+  if (!clickSelects(rawPhotos(), p, event)) setCurrent(p);
 }
+
+export const labPhotos = rawPhotos;
+export const labZoom = (key) => zoom.key(key);
+export const labZoomFull = () => zoom.toggle();
 
 function scrollToCurrent() {
   const left = rawPhotos().indexOf(photo) * SHOT_WIDTH;
@@ -694,15 +851,12 @@ function scrollToCurrent() {
 
 // ---- Keyboard ----------------------------------------------------------------------------------------------------
 
-/** @returns {boolean} whether the key was used */
+/** Keys that are not commands. @returns {boolean} whether the key was used */
 export function developKey(event, key) {
-  if (key === 'Escape') zoom.isZoomed() ? zoom.toFit() : setMode('grid');
+  if (key === 'Escape') zoom.isZoomed() ? zoom.toFit() : run('areaSelect');
   else if (event.target.closest?.('input, select')) return false;
-  else if (key === 'ArrowLeft' || key === 'ArrowRight') {
-    const photos = rawPhotos();
-    setCurrent(photos[photos.indexOf(photo) + (key === 'ArrowLeft' ? -1 : 1)]);
-  } else if (key === 'b') showBefore(true);
-  else if (key === 'l') setMode('library');
+  else if (key === 'b') showBefore(true);
+  else if ((key === 'ArrowUp' || key === 'ArrowDown') && !recipeList.element.hidden) recipeList.step(key === 'ArrowUp' ? -1 : 1);
   else return zoom.key(key);
   return true;
 }

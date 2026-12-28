@@ -37,7 +37,7 @@ export function infoPanel(photo, meta = {}) {
       [t('iSize'), meta.width && `${meta.width} × ${meta.height}`],
       [t('iRating'), meta.rating > 0 && '★'.repeat(Math.min(5, meta.rating))],
     ]),
-    section(t('iFiles'), photo.files.map((f) => [f.name, formatBytes(f.size)])),
+    section(t('iFiles'), [...photo.files.map((f) => [f.name, formatBytes(f.size)]), ...photo.versions.filter((v) => v.place === 'folder').map((v) => [v.name, t('inFolder')])]),
     section(t('iHistory'), [
       [t('backedUp'), isBackedUp(photo) && '✓'],
       [t('staged'), isStaged(photo) && '✓'],

@@ -3,10 +3,10 @@ import { h, icon } from './dom.js';
 import { applyLook } from './develop.js';
 import { canister, filmColour, filmLabel } from './films.js';
 import { getLocale, t } from './i18n.js';
-import { lookSheet } from './look-text.js';
+import { lookOf, lookSheet } from './look-text.js';
 import { askName } from './prompt.js';
 import { SEND_TO_CAMERA, sendToCamera } from './send-to-camera.js';
-import { on, setMode, state } from './state.js';
+import { emit, on, setMode, state } from './state.js';
 
 const { ft } = window;
 const root = document.getElementById('library');
@@ -21,7 +21,6 @@ const sheet = h('dialog.sheet.recipe');
 
 const lang = () => (getLocale().toLowerCase().startsWith('de') ? 'de' : 'en');
 const local = (recipe, field) => recipe[`${field}_${lang()}`] || recipe[`${field}_en`] || '';
-const lookOf = (entry) => entry.look || { film: entry.film, ...entry.settings };
 const tagList = (entry) => h('div.recipe-tags', null, entry.tags.map((name) => h('span', null, tagName(name))));
 const showFilm = (element, film) => element.style.setProperty('--film', film ? filmColour(film) : '#555');
 /** Runs an action and says so when it fails. */
@@ -33,7 +32,7 @@ export function initLibrary(options) {
     h('header.loupe-top', null,
       h('button.quiet', { onclick: closeLibrary }, icon('back'), t('close')),
       h('span'),
-      h('div.loupe-right', null, h('button.quiet', { onclick: act(importLooks, 'importFailed', 4000) }, t('importLooks')), h('button.quiet', { onclick: act(exportLooks) }, t('exportLooks')))),
+      h('div.loupe-right', null, h('button.quiet', { onclick: runImport }, t('importLooks')), h('button.quiet', { onclick: runExport }, t('exportLooks')))),
     shelf);
   document.body.append(sheet);
   sheet.addEventListener('click', (event) => { if (event.target === sheet) sheet.close(); });
@@ -47,10 +46,13 @@ export function initLibrary(options) {
   });
 }
 
-export const closeLibrary = () => setMode(back === 'library' || (back !== 'welcome' && !state.source) ? 'welcome' : back);
+export const closeLibrary = () => setMode(back === 'develop' ? 'develop' : state.source ? back : 'welcome');
+export const runImport = act(importLooks, 'importFailed', 4000);
+export const runExport = act(exportLooks);
 
 async function load() {
   ({ recipes, looks } = await ft.getLibrary());
+  emit('looks');
   draw();
 }
 

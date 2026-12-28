@@ -1,6 +1,7 @@
-import { h } from './dom.js';
+import { h, icon } from './dom.js';
 import { t } from './i18n.js';
 import { state } from './state.js';
+import { showTour } from './tour.js';
 
 const dialog = h('dialog.sheet.help');
 
@@ -26,12 +27,13 @@ export function toggleHelp() {
       h('div', null,
         table(t('helpBrowse'), [
           [['←', '→'], t('kArrows')], [['↑', '↓'], t('kRows')], [[key.home, key.end], t('kHome')],
-          [[`${mod} ${key.click}`, `${key.shift} ${key.click}`], t('kSelect')]]),
+          [['S'], t('kTick')], [[`${mod} ${key.click}`], t('kSelect')], [[`${key.shift} ${key.click}`], t('kRange')],
+          [[`${mod} A`, key.esc], t('kSelectAll')]]),
         table(t('helpView'), [
           [[key.enter, key.esc], t('kEnter')], [[key.space, 'Z'], t('kZoom')], [['+', '−', '0'], t('kZoomKeys')],
           [[key.pinch], t('kPinch')], [[`${mod} ${key.scroll}`], t('kWheel')], [['I'], t('kInfo')],
-          [['D'], t('kDevelop')], [['L'], t('kLibrary')], [['B'], t('kBefore')],
+          [['D'], t('kDevelop')], [['R', '↑', '↓'], t('kRecipes')], [['L'], t('kLibrary')], [['B'], t('kBefore')],
           [[`${mod} ${key.enter}`], t('kFinish')], [['?'], t('kHelp')]]))),
-    h('footer', null, h('p.note', null, t('helpNote'))));
+    h('footer', null, h('p.note', null, t('helpNote')), h('button', { onclick: () => { dialog.close(); showTour(); } }, icon('help'), t('tourAgain')), h('button.primary', null, t('done'))));
   dialog.showModal();
 }

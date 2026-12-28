@@ -1,0 +1,13 @@
+// Small groups of buttons used by several views.
+import { h, icon } from './dom.js';
+import { t } from './i18n.js';
+import { setMode } from './state.js';
+
+/** Overview or single photo. @param {'grid' | 'loupe'} active where this switch is shown */
+export const viewSwitch = (active) => h('div.segments.view-switch', { role: 'group' }, [['grid', 'grid', t('grid'), 'Esc'], ['loupe', 'single', t('single'), '↩']].map(
+  ([mode, sign, label, key]) => h(`button${mode === active ? '.active' : ''}`, { title: `${label} (${key})`, ariaPressed: String(mode === active), onclick: () => setMode(mode) }, icon(sign), label)));
+
+/** Zoom out, the current zoom, zoom in. @param {{ step: (direction: 1 | -1) => void }} zoom @param {Element} pill shows the zoom; a click changes it */
+export const zoomBar = (zoom, pill) => h('div.zoom-bar', null,
+  h('button.icon-only', { title: `${t('zoomOut')} (−)`, aria: t('zoomOut'), onclick: () => zoom.step(-1) }, icon('minus')), pill,
+  h('button.icon-only', { title: `${t('zoomIn')} (+)`, aria: t('zoomIn'), onclick: () => zoom.step(1) }, icon('plus')));

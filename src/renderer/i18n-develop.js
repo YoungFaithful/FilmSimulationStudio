@@ -1,4 +1,4 @@
-// Strings of the "Develop" view and the recipe library; part of the dictionaries in i18n.js.
+// Strings of the photo lab and the recipe library; part of the dictionaries in i18n.js.
 
 const n = (count, one, many) => (count === 1 ? `1 ${one}` : `${count} ${many}`);
 
@@ -18,7 +18,7 @@ export const de = {
   restartText: 'Die Kamera hat unerwartet geantwortet. Zur Sicherheit wird nichts mehr gesendet. Ihre RAW-Datei ist unverändert. Schalten Sie die Kamera aus und wieder ein und warten Sie, bis sie bereit ist.',
   photoTitle: 'Dieses Foto lässt sich nicht entwickeln',
   problems: {
-    apps: (list) => `Diese Programme greifen auf die Kamera zu. Bitte beenden: ${list}.`,
+    apps: (list) => `Diese Programme halten die Kamera fest: ${list}. Bitte jedes ganz beenden, mit ⌘Q oder über das Menü. Nur das Fenster zu schließen reicht nicht.`,
     noCamera: 'Keine Fujifilm-Kamera gefunden. Bitte per USB anschließen, einschalten und im Kameramenü den Verbindungsmodus „USB RAW-KONV./BACKUP“ wählen.',
     busy: 'Eine andere Entwicklung läuft noch. Bitte einen Moment warten und dann erneut versuchen.',
     severalCameras: 'Es sind mehrere Fujifilm-Geräte angeschlossen. Bitte nur eine Kamera anschließen.',
@@ -43,11 +43,11 @@ export const de = {
   noticeLead: 'Ihre Kamera entwickelt die RAW-Dateien selbst, gesteuert über USB.',
   noticePoints: [
     'Diese Funktion ist inoffiziell. Sie stammt nicht von FUJIFILM und wird von FUJIFILM nicht unterstützt.',
-    'Die Befehle wurden an einer X-T5 mit Firmware 4.31 ausprobiert, mit einem eigenen Testprogramm. Diese App selbst wurde bisher nur mit einer simulierten Kamera getestet. Firmware 4.32 ist aufgrund von Berichten anderer Besitzer zugelassen. Alles andere wird abgelehnt.',
+    'Experimentell: Diese App lief bisher an einer einzigen X-T5 mit Firmware 4.31. Vorschauen, Entwicklungen in voller Größe und HEIF-Dateien gelangen in mehreren Sitzungen mit 270 Befehlen ohne Fehler. Andere Kameramodelle werden nicht unterstützt. Firmware 4.32 ist aufgrund von Berichten anderer Besitzer zugelassen. Alles andere wird abgelehnt.',
     'Benutzung auf eigene Gefahr.',
     'Im Kameramenü muss der Verbindungsmodus „USB RAW-KONV./BACKUP“ gewählt sein. Eine Speicherkarte in der Kamera ist nicht nötig.',
     'Während die Kamera arbeitet: nicht ausschalten und das Kabel nicht abziehen.',
-    'RAW-Dateien werden nur gelesen. Einstellungen und Speicherkarte der Kamera bleiben unverändert.',
+    'RAW-Dateien werden nur gelesen, nie verändert. Einstellungen und Speicherkarte der Kamera bleiben unverändert.',
   ],
   noticeAccept: 'Verstanden, fortfahren',
   noRawPhotos: 'In dieser Auswahl gibt es keine RAW-Dateien.',
@@ -70,8 +70,8 @@ export const de = {
   lockRange: 'Bei diesem Foto von der D-Range-Priorität bestimmt', lockMono: 'Bei Schwarzweiß ohne Wirkung', lockTinted: 'Bei getönten Schwarzweißfotos nicht möglich',
   rangeLimit: (range) => `Höchstens DR${range}, wie aufgenommen`,
   before: 'Vorher', beforeHint: 'Gedrückt halten, um das Foto wie aufgenommen zu sehen (B)', asShotLabel: 'Wie aufgenommen',
-  detailLabel: '100 %', detailWaiting: 'Klick ins Foto wählt den Ausschnitt', zoomFit: 'Eingepasst', zoomFitHint: 'Ganzes Foto zeigen',
-  saveLook: 'Look sichern…', savedLook: (name) => `Look „${name}“ gesichert`, lookName: 'Name', saveTitle: 'Look sichern', save: 'Sichern', browseLibrary: 'Bibliothek…',
+  detailLabel: '100 %', detailWaiting: 'Klick ins Foto wählt den Ausschnitt', zoomFit: 'Eingepasst',
+  saveLook: 'Look sichern…', savedLook: (name) => `Look „${name}“ gesichert`, lookName: 'Name', saveTitle: 'Look sichern', save: 'Sichern',
   applied: (name) => `„${name}“ angewendet`,
   noteTexts: {
     range: (note) => `DR${note.from} auf DR${note.to} begrenzt: mehr gibt die Aufnahme nicht her.`,
@@ -85,7 +85,7 @@ export const de = {
   heifSpace: 'HEIF ist nur mit dem Farbraum sRGB möglich.',
   asJpeg: 'Dieses Foto als JPEG', allAsJpeg: 'Alle als JPEG', clarityZero: 'Klarheit auf 0', useSrgb: 'sRGB verwenden',
   developPhoto: 'Foto entwickeln', developing: 'Wird entwickelt…', developed: (file) => `${file} gespeichert`, developFailed: 'Nicht gespeichert',
-  applyTo: (count) => `Look auf ${n(count, 'Foto', 'Fotos')} anwenden…`, applyHint: 'Mehrere Fotos im Filmstreifen mit ⌘-Klick oder ⇧-Klick wählen',
+  applyTo: (count) => `${n(count, 'ausgewähltes Foto', 'ausgewählte Fotos')} so entwickeln…`, applyHint: 'Weitere Fotos im Filmstreifen auswählen, um ihnen denselben Look zu geben',
   batchTitle: (count) => `${n(count, 'Foto', 'Fotos')} entwickeln`, batchLead: 'Alle bekommen diesen Look. Sie werden nacheinander in der Kamera entwickelt.',
   batchStart: 'Entwickeln', batchRunning: 'Fotos werden entwickelt', batchNote: 'Bitte die Kamera nicht ausschalten und das Kabel nicht abziehen.',
   batchCancelling: 'Das laufende Foto wird noch fertig…',
@@ -95,7 +95,7 @@ export const de = {
   // Library
   close: 'Zurück',
   libraryLead: 'Fertige Looks als Ausgangspunkt. Auf einem Foto ausprobieren, anpassen, sichern.',
-  myLooks: 'Meine Looks', recipes: 'Rezepte', noLooks: 'Noch keine eigenen Looks. In „Entwickeln“ mit „Look sichern…“ oder hier aus einem Rezept.',
+  myLooks: 'Meine Looks', recipes: 'Rezepte', noLooks: 'Noch keine eigenen Looks. Im Fotolabor mit „Look sichern…“ oder hier aus einem Rezept.',
   allTags: 'Alle', noRecipes: 'Kein Rezept passt zu diesem Filter.',
   importLooks: 'Importieren…', exportLooks: 'Exportieren…', imported: (count) => (count ? `${n(count, 'Look', 'Looks')} importiert` : 'Alle Looks waren schon vorhanden'), importFailed: 'Diese Datei enthält keine gültigen Looks.', exported: 'Looks exportiert',
   tryOn: 'Am Foto ausprobieren', tryOnHint: 'Zuerst eine Karte oder einen Ordner mit RAW-Dateien öffnen', addToMine: 'Zu meinen Looks', sendToCamera: 'An Kamera senden…',
@@ -107,7 +107,7 @@ export const de = {
     portrait: 'Porträt', street: 'Straße', landscape: 'Landschaft', night: 'Nacht', warm: 'Warm', cool: 'Kühl', muted: 'Gedeckt', punchy: 'Kräftig', soft: 'Weich',
     cinematic: 'Kino', travel: 'Reise', everyday: 'Alltag', summer: 'Sommer', overcast: 'Bewölkt', bw: 'Schwarzweiß',
   },
-  kDevelop: 'In der Kamera entwickeln', kLibrary: 'Rezept-Bibliothek', kBefore: 'Vorher zeigen (Entwickeln, gedrückt halten)',
+  kDevelop: 'In der Kamera entwickeln', kLibrary: 'Rezept-Bibliothek', kBefore: 'Vorher zeigen (Fotolabor, gedrückt halten)',
 };
 
 export const en = {
@@ -125,7 +125,7 @@ export const en = {
   restartText: 'The camera gave an unexpected answer. To be safe, nothing more is sent. Your RAW file is unchanged. Switch the camera off and on again and wait until it is ready.',
   photoTitle: 'This photo cannot be developed',
   problems: {
-    apps: (list) => `These programs are using the camera. Please quit them: ${list}.`,
+    apps: (list) => `These programs are holding on to the camera: ${list}. Please quit each one completely, with ⌘Q or from its menu. Closing only its window is not enough.`,
     noCamera: 'No Fujifilm camera found. Connect it by USB, switch it on and choose the connection mode “USB RAW CONV./BACKUP RESTORE” in the camera menu.',
     busy: 'Another development is still running. Please wait a moment and try again.',
     severalCameras: 'More than one Fujifilm device is connected. Please connect only one camera.',
@@ -149,11 +149,11 @@ export const en = {
   noticeLead: 'Your camera develops the RAW files itself, controlled over USB.',
   noticePoints: [
     'This feature is unofficial. It does not come from FUJIFILM and is not supported by FUJIFILM.',
-    'The commands were tried on one X-T5 with firmware 4.31, using a separate test program. This app itself has so far only been tested with a simulated camera. Firmware 4.32 is accepted based on reports from other owners. Everything else is refused.',
+    'Experimental: this app has so far run on a single X-T5 with firmware 4.31. Previews, full-size pictures and HEIF files worked in several sessions with 270 commands and no error. Other camera models are not supported. Firmware 4.32 is accepted based on reports from other owners. Everything else is refused.',
     'Use it at your own risk.',
     'The connection mode “USB RAW CONV./BACKUP RESTORE” has to be chosen in the camera menu. No memory card is needed in the camera.',
     'While the camera is working: do not switch it off and do not unplug the cable.',
-    'RAW files are only read. The settings and the memory card of the camera are not changed.',
+    'RAW files are only read, never changed. The settings and the memory card of the camera are not changed.',
   ],
   noticeAccept: 'I understand, continue',
   noRawPhotos: 'There are no RAW files in this selection.',
@@ -175,8 +175,8 @@ export const en = {
   lockRange: 'Set by the D-range priority of this photo', lockMono: 'No effect in black and white', lockTinted: 'Not possible for tinted black-and-white photos',
   rangeLimit: (range) => `Up to DR${range}, as shot`,
   before: 'Before', beforeHint: 'Hold to see the photo as shot (B)', asShotLabel: 'As shot',
-  detailLabel: '100 %', detailWaiting: 'Click the photo to choose the spot', zoomFit: 'Fit', zoomFitHint: 'Show the whole photo',
-  saveLook: 'Save look…', savedLook: (name) => `Look “${name}” saved`, lookName: 'Name', saveTitle: 'Save look', save: 'Save', browseLibrary: 'Library…',
+  detailLabel: '100 %', detailWaiting: 'Click the photo to choose the spot', zoomFit: 'Fit',
+  saveLook: 'Save look…', savedLook: (name) => `Look “${name}” saved`, lookName: 'Name', saveTitle: 'Save look', save: 'Save',
   applied: (name) => `“${name}” applied`,
   noteTexts: {
     range: (note) => `DR${note.from} limited to DR${note.to}: the photo was not taken with more.`,
@@ -189,7 +189,7 @@ export const en = {
   heifSpace: 'HEIF is only possible with the colour space sRGB.',
   asJpeg: 'JPEG for this photo', allAsJpeg: 'JPEG for all', clarityZero: 'Clarity 0', useSrgb: 'Use sRGB',
   developPhoto: 'Develop photo', developing: 'Developing…', developed: (file) => `${file} saved`, developFailed: 'Not saved',
-  applyTo: (count) => `Apply look to ${n(count, 'photo', 'photos')}…`, applyHint: 'Select several photos in the filmstrip with ⌘-click or ⇧-click',
+  applyTo: (count) => `Develop ${n(count, 'selected photo', 'selected photos')} like this…`, applyHint: 'Select more photos in the filmstrip to give them the same look',
   batchTitle: (count) => `Develop ${n(count, 'photo', 'photos')}`, batchLead: 'All of them get this look. The camera develops them one after the other.',
   batchStart: 'Develop', batchRunning: 'Developing photos', batchNote: 'Please do not switch the camera off or unplug the cable.',
   batchCancelling: 'Completing the current photo…',
@@ -198,7 +198,7 @@ export const en = {
   chipLook: 'Look changed', chipDone: 'Developed', chipFail: 'Failed',
   close: 'Back',
   libraryLead: 'Ready-made looks as a starting point. Try one on a photo, adjust it, save it.',
-  myLooks: 'My looks', recipes: 'Recipes', noLooks: 'No looks of your own yet. Save one in “Develop” with “Save look…” or here from a recipe.',
+  myLooks: 'My looks', recipes: 'Recipes', noLooks: 'No looks of your own yet. Save one in the photo lab with “Save look…” or here from a recipe.',
   allTags: 'All', noRecipes: 'No recipe matches this filter.',
   importLooks: 'Import…', exportLooks: 'Export…', imported: (count) => (count ? `${n(count, 'look', 'looks')} imported` : 'All looks were already there'), importFailed: 'This file does not contain valid looks.', exported: 'Looks exported',
   tryOn: 'Try on this photo', tryOnHint: 'Open a card or folder with RAW files first', addToMine: 'Save to my looks', sendToCamera: 'Send to camera…',
@@ -210,5 +210,5 @@ export const en = {
     portrait: 'Portrait', street: 'Street', landscape: 'Landscape', night: 'Night', warm: 'Warm', cool: 'Cool', muted: 'Muted', punchy: 'Punchy', soft: 'Soft',
     cinematic: 'Cinematic', travel: 'Travel', everyday: 'Everyday', summer: 'Summer', overcast: 'Overcast', bw: 'Black and white',
   },
-  kDevelop: 'Develop in the camera', kLibrary: 'Recipe library', kBefore: 'Show before (Develop, hold)',
+  kDevelop: 'Develop in the camera', kLibrary: 'Recipe library', kBefore: 'Show before (photo lab, hold)',
 };
