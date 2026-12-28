@@ -205,6 +205,7 @@ export type History = Record<'upload' | 'backup', Record<string, string[]>>;
 /** Why the camera cannot be used, or did not do what it was asked for. The helper's own codes, then those of the app. */
 export type DevelopErrorCode =
   | 'apps' | 'busy' | 'noCamera' | 'severalCameras' | 'open' | 'model' | 'firmware' | 'mode' | 'raf' | 'photo' | 'disk' | 'refused' | 'timeout' | 'camera' | 'lost'
+  | 'leftover' | 'rejected' | 'result'
   | 'space' | 'folder' | 'helper' | 'platform' | 'screenshot';
 
 /** Errors reach the page as data. Any other error of the system passes its own code on. */

@@ -10,12 +10,13 @@
     "exactOptionalPropertyTypes": true,
     "noImplicitOverride": true,
     "noFallthroughCasesInSwitch": true,
+    // A declared field is only a type. The constructors assign what exists.
+    "useDefineForClassFields": false,
     "isolatedModules": true,
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
-    "noCheck": true,
     "sourceMap": true
   }
 }

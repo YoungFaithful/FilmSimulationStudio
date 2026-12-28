@@ -10,20 +10,27 @@ const MAX_META_BYTES = 4 * 1024 * 1024;
 const MAX_JPEG_BYTES = 32 * 1024 * 1024;
 const MAX_EXTENTS = 4096;
 
+type Read = (offset: number, length: number) => Buffer | Promise<Buffer>;
+interface Box { type: string; data: Buffer }
+interface Extent { offset: number; length: number }
+export interface EmbeddedJpeg {
+  data: Buffer;
+  width: number;
+  height: number;
+  /** 0, 90, 180 or 270 */
+  rotation: number;
+}
+
 /**
  * Smallest embedded JPEG whose long edge is at least `minLongEdge`, else the largest one.
  * `width`/`height` are those of the stored JPEG; `rotation` (degrees clockwise) must still be applied.
  *
  * Returns null instead of throwing for anything unexpected, so the caller can fall back to another decoder.
- *
- * @param {string} file
- * @param {number} minLongEdge
- * @returns {Promise<{ data: Buffer, width: number, height: number, rotation: 0|90|180|270 } | null>}
  */
-function readEmbeddedJpeg(file, minLongEdge) {
+function readEmbeddedJpeg(file: string, minLongEdge: number): Promise<EmbeddedJpeg | null> {
   return readOrNull(file, async (handle, fileSize) => {
     const head = await readExactly(handle, 0, Math.min(HEAD_BYTES, fileSize));
-    const read = (offset, length) =>
+    const read: Read = (offset, length) =>
       (offset + length <= head.length ? head.subarray(offset, offset + length) : readExactly(handle, offset, length));
     const { rotation, thumbs } = parseMeta(await readMetaBox(head, fileSize, read));
     thumbs.sort((a, b) => a.longEdge - b.longEdge);
@@ -36,7 +43,7 @@ function readEmbeddedJpeg(file, minLongEdge) {
 }
 
 /** Contents of the top-level `meta` box. `head` is the start of the file, `read` returns any part of it. */
-async function readMetaBox(head, fileSize, read) {
+async function readMetaBox(head: Buffer, fileSize: number, read: Read) {
   if (head.toString('latin1', 4, 8) !== 'ftyp') throw new Error('not an ISOBMFF file');
   let pos = 0;
   while (pos + 16 <= head.length) {
@@ -52,7 +59,7 @@ async function readMetaBox(head, fileSize, read) {
 }
 
 /** Box header at `pos`. `start`/`end` delimit the payload. `limit` is where the enclosing box ends. */
-function boxHeader(buf, pos, limit) {
+function boxHeader(buf: Buffer, pos: number, limit: number) {
   let size = buf.readUInt32BE(pos);
   const type = buf.toString('latin1', pos + 4, pos + 8);
   let start = pos + 8;
@@ -68,8 +75,8 @@ function boxHeader(buf, pos, limit) {
 }
 
 /** Payloads of all child boxes in order. */
-function childBoxes(buf, from = 0) {
-  const boxes = [];
+function childBoxes(buf: Buffer, from = 0) {
+  const boxes: Box[] = [];
   let pos = from;
   while (pos + 8 <= buf.length) {
     const { type, start, end } = boxHeader(buf, pos, buf.length);
@@ -80,7 +87,7 @@ function childBoxes(buf, from = 0) {
 }
 
 /** Payload of the first box of this type; a missing one makes the whole file "unknown". */
-function dataOf(boxes, type) {
+function dataOf(boxes: Box[], type: string) {
   const box = boxes.find((b) => b.type === type);
   if (!box) throw new Error(`no ${type} box`);
   return box.data;
@@ -88,9 +95,12 @@ function dataOf(boxes, type) {
 
 /** Sequential big-endian reader; reading past the end throws, which makes the whole file "unknown". */
 class Reader {
-  constructor(buf, pos = 0) { this.buf = buf; this.pos = pos; }
+  buf: Buffer;
+  pos: number;
 
-  uint(bytes) {
+  constructor(buf: Buffer, pos = 0) { this.buf = buf; this.pos = pos; }
+
+  uint(bytes: number) {
     if (bytes === 0) return 0;
     const value = bytes === 8 ? Number(this.buf.readBigUInt64BE(this.pos)) : this.buf.readUIntBE(this.pos, bytes);
     this.pos += bytes;
@@ -101,7 +111,7 @@ class Reader {
   versionAndFlags() { return { version: this.uint(1), flags: this.uint(3) }; }
 }
 
-function parseMeta(meta) {
+function parseMeta(meta: Buffer) {
   const boxes = childBoxes(meta, 4); // 4 = version and flags
   const pitm = new Reader(dataOf(boxes, 'pitm'));
   const primary = pitm.uint(pitm.versionAndFlags().version === 0 ? 2 : 4);
@@ -112,16 +122,16 @@ function parseMeta(meta) {
     .filter((id) => types.get(id) === 'jpeg' && locations.has(id))
     .map((id) => {
       const ispe = dataOf(properties(id), 'ispe');
-      return { longEdge: Math.max(ispe.readUInt32BE(4), ispe.readUInt32BE(8)), extents: locations.get(id) };
+      return { longEdge: Math.max(ispe.readUInt32BE(4), ispe.readUInt32BE(8)), extents: locations.get(id)! };
     });
   return { rotation: parseRotation(properties(primary)), thumbs };
 }
 
 /** Item id -> item type ('grid', 'hvc1', 'jpeg', ...) */
-function parseIinf(buf) {
+function parseIinf(buf: Buffer) {
   const r = new Reader(buf);
   r.uint(r.versionAndFlags().version === 0 ? 2 : 4); // entry count, implied by the boxes
-  const types = new Map();
+  const types = new Map<number, string>();
   for (const { type, data } of childBoxes(buf, r.pos)) {
     if (type !== 'infe') continue;
     const e = new Reader(data);
@@ -135,7 +145,7 @@ function parseIinf(buf) {
 }
 
 /** Item id -> [{ offset, length }] in the file. Items stored any other way are left out. */
-function parseIloc(buf) {
+function parseIloc(buf: Buffer) {
   const r = new Reader(buf);
   const { version } = r.versionAndFlags();
   const sizes = r.uint(2);
@@ -145,14 +155,14 @@ function parseIloc(buf) {
   const baseSize = (sizes >> 4) & 15;
   const indexSize = version > 0 ? sizes & 15 : 0;
   const count = r.uint(version < 2 ? 2 : 4);
-  const items = new Map();
+  const items = new Map<number, Extent[]>();
   let total = 0;
   for (let i = 0; i < count; i++) {
     const id = r.uint(version < 2 ? 2 : 4);
     const constructionMethod = version > 0 ? r.uint(2) & 15 : 0;
     const dataReference = r.uint(2);
     const base = r.uint(baseSize);
-    const extents = [];
+    const extents: Extent[] = [];
     const extentCount = r.uint(2);
     total += extentCount;
     if (total > MAX_EXTENTS) throw new Error('too many extents');
@@ -167,9 +177,9 @@ function parseIloc(buf) {
 }
 
 /** Ids of the items declared as thumbnails of the primary picture. */
-function parseThumbRefs(buf, primary) {
+function parseThumbRefs(buf: Buffer, primary: number) {
   const idSize = new Reader(buf).versionAndFlags().version === 0 ? 2 : 4;
-  const ids = [];
+  const ids: number[] = [];
   for (const { type, data } of childBoxes(buf, 4)) {
     if (type !== 'thmb') continue;
     const r = new Reader(data);
@@ -181,10 +191,10 @@ function parseThumbRefs(buf, primary) {
 }
 
 /** Returns a lookup: item id -> its property boxes. */
-function parseIprp(buf) {
+function parseIprp(buf: Buffer) {
   const boxes = childBoxes(buf);
   const container = childBoxes(dataOf(boxes, 'ipco'));
-  const byItem = new Map();
+  const byItem = new Map<number, Box[]>();
   for (const { data } of boxes.filter((b) => b.type === 'ipma')) {
     const r = new Reader(data);
     const { version, flags } = r.versionAndFlags();
@@ -202,11 +212,11 @@ function parseIprp(buf) {
       byItem.set(id, list);
     }
   }
-  return (id) => byItem.get(id) || [];
+  return (id: number) => byItem.get(id) || [];
 }
 
 /** Clockwise rotation of the primary picture. The previews themselves carry no orientation. */
-function parseRotation(properties) {
+function parseRotation(properties: Box[]) {
   // Our result cannot express mirroring; better let the fallback decoder handle such a file.
   if (properties.some((p) => p.type === 'imir')) throw new Error('mirrored picture');
   const irot = properties.find((p) => p.type === 'irot');
@@ -214,10 +224,10 @@ function parseRotation(properties) {
   return (360 - counterClockwise) % 360;
 }
 
-async function readItem(extents, fileSize, read) {
+async function readItem(extents: Extent[], fileSize: number, read: Read) {
   const total = extents.reduce((sum, e) => sum + e.length, 0);
   if (!total || total > MAX_JPEG_BYTES) throw new Error('implausible preview size');
-  const parts = [];
+  const parts: Buffer[] = [];
   for (const { offset, length } of extents) {
     if (offset + length > fileSize) throw new Error('preview outside the file');
     parts.push(await read(offset, length));

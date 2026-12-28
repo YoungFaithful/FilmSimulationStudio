@@ -4,12 +4,14 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import type { Source } from '../shared/types.js';
+
 const execFile = promisify(childProcess.execFile);
 
-/** @returns {Promise<{ path: string, name: string, isCard: boolean }[]>} cards first */
-async function listSources() {
+/** Cards first. */
+async function listSources(): Promise<Source[]> {
   const sources = process.platform === 'win32' ? await windowsDrives() : await mountedIn(mountParents());
-  return sources.sort((a, b) => b.isCard - a.isCard || a.name.localeCompare(b.name));
+  return sources.sort((a, b) => Number(b.isCard) - Number(a.isCard) || a.name.localeCompare(b.name));
 }
 
 function mountParents() {
@@ -19,8 +21,8 @@ function mountParents() {
 }
 
 /** Real folders directly below the given ones. (/Volumes holds the system disk as a symlink, which is left out.) */
-async function mountedIn(parents) {
-  const found = [];
+async function mountedIn(parents: string[]) {
+  const found: Source[] = [];
   for (const parent of parents) {
     const entries = await fs.readdir(parent, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
@@ -38,20 +40,20 @@ async function windowsDrives() {
     const present = await fs.stat(root).then(() => true, () => false);
     return present && { path: root, name: `${letter}:`, isCard: await hasDcim(root) };
   }));
-  return drives.filter(Boolean);
+  return drives.filter((drive) => drive !== false);
 }
 
-const hasDcim = (dir) => fs.stat(path.join(dir, 'DCIM')).then((st) => st.isDirectory(), () => false);
+const hasDcim = (dir: string) => fs.stat(path.join(dir, 'DCIM')).then((st) => st.isDirectory(), () => false);
 
 /** Rejects when the drive is busy or `volume` is not a mounted drive. */
-async function eject(volume) {
+async function eject(volume: string) {
   const known = (await listSources()).find((s) => s.path === path.resolve(volume));
   if (!known) throw new Error(`Not a mounted drive: ${volume}`);
   await execFile(...ejectCommand(known.path));
 }
 
 /** Always program + argument list, never a shell line: a volume name can contain anything. */
-function ejectCommand(volume, platform = process.platform) {
+function ejectCommand(volume: string, platform: NodeJS.Platform = process.platform): [program: string, args: string[]] {
   if (platform === 'darwin') return ['diskutil', ['eject', volume]];
   if (platform !== 'win32') return ['gio', ['mount', '--eject', volume]];
   const letter = /^([A-Z]):\\?$/i.exec(volume)?.[1];

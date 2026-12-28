@@ -1,16 +1,22 @@
 /** Looks the user saved, kept in the app's user data. Names are unique; everything that comes from outside is checked. */
 import { randomUUID } from 'node:crypto';
-import { cleanLook } from './look.mjs';
+import type { SavedLook } from '../shared/types.js';
+import { cleanLook, type Look } from './look.mjs';
 
 const FORMAT = 'FilmSimulationStudio looks';
 const MAX_NAME = 60;
 const MAX_LOOKS = 1000;
 
-/** @param {{ data: object, changed: () => void }} file JSON store holding { looks: { id, name, look, created }[], unreadable?: any[] } */
-function createLooks(file) {
-  const looks = [];
-  const unreadable = []; // single damaged entries are set aside instead of refusing to start
-  for (const entry of [file.data.looks, file.data.unreadable].filter(Array.isArray).flat()) {
+/** The JSON store with the looks. `unreadable` holds damaged entries, whatever they are. */
+export interface LooksFile {
+  data: { looks?: SavedLook[]; unreadable?: unknown[] | undefined };
+  changed(): void;
+}
+
+function createLooks(file: LooksFile) {
+  const looks: SavedLook[] = [];
+  const unreadable: unknown[] = []; // single damaged entries are set aside instead of refusing to start
+  for (const entry of [file.data.looks, file.data.unreadable].filter(Array.isArray).flat() as SavedLook[]) {
     try {
       looks.push({ id: String(entry.id), name: cleanName(entry.name), look: cleanLook(entry.look), created: Number(entry.created) || 0 });
     } catch {
@@ -18,20 +24,20 @@ function createLooks(file) {
     }
   }
   Object.assign(file.data, { looks, unreadable: unreadable.length ? unreadable : undefined });
-  const find = (id) => {
+  const find = (id: string) => {
     const found = looks.find((l) => l.id === id);
     if (!found) throw new Error('This look no longer exists');
     return found;
   };
-  const add = (name, look) => {
+  const add = (name: string, look: Look) => {
     if (looks.length >= MAX_LOOKS) throw new Error('Too many looks');
     const entry = { id: randomUUID(), name: freeName(cleanName(name)), look: cleanLook(look), created: Date.now() };
     looks.push(entry);
     return entry;
   };
-  const isTaken = (name, among) => among.some((l) => l.name.toLowerCase() === name.toLowerCase());
+  const isTaken = (name: string, among: SavedLook[]) => among.some((l) => l.name.toLowerCase() === name.toLowerCase());
   /** "Harbour", "Harbour 2", ... so that saving never replaces another look. */
-  function freeName(name, except) {
+  function freeName(name: string, except?: SavedLook) {
     const others = looks.filter((l) => l !== except);
     for (let n = 1; ; n++) {
       const suffix = n === 1 ? '' : ` ${n}`;
@@ -43,27 +49,27 @@ function createLooks(file) {
 
   return {
     getLooks: () => structuredClone(looks),
-    saveLook(name, look) {
+    saveLook(name: string, look: Look) {
       const entry = add(name, look);
       file.changed();
       return structuredClone(entry);
     },
-    renameLook(id, name) {
+    renameLook(id: string, name: string) {
       const entry = find(id);
       entry.name = freeName(cleanName(name), entry);
       file.changed();
     },
-    deleteLook(id) {
+    deleteLook(id: string) {
       looks.splice(looks.indexOf(find(id)), 1);
       file.changed();
     },
-    /** @returns {string} text of a file for importLooks() */
+    /** Text of a file for importLooks() */
     exportLooks: () => `${JSON.stringify({ format: FORMAT, version: 1, looks: looks.map(({ name, look }) => ({ name, look })) }, null, 2)}\n`,
-    /** All or nothing. Looks that are already there under the same name are skipped. @returns {number} how many were added */
-    importLooks(text) {
-      const data = JSON.parse(text);
+    /** All or nothing. Looks that are already there under the same name are skipped. @returns how many were added */
+    importLooks(text: string) {
+      const data = JSON.parse(text) as { format?: unknown; looks?: unknown } | null;
       if (data?.format !== FORMAT || !Array.isArray(data.looks) || looks.length + data.looks.length > MAX_LOOKS) throw new Error('Not a file with looks');
-      const incoming = data.looks.map((l) => ({ name: cleanName(l?.name), look: cleanLook(l?.look) }));
+      const incoming = (data.looks as (Partial<SavedLook> | null)[]).map((l) => ({ name: cleanName(l?.name), look: cleanLook(l?.look) }));
       const fresh = incoming.filter((l) => !looks.some((own) => own.name === l.name && JSON.stringify(own.look) === JSON.stringify(l.look)));
       for (const { name, look } of fresh) add(name, look);
       if (fresh.length) file.changed();
@@ -72,7 +78,7 @@ function createLooks(file) {
   };
 }
 
-function cleanName(name) {
+function cleanName(name: unknown) {
   const clean = typeof name === 'string' ? name.replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, MAX_NAME).trim() : '';
   if (!clean) throw new TypeError('A look needs a name');
   return clean;

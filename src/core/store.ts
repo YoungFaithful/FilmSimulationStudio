@@ -6,15 +6,53 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createLooks } from './looks.js';
 import { wallClockToTime } from './wall-clock.js';
+import type { Dest, History, Mark, MarkChange, Marks, Meta, SavedLook, Settings } from '../shared/types.js';
+import type { CopiedJob } from './transfer.js';
+
+/** Where a finished copy is. */
+export interface CopyRecord {
+  dst: string;
+  sourceSize: number;
+  size: number;
+  /** Minutes by which the dates inside the copy were corrected. */
+  shiftMin: number;
+}
+/** [dest][key][file name on the source] */
+export type Copies = Partial<Record<Dest, Record<string, Record<string, CopyRecord>>>>;
+/** A picture developed from a photo and saved on this computer. */
+export interface DevelopedRecord { path: string; size: number; mtimeMs: number; look: string }
+
+/** Values per source folder and photo. */
+type PerRoot<T> = Record<string, Record<string, T>>;
+interface JsonFile<T extends object> {
+  data: T;
+  /** Notes that `data` changed; it is written a moment later. */
+  changed(): void;
+  flush(): Promise<void>;
+}
+/** The files in the order they are opened below. */
+type Files = [
+  settings: JsonFile<Partial<Settings>>,
+  marks: JsonFile<PerRoot<Mark>>,
+  history: JsonFile<Partial<Record<Dest, Record<string, string[]>>>>,
+  shifts: JsonFile<PerRoot<number>>,
+  copies: JsonFile<Copies>,
+  metaCache: JsonFile<Record<string, Meta>>,
+  looks: JsonFile<{ looks?: SavedLook[]; unreadable?: unknown[] | undefined }>,
+  developed: JsonFile<Record<string, DevelopedRecord[]>>,
+];
+export type Store = ReturnType<typeof createStore>;
 
 const WRITE_DELAY_MS = 200;
-const MARK_FLAGS = ['reject', 'keep', 'raw', 'edit']; // 'edit' is no longer set (until 0.2.0: hand-off to X RAW Studio), but still protects the RAW
+const MARK_FLAGS: (keyof Mark)[] = ['reject', 'keep', 'raw', 'edit']; // 'edit' is no longer set (until 0.2.0: hand-off to X RAW Studio), but still protects the RAW
 
-function createStore(dir) {
+type CopyToRecord = Pick<CopiedJob, 'dest' | 'key' | 'name' | 'dst' | 'size' | 'copySize' | 'shiftMin'>;
+
+function createStore(dir: string) {
   fs.mkdirSync(dir, { recursive: true });
-  const damaged = {};
-  const open = (name) => jsonFile(path.join(dir, `${name}.json`), (keptAs) => { damaged[name] = keptAs; });
-  const files = ['settings', 'marks', 'history', 'shifts', 'copies', 'meta-cache', 'looks', 'developed'].map(open);
+  const damaged: Record<string, string> = {};
+  const open = (name: string) => jsonFile(path.join(dir, `${name}.json`), (keptAs) => { damaged[name] = keptAs; });
+  const files = ['settings', 'marks', 'history', 'shifts', 'copies', 'meta-cache', 'looks', 'developed'].map(open) as Files;
   const [settings, marks, history, shifts, copies, metaCache, looks, developed] = files;
   refreshTimes(metaCache.data);
   dropFlatFormat(marks);
@@ -26,27 +64,27 @@ function createStore(dir) {
     damagedFiles: () => ({ ...damaged }),
 
     getSettings: () => ({ ...settings.data }),
-    setSettings(patch) {
+    setSettings(patch: Partial<Settings>) {
       Object.assign(settings.data, patch);
       settings.changed();
       return { ...settings.data };
     },
 
-    getMarks: (root) => ({ ...marks.data[root] }),
-    /** @param {string} root source folder @param {{ key: string, mark: object | null }[]} changes  null (or an empty mark) clears */
-    setMarks(root, changes) {
+    getMarks: (root: string): Marks => ({ ...marks.data[root] }),
+    /** @param root source folder @param changes  null (or an empty mark) clears */
+    setMarks(root: string, changes: MarkChange[]) {
       patchRoot(marks, root, changes.map(({ key, mark }) => [key, cleanMark(mark)]));
     },
 
     rawWantedCheck() {
-      const wanted = Object.values(marks.data).flatMap((ofRoot) => Object.keys(ofRoot).filter((key) => ofRoot[key].raw || ofRoot[key].edit));
+      const wanted = Object.values(marks.data).flatMap((ofRoot) => Object.keys(ofRoot).filter((key) => ofRoot[key]!.raw || ofRoot[key]!.edit));
       const keys = new Set(wanted.map(withoutFolder));
-      return (key) => keys.has(withoutFolder(key));
+      return (key: string) => keys.has(withoutFolder(key));
     },
 
-    /** { upload: { [key]: [fileName] }, backup: {...} } with the file names as on the source */
-    getHistory: () => ({ upload: {}, backup: {}, ...structuredClone(history.data) }),
-    addHistory(dest, key, fileNames) {
+    /** The file names are those on the source. */
+    getHistory: (): History => ({ upload: {}, backup: {}, ...structuredClone(history.data) }),
+    addHistory(dest: Dest, key: string, fileNames: string[]) {
       const byKey = (history.data[dest] ??= {});
       byKey[key] = [...new Set([...(byKey[key] || []), ...fileNames])];
       history.changed();
@@ -55,38 +93,37 @@ function createStore(dir) {
     /**
      * Records a finished copy: in the history, and where it is. A copy with a corrected time differs from its
      * original, so later plans cannot recognise it by its content and look it up here.
-     * @param {object} job as passed to onCopied by runPlan()
+     * @param job as passed to onCopied by runPlan()
      */
-    addCopy({ dest, key, name, dst, size, copySize, shiftMin = 0 }) {
+    addCopy({ dest, key, name, dst, size, copySize, shiftMin = 0 }: CopyToRecord) {
       store.addHistory(dest, key, [name]);
       const byKey = (copies.data[dest] ??= {});
       (byKey[key] ??= {})[name] = { dst, sourceSize: size, size: copySize, shiftMin };
       copies.changed();
     },
-    /** { [dest]: { [key]: { [file name on the source]: { dst, sourceSize, size, shiftMin } } } } */
     getCopies: () => structuredClone(copies.data),
 
-    /** { [key]: [{ path, size, mtimeMs, look }] }: pictures developed from a photo and saved on this computer */
+    /** By photo key. The live object, not a copy: treat as read-only. */
     getDeveloped: () => developed.data,
-    addDeveloped(key, { path: file, size, mtimeMs, look }) {
+    addDeveloped(key: string, { path: file, size, mtimeMs, look }: DevelopedRecord) {
       const others = (developed.data[key] || []).filter((d) => d.path !== file);
       developed.data[key] = [...others, { path: file, size, mtimeMs, look }];
       developed.changed();
     },
 
-    /** { [key]: minutes }, corrections of the camera clock in one source folder */
-    getShifts: (root) => ({ ...shifts.data[root] }),
-    /** @param {string} root source folder @param {{ key: string, minutes: number | null }[]} changes  0 or null clears */
-    setShifts(root, changes) {
+    /** Minutes by photo key, corrections of the camera clock in one source folder */
+    getShifts: (root: string): Record<string, number> => ({ ...shifts.data[root] }),
+    /** @param root source folder @param changes  0 or null clears */
+    setShifts(root: string, changes: { key: string; minutes: number | null }[]) {
       for (const { minutes } of changes) {
         if (minutes !== null && !Number.isInteger(minutes)) throw new TypeError(`Not a number of minutes: ${minutes}`);
       }
       patchRoot(shifts, root, changes.map(({ key, minutes }) => [key, minutes]));
     },
 
-    /** { [key]: Meta }. The live object, not a copy: treat as read-only. */
+    /** By photo key. The live object, not a copy: treat as read-only. */
     getMetaCache: () => metaCache.data,
-    putMeta(key, meta) {
+    putMeta(key: string, meta: Meta) {
       metaCache.data[key] = meta;
       metaCache.changed();
     },
@@ -100,21 +137,21 @@ function createStore(dir) {
 }
 
 /** `time` belongs to the time zone the computer was in when it was cached, so it is derived again on start. */
-function refreshTimes(cache) {
+function refreshTimes(cache: Record<string, Meta>) {
   for (const [key, meta] of Object.entries(cache)) {
     if (meta.wallClock) meta.time = wallClockToTime(meta.wallClock);
     else if (meta.time !== undefined) delete cache[key]; // unknown origin: read the photo again
   }
 }
 
-const withoutFolder = (key) => /^.*?\|\d+\|-?\d+/.exec(key)?.[0] ?? key;
+const withoutFolder = (key: string) => /^.*?\|\d+\|-?\d+/.exec(key)?.[0] ?? key;
 
-function dropFlatFormat(file) {
+function dropFlatFormat(file: JsonFile<Record<string, unknown>>) {
   if (!Object.keys(file.data).every((root) => path.isAbsolute(root))) file.data = {};
 }
 
 /** Sets the values of one source folder; an empty value clears, and a folder without values disappears. */
-function patchRoot(file, root, entries) {
+function patchRoot<T>(file: JsonFile<PerRoot<T>>, root: string, entries: [key: string, value: T | null][]) {
   const ofRoot = (file.data[root] ??= {});
   for (const [key, value] of entries) {
     if (value) ofRoot[key] = value;
@@ -125,26 +162,26 @@ function patchRoot(file, root, entries) {
 }
 
 /** Keeps known flags only. A contradictory mark counts as "keep": when in doubt, do not delete. */
-function cleanMark(mark) {
-  const clean = Object.fromEntries(MARK_FLAGS.filter((f) => mark?.[f] === true).map((f) => [f, true]));
+function cleanMark(mark: Mark | null): Mark | null {
+  const clean: Mark = Object.fromEntries(MARK_FLAGS.filter((f) => mark?.[f] === true).map((f) => [f, true]));
   if (clean.keep) delete clean.reject;
   return Object.keys(clean).length ? clean : null;
 }
 
-function jsonFile(file, onDamaged) {
-  let timer = null;
+function jsonFile<T extends object>(file: string, onDamaged: (keptAs: string) => void): JsonFile<T> {
+  let timer: NodeJS.Timeout | null = null;
   let dirty = false;
-  let writing = Promise.resolve();
+  let writing: Promise<void> = Promise.resolve();
 
-  const self = {
-    data: load(file, onDamaged),
+  const self: JsonFile<T> = {
+    data: load(file, onDamaged) as T,
     changed() {
       dirty = true;
       // A failed background write keeps the data dirty: the next change or flush() tries again.
       timer ??= setTimeout(() => self.flush().catch(() => {}), WRITE_DELAY_MS);
     },
     flush() {
-      clearTimeout(timer);
+      clearTimeout(timer!);
       timer = null;
       // One write at a time, otherwise an older state could overwrite a newer one.
       writing = writing.catch(() => {}).then(async () => {
@@ -163,12 +200,12 @@ function jsonFile(file, onDamaged) {
   return self;
 }
 
-function load(file, onDamaged) {
-  let text;
+function load(file: string, onDamaged: (keptAs: string) => void): object {
+  let text: string;
   try {
     text = fs.readFileSync(file, 'utf8');
   } catch (err) {
-    if (err.code === 'ENOENT') return {};
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {};
     throw err; // e.g. no permission: starting empty would overwrite good data later
   }
   try {
@@ -182,7 +219,7 @@ function load(file, onDamaged) {
   return {};
 }
 
-async function writeAtomically(file, text) {
+async function writeAtomically(file: string, text: string) {
   const tmp = `${file}.tmp`;
   await fs.promises.writeFile(tmp, text, { flush: true }); // on disk before it replaces the old file
   await fs.promises.rename(tmp, file);

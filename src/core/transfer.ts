@@ -3,12 +3,15 @@
  *
  * This is the only module that removes photos. The single place where that happens is deleteFile().
  */
-import fs from 'node:fs/promises';
+import fs, { type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { constants } from 'node:fs';
 import { OLD_REJECTS_LIST } from './legacy.js';
 import { isInside, dayName, hashFile, unlessMissing, DESTS } from './plan.js';
 import { totalSize } from './scan.js';
+import type { Stats } from 'node:fs';
+import type { Progress, RunResult, SkipReason } from '../shared/types.js';
+import type { Delete, Fsp, Job, Plan } from './plan.js';
 
 // In each kept-rejects folder, one JSON line per file this app put there:
 // { name, since: 'YYYY-MM-DD', size, mtimeMs }.
@@ -17,32 +20,50 @@ const REJECTS_LIST = '.filmsimulationstudio-rejects';
 const KEEP_REJECTS_DAYS = 30;
 const DAY = /^\d{4}-\d\d-\d\d$/;
 
-/**
- * @param {object} plan from buildPlan()
- * @param {object} params
- * @param {string} params.root           the scanned source folder; nothing outside of it is ever deleted
- * @param {boolean} params.allowDelete   must be exactly `true` for anything to be deleted
- * @param {(p: { phase: 'copy'|'delete', filesDone: number, filesTotal: number, bytesDone: number,
- *               bytesTotal: number, file: string }) => void} [params.onProgress]
- * @param {AbortSignal} [params.signal]  checked between files
- * @param {(job: object) => void | Promise<void>} [params.onCopied]
- *        after each verified copy, also when it turned out to exist already; pass the job on to store.addCopy().
- *        The job has `copySize` added, and `shiftMin` only if the correction really is in the copy
- * @param {(file: string, minutes: number) => Promise<void>} [params.shiftDates]
- *        corrects the dates inside a file (see meta.js); required as soon as the plan holds a job with `shiftMin`
- * @param {Date} [params.now]            the day from which kept rejects are counted
- * @param {object} [params.io]           replaces functions of node:fs/promises, for fault injection in tests
- *
- * @returns result with
- *   copied, skipped, deleted: number of files;
- *   failed: [{ path, error }];
- *   deleteSkipped: [{ path, reason }], a rejected photo at most once, with the file that stood in the way; reason = outsideSource | missing | notAFile | changed | readOnly | noCopy |
- *     error:<code>;
- *   deletedKeys: rejected photos that are completely gone (a kept photo that only lost its RAW is not listed);
- *   aborted
- */
-async function runPlan(plan, { root, allowDelete, onProgress, signal, onCopied, beforeDelete, shiftDates, now = new Date(), io = {} }) {
-  const run = {
+/** A finished copy. `shiftMin` is only set if the correction really is in the copy. */
+export type CopiedJob = Job & { copySize: number };
+
+export interface RunParams {
+  /** The scanned source folder; nothing outside of it is ever deleted. */
+  root: string;
+  /** Must be exactly `true` for anything to be deleted. */
+  allowDelete?: boolean;
+  onProgress?: (p: Progress) => void;
+  /** Checked between files. */
+  signal?: AbortSignal;
+  /** After each verified copy, also when it turned out to exist already; pass the job on to store.addCopy(). */
+  onCopied?: (job: CopiedJob) => void | Promise<void>;
+  /** Called once everything is copied. Nothing is deleted when it fails. */
+  beforeDelete?: () => unknown;
+  /** Corrects the dates inside a file (see meta.ts); required as soon as the plan holds a job with `shiftMin`. */
+  shiftDates?: ShiftDates;
+  /** The day from which kept rejects are counted. */
+  now?: Date;
+  /** Replaces functions of node:fs/promises, for fault injection in tests. */
+  io?: Partial<Fsp>;
+}
+type ShiftDates = (file: string, minutes: number) => Promise<void>;
+
+/** What the functions below share during one run. */
+interface Run {
+  fsp: Fsp;
+  root: string;
+  signal: AbortSignal | undefined;
+  onCopied: RunParams['onCopied'] | undefined;
+  shiftDates: ShiftDates | undefined;
+  today: string;
+  progress: (p: Progress) => void;
+  verifiedRejects: Set<string>;
+  result: RunResult;
+}
+/** Entry of the list in a kept-rejects folder. Size and time are missing in lists of early versions. */
+interface KeptReject { since: string; size?: number | undefined; mtimeMs?: number | undefined }
+
+/** @param plan from buildPlan() */
+async function runPlan(
+  plan: Plan, { root, allowDelete, onProgress, signal, onCopied, beforeDelete, shiftDates, now = new Date(), io = {} }: RunParams,
+): Promise<RunResult> {
+  const run: Run = {
     fsp: { ...fs, ...io },
     root,
     signal,
@@ -57,7 +78,7 @@ async function runPlan(plan, { root, allowDelete, onProgress, signal, onCopied, 
     },
   };
   const { result } = run;
-  const fail = (file, error) => {
+  const fail = (file: string, error: string) => {
     result.failed.push({ path: file, error });
     return result;
   };
@@ -73,7 +94,7 @@ async function runPlan(plan, { root, allowDelete, onProgress, signal, onCopied, 
   try {
     await removeStaleParts(plan.jobs, root, run.fsp);
   } catch (err) {
-    return fail(root, err.message);
+    return fail(root, (err as Error).message);
   }
   await copyAll(plan.jobs, run);
   if (allowDelete === true && result.failed.length === 0 && !result.aborted) {
@@ -81,7 +102,7 @@ async function runPlan(plan, { root, allowDelete, onProgress, signal, onCopied, 
       // When the history cannot be written something is wrong with this computer's disk: also a reason not to delete.
       await beforeDelete?.();
     } catch (err) {
-      return fail('', err.message);
+      return fail('', (err as Error).message);
     }
     await deleteAll(plan.deletes, run);
   }
@@ -89,19 +110,19 @@ async function runPlan(plan, { root, allowDelete, onProgress, signal, onCopied, 
 }
 
 /** True when the run has to stop; remembers it in the result. */
-function shouldStop({ signal, result }) {
+function shouldStop({ signal, result }: Run) {
   if (signal?.aborted) result.aborted = true;
   return result.aborted;
 }
 
 // ---------------------------------------------------------------- copying
 
-const partOf = (job) => `${job.dst}.part`;
+const partOf = (job: Job) => `${job.dst}.part`;
 /** ExifTool writes the corrected file under this name before it replaces the .part file. */
-const exiftoolTempOf = (job) => `${partOf(job)}_exiftool_tmp`;
+const exiftoolTempOf = (job: Job) => `${partOf(job)}_exiftool_tmp`;
 
 /** Removes what a crashed run left at exactly the names this run is going to use. */
-async function removeStaleParts(jobs, root, fsp) {
+async function removeStaleParts(jobs: Job[], root: string, fsp: Fsp) {
   const realRoot = await fsp.realpath(root);
   for (const part of jobs.flatMap((job) => [partOf(job), exiftoolTempOf(job)])) {
     const st = await fsp.lstat(part).catch(() => null);
@@ -112,13 +133,13 @@ async function removeStaleParts(jobs, root, fsp) {
   }
 }
 
-async function copyAll(jobs, run) {
+async function copyAll(jobs: Job[], run: Run) {
   const { result } = run;
   const bytesTotal = totalSize(jobs);
   let bytesBefore = 0;
   for (const [index, job] of jobs.entries()) {
     if (shouldStop(run)) return;
-    const report = (filesDone, bytesOfFile) => run.progress({
+    const report = (filesDone: number, bytesOfFile: number) => run.progress({
       phase: 'copy', filesDone, filesTotal: jobs.length, bytesDone: bytesBefore + bytesOfFile, bytesTotal, file: job.name,
     });
     report(index, 0);
@@ -129,7 +150,7 @@ async function copyAll(jobs, run) {
       if (outcome === 'copied') result.copied += 1;
       else if (!job.verifyOnly) result.skipped += 1; // verifyOnly jobs are already in the plan's skipped count
     } catch (err) {
-      result.failed.push({ path: job.src, error: err.message });
+      result.failed.push({ path: job.src, error: (err as Error).message });
     }
     bytesBefore += job.size;
     report(index + 1, 0);
@@ -137,18 +158,17 @@ async function copyAll(jobs, run) {
   shouldStop(run); // aborting during the last copy must still prevent the deletion
 }
 
-async function describeCopy(job, outcome, fsp) {
+async function describeCopy(job: Job, outcome: 'copied' | 'existed', fsp: Fsp): Promise<CopiedJob> {
   const { shiftMin, ...rest } = job;
   const copy = { ...rest, copySize: (await fsp.lstat(job.dst)).size };
   // A file that existed was found identical to the original, so it holds the uncorrected time.
   return shiftMin && outcome === 'copied' ? { ...copy, shiftMin } : copy;
 }
 
-/**
- * Copies one file so that the final name only ever appears with complete, verified content.
- * @returns {Promise<'copied' | 'existed'>}
- */
-async function copyVerified(job, { fsp, root, today, shiftDates }, onBytes) {
+/** Copies one file so that the final name only ever appears with complete, verified content. */
+async function copyVerified(
+  job: Job, { fsp, root, today, shiftDates }: Run, onBytes: (bytes: number) => void,
+): Promise<'copied' | 'existed'> {
   const folder = path.dirname(job.dst);
   await fsp.mkdir(folder, { recursive: true });
   if (isInside(await fsp.realpath(root), await fsp.realpath(folder))) throw new Error(`Destination lies on the source: ${folder}`);
@@ -169,7 +189,7 @@ async function copyVerified(job, { fsp, root, today, shiftDates }, onBytes) {
   const part = partOf(job);
   const target = await fsp.open(part, 'wx');
   try {
-    let expected;
+    let expected: string;
     try {
       expected = await copyInto(target, job, fsp, onBytes);
       await target.utimes(new Date(), new Date(job.mtimeMs));
@@ -178,7 +198,7 @@ async function copyVerified(job, { fsp, root, today, shiftDates }, onBytes) {
       await target.close();
     }
     if ((await hashFile(part, fsp)) !== expected) throw new Error('The copy differs from the original');
-    if (job.shiftMin) await correctTime(part, job, fsp, shiftDates);
+    if (job.shiftMin) await correctTime(part, job, fsp, shiftDates!);
     await publish(part, job.dst, fsp);
   } catch (err) {
     // `part` was created by this very call: 'wx' refuses existing files.
@@ -193,27 +213,27 @@ async function copyVerified(job, { fsp, root, today, shiftDates }, onBytes) {
 }
 
 /** Changes the verified copy, never the original. shiftDates checks its own result. */
-async function correctTime(part, job, fsp, shiftDates) {
-  await shiftDates(part, job.shiftMin);
+async function correctTime(part: string, job: Job, fsp: Fsp, shiftDates: ShiftDates) {
+  await shiftDates(part, job.shiftMin!);
   const handle = await fsp.open(part, 'r+'); // the file was replaced, so it has to be synced again
   try {
-    await handle.utimes(new Date(), new Date(job.correctedTime));
+    await handle.utimes(new Date(), new Date(job.correctedTime!));
     await handle.sync();
   } finally {
     await handle.close();
   }
 }
 
-async function listReject(file, since, fsp) {
+async function listReject(file: string, since: string, fsp: Fsp) {
   const { size, mtimeMs } = await fsp.lstat(file);
   const entry = { name: path.basename(file), since, size, mtimeMs };
   await fsp.appendFile(path.join(path.dirname(file), REJECTS_LIST), `${JSON.stringify(entry)}\n`);
 }
 
-const isUnchanged = (entry, st) => st.isFile() && st.size === entry.size && st.mtimeMs === entry.mtimeMs;
+const isUnchanged = (entry: KeptReject, st: Stats) => st.isFile() && st.size === entry.size && st.mtimeMs === entry.mtimeMs;
 
 /** Streams the source into `target` and returns the SHA-256 of what was read. */
-function copyInto(target, job, fsp, onBytes) {
+function copyInto(target: FileHandle, job: Job, fsp: Fsp, onBytes: (bytes: number) => void) {
   let total = 0;
   return hashFile(job.src, fsp, async (chunk) => {
     await writeFully(target, chunk);
@@ -226,7 +246,7 @@ function copyInto(target, job, fsp, onBytes) {
   });
 }
 
-async function writeFully(handle, chunk) {
+async function writeFully(handle: FileHandle, chunk: Buffer) {
   let done = 0;
   while (done < chunk.length) {
     const { bytesWritten } = await handle.write(chunk, done, chunk.length - done);
@@ -239,11 +259,11 @@ async function writeFully(handle, chunk) {
  * that appeared in the meantime, link() refuses to. exFAT and many network drives have no hard links: there a
  * check right before rename() has to do.
  */
-async function publish(part, dst, fsp) {
+async function publish(part: string, dst: string, fsp: Fsp) {
   try {
     await fsp.link(part, dst);
   } catch (err) {
-    if (err.code === 'EEXIST' || (await unlessMissing(fsp.lstat(dst)))) throw new Error(`Appeared during the copy: ${dst}`);
+    if ((err as NodeJS.ErrnoException).code === 'EEXIST' || (await unlessMissing(fsp.lstat(dst)))) throw new Error(`Appeared during the copy: ${dst}`);
     await fsp.rename(part, dst);
     return;
   }
@@ -251,8 +271,8 @@ async function publish(part, dst, fsp) {
 }
 
 /** Makes the new directory entry survive a power cut. Not possible on Windows and some network drives. */
-async function syncFolder(folder, fsp) {
-  let handle;
+async function syncFolder(folder: string, fsp: Fsp) {
+  let handle: FileHandle | undefined;
   try {
     handle = await fsp.open(folder, 'r');
     await handle.sync();
@@ -261,14 +281,14 @@ async function syncFolder(folder, fsp) {
   }
 }
 
-async function isSameFile(a, b, fsp) {
+async function isSameFile(a: string, b: string, fsp: Fsp) {
   const [first, second] = [await fsp.stat(a, { bigint: true }), await fsp.stat(b, { bigint: true })];
   return first.dev === second.dev && first.ino === second.ino;
 }
 
 // ---------------------------------------------------------------- deleting
 
-async function deleteAll(deletes, run) {
+async function deleteAll(deletes: Delete[], run: Run) {
   const { result } = run;
   const bytesTotal = totalSize(deletes);
   let filesDone = 0;
@@ -277,11 +297,11 @@ async function deleteAll(deletes, run) {
     if (shouldStop(run)) return;
     const problem = await deletePhoto(group, run);
     if (problem) result.deleteSkipped.push(problem);
-    else if (group[0].reason === 'reject') result.deletedKeys.push(group[0].key);
+    else if (group[0]!.reason === 'reject') result.deletedKeys.push(group[0]!.key);
     filesDone += group.length;
     bytesDone += totalSize(group);
     run.progress({
-      phase: 'delete', filesDone, filesTotal: deletes.length, bytesDone, bytesTotal, file: path.basename(group[0].path),
+      phase: 'delete', filesDone, filesTotal: deletes.length, bytesDone, bytesTotal, file: path.basename(group[0]!.path),
     });
   }
 }
@@ -289,9 +309,9 @@ async function deleteAll(deletes, run) {
 /**
  * Deletes all files of a photo or none: half a pair would come back as a new, unmarked photo. So every file is
  * checked before the first one goes. What remains is a drive that fails between two files; then we stop there.
- * @returns {Promise<{ path: string, reason: string } | null>} what stood in the way
+ * @returns what stood in the way
  */
-async function deletePhoto(files, run) {
+async function deletePhoto(files: Delete[], run: Run): Promise<{ path: string; reason: SkipReason } | null> {
   for (const step of [findObstacle, deleteFile]) {
     for (const item of files) {
       const reason = await step(item, run).catch(reasonOf);
@@ -302,7 +322,7 @@ async function deletePhoto(files, run) {
 }
 
 /** Deletes one file for good, or returns why not. Checks again, so nothing gets between check and unlink. */
-async function deleteFile(item, run) {
+async function deleteFile(item: Delete, run: Run): Promise<SkipReason | null> {
   const obstacle = await findObstacle(item, run);
   if (obstacle) return obstacle;
   await run.fsp.unlink(item.path);
@@ -310,14 +330,14 @@ async function deleteFile(item, run) {
   return null;
 }
 
-function reasonOf(err) {
+function reasonOf(err: NodeJS.ErrnoException): SkipReason {
   if (err.code === 'ENOENT') return 'missing';
-  if (['EACCES', 'EPERM', 'EROFS'].includes(err.code)) return 'readOnly';
+  if (['EACCES', 'EPERM', 'EROFS'].includes(err.code!)) return 'readOnly';
   return `error:${err.code || err.message}`;
 }
 
 /** Is this still exactly the file the user confirmed? */
-async function findObstacle(item, { fsp, root, verifiedRejects }) {
+async function findObstacle(item: Delete, { fsp, root, verifiedRejects }: Run): Promise<SkipReason | null> {
   if (item.needsCopy && !verifiedRejects.has(item.path)) return 'noCopy';
   const st = await fsp.lstat(item.path);
   if (!st.isFile()) return 'notAFile'; // includes symlinks
@@ -337,16 +357,14 @@ async function findObstacle(item, { fsp, root, verifiedRejects }) {
  * archive that also has day folders, or should the user have saved something in ours, that must stay. Folders go
  * when nothing else is left in them.
  *
- * @param {string} rejectsDir
- * @param {Date | number} [now]
- * @returns {Promise<string[]>} the day folders something was purged from
+ * @returns the day folders something was purged from
  */
-async function purgeOldRejects(rejectsDir, now = new Date()) {
+async function purgeOldRejects(rejectsDir: string, now: Date | number = new Date()) {
   if (!rejectsDir) return [];
   const today = new Date(now);
   const oldestKept = dayName(new Date(today.getFullYear(), today.getMonth(), today.getDate() - KEEP_REJECTS_DAYS));
   const entries = await unlessMissing(fs.readdir(rejectsDir, { withFileTypes: true })) || [];
-  const purged = [];
+  const purged: string[] = [];
   for (const entry of entries) {
     if (!entry.isDirectory() || !DAY.test(entry.name)) continue;
     const folder = path.join(rejectsDir, entry.name);
@@ -355,7 +373,7 @@ async function purgeOldRejects(rejectsDir, now = new Date()) {
   return purged;
 }
 
-async function purgeFolder(folder, oldestKept) {
+async function purgeFolder(folder: string, oldestKept: string) {
   const kept = await readRejectsList(folder);
   const old = [...kept].filter(([, { since }]) => since < oldestKept);
   const listed = kept.size;
@@ -383,23 +401,22 @@ async function purgeFolder(folder, oldestKept) {
 /**
  * File name -> day it was put aside (the latest, when listed repeatedly), size and modification time. Skips lines
  * cut off by a crash and anything that would lead out of the folder. Includes the list of version 0.1.0, if any.
- * @returns {Promise<Map<string, { since: string, size?: number, mtimeMs?: number }>>}
  */
-async function readRejectsList(folder) {
+async function readRejectsList(folder: string) {
   const lists = [OLD_REJECTS_LIST, REJECTS_LIST].map((name) => unlessMissing(fs.readFile(path.join(folder, name), 'utf8')));
   const text = (await Promise.all(lists)).map((list) => list || '').join('\n');
-  const kept = new Map();
+  const kept = new Map<string, KeptReject>();
   for (const line of text.split('\n')) {
-    let entry;
+    let entry: Partial<KeptReject & { name: string }> | null;
     try { entry = JSON.parse(line); } catch { continue; }
     const { name, since, size, mtimeMs } = entry || {};
     const isPlainName = typeof name === 'string' && name && name === path.basename(name) && name !== '.' && name !== '..';
-    if (isPlainName && DAY.test(since) && !(kept.get(name)?.since > since)) kept.set(name, { since, size, mtimeMs });
+    if (isPlainName && DAY.test(since!) && !(kept.get(name)?.since! > since!)) kept.set(name, { since: since!, size, mtimeMs });
   }
   return kept;
 }
 
-async function writeRejectsList(folder, kept) {
+async function writeRejectsList(folder: string, kept: Map<string, KeptReject>) {
   const file = path.join(folder, REJECTS_LIST);
   if (kept.size) {
     await fs.writeFile(`${file}.tmp`, [...kept].map(([name, entry]) => `${JSON.stringify({ name, ...entry })}\n`).join(''));
@@ -410,7 +427,7 @@ async function writeRejectsList(folder, kept) {
   await unlessMissing(fs.unlink(path.join(folder, OLD_REJECTS_LIST))); // its entries are in the new list now
 }
 
-async function removeIfEmpty(folder) {
+async function removeIfEmpty(folder: string) {
   const rest = await fs.readdir(folder);
   if (rest.some((name) => name !== '.DS_Store')) return;
   await unlessMissing(fs.unlink(path.join(folder, '.DS_Store'))); // Finder's view settings

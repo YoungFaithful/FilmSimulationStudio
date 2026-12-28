@@ -1,40 +1,16 @@
-/**
- * Capture data via ExifTool.
- *
- * Every field is left out when unknown.
- * @typedef {object} Meta
- * @property {string} [wallClock]   what the camera's clock showed, e.g. '2026-12-25T16:35:57'
- * @property {number} [time]        `wallClock` as ms: formatted in this computer's time zone it shows exactly that
- * @property {string} [offset]      camera time zone, e.g. '+01:00'; for information only, not part of `time`
- * @property {string} [make]
- * @property {string} [model]
- * @property {string} [lens]
- * @property {number} [focal]       mm
- * @property {number} [focal35]     mm, 35 mm equivalent
- * @property {number} [fnumber]
- * @property {number} [exposure]    seconds
- * @property {number} [iso]
- * @property {number} [expComp]     EV
- * @property {number} [width]       stored pixels, before applying `orientation`
- * @property {number} [height]
- * @property {number} [orientation] EXIF orientation 1-8
- * @property {number} [rating]      0-5
- * @property {string} [filmSim]
- * @property {string} [dynamicRange]    'DR200'
- * @property {string} [grain]           'Off' | 'Weak' | 'Strong Large' ...
- * @property {string} [colorChrome]     'Off' | 'Weak' | 'Strong'
- * @property {string} [colorChromeBlue]
- * @property {string} [whiteBalance]
- * @property {number} [highlight]       as in the camera menu, -2 ... +4
- * @property {number} [shadow]
- * @property {string} [driveMode]
- * @property {number} [sequence]        position within a burst, 0 = no burst
- */
+/** Capture data via ExifTool. */
 import os from 'node:os';
 import { ExifTool } from 'exiftool-vendored';
 import * as fuji from './fuji.js';
-import { primaryFile } from './scan.js';
+import { primaryFile, type Photo } from './scan.js';
 import { wallClockToTime } from './wall-clock.js';
+import type { Meta } from '../shared/types.js';
+
+/** Raw output of ExifTool: whatever is in the file, by group and tag name. */
+type RawTags = Record<string, unknown>;
+/** All capture dates in a file as comparable numbers, and a hash of its picture data. */
+export interface FileDates { dates: Map<string, number>; hash: unknown }
+export type MetaReader = ReturnType<typeof createMetaReader>;
 
 // Naming the tags keeps ExifTool from formatting hundreds of others. The FujiFilm: prefix matters because
 // standard EXIF has tags of the same name (WhiteBalance, Saturation) with a different meaning.
@@ -65,7 +41,7 @@ function createMetaReader() {
 
   // Separate process for writing: no automatic retry, because a shift done twice would be wrong, and enough time for
   // a video of many gigabytes, which is rewritten completely.
-  let writer = null;
+  let writer: ExifTool | null = null;
   const getWriter = () => (writer ??= new ExifTool({ maxProcs: 1, taskRetries: 0, taskTimeoutMillis: VIDEO_REWRITE_MS }));
 
   /**
@@ -73,7 +49,7 @@ function createMetaReader() {
    * by exactly that much and the picture data must be the same. Rejects otherwise; the file is then unusable.
    * A file without any date is left as it is. Time zone fields and GPS time are not changed.
    */
-  async function shiftDates(file, minutes) {
+  async function shiftDates(file: string, minutes: number) {
     if (!Number.isInteger(minutes) || !minutes) throw new TypeError(`Not a shift in minutes: ${minutes}`);
     const before = await readDates(file);
     if (!before.dates.size) return;
@@ -83,21 +59,21 @@ function createMetaReader() {
     assertShifted(before, await readDates(file), minutes);
   }
 
-  async function readDates(file) {
-    const tags = await getWriter().readRaw(file, { readArgs: CHECK_ARGS });
+  async function readDates(file: string): Promise<FileDates> {
+    const tags: RawTags = await getWriter().readRaw(file, { readArgs: CHECK_ARGS });
     const error = Object.keys(tags).find((name) => /(^|:)Error$/.test(name));
     if (error) throw new Error(String(tags[error]));
-    const dates = Object.entries(tags).map(([name, value]) => [name, clockAsUtc(value)]).filter(([, time]) => time !== null);
+    const dates = Object.entries(tags).map(([name, value]) => [name, clockAsUtc(value)] as const).filter(([, time]) => time !== null) as [string, number][];
     return { dates: new Map(dates), hash: Object.entries(tags).find(([name]) => name.endsWith(':ImageDataHash'))?.[1] };
   }
 
   /** Rejects when the file cannot be read. */
-  async function read(photo) {
+  async function read(photo: Photo) {
     return toMeta(await exiftool.readRaw(primaryFile(photo).path, { readArgs: READ_ARGS }));
   }
 
   /** Same order as `photos`. A file that cannot be read gives {}. */
-  function readMany(photos) {
+  function readMany(photos: Photo[]): Promise<Meta[]> {
     // The library queues the tasks and spreads them over its long-running ExifTool processes.
     return Promise.all(photos.map((p) => read(p).catch(() => ({}))));
   }
@@ -106,8 +82,8 @@ function createMetaReader() {
 }
 
 /** Throws unless every date moved by exactly `minutes` and the picture data is the same. */
-function assertShifted(before, after, minutes) {
-  const isShifted = ([tag, time]) => after.dates.get(tag) === time + minutes * 60_000;
+function assertShifted(before: FileDates, after: FileDates, minutes: number) {
+  const isShifted = ([tag, time]: [string, number]) => after.dates.get(tag) === time + minutes * 60_000;
   if (after.dates.size !== before.dates.size || ![...before.dates].every(isShifted)) {
     throw new Error('The capture time could not be corrected');
   }
@@ -115,24 +91,24 @@ function assertShifted(before, after, minutes) {
 }
 
 /** Clock reading of an ExifTool date as a plain number for comparisons; null when it is no date or was never set. */
-function clockAsUtc(value) {
-  const m = /^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d)(?::(\d\d))?/.exec(value);
-  return !m || m[1] === '0000' ? null : Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0));
+function clockAsUtc(value: unknown) {
+  const m = /^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d)(?::(\d\d))?/.exec(value as string);
+  return !m || m[1] === '0000' ? null : Date.UTC(+m[1]!, +m[2]! - 1, +m[3]!, +m[4]!, +m[5]!, +(m[6] || 0));
 }
 
 /** Pure conversion of ExifTool's raw output (`-n -G0 -json`) to Meta. */
-function toMeta(tags) {
-  const num = (name) => (typeof tags[name] === 'number' ? tags[name] : undefined);
-  const str = (name) => (tags[name] === undefined ? undefined : String(tags[name]).trim() || undefined);
-  const maker = (name) => num(`MakerNotes:${name}`);
+function toMeta(tags: RawTags): Meta {
+  const num = (name: string) => (typeof tags[name] === 'number' ? tags[name] : undefined);
+  const str = (name: string) => (tags[name] === undefined ? undefined : String(tags[name]).trim() || undefined);
+  const maker = (name: string) => num(`MakerNotes:${name}`);
   // In a RAF the plain width and height belong to the embedded JPEG, not to the picture itself.
   const [rawWidth, rawHeight] = (str('RAF:RawImageCroppedSize') || '').split(' ').map(Number);
-  const dimension = (name) => num(`EXIF:${name}`) ?? num(`File:${name}`) ?? num(`QuickTime:${name}`);
+  const dimension = (name: string) => num(`EXIF:${name}`) ?? num(`File:${name}`) ?? num(`QuickTime:${name}`);
 
   const wallClock = cameraClock(str('EXIF:DateTimeOriginal'), str('EXIF:SubSecTimeOriginal'));
-  const meta = {
+  const meta: { [Field in keyof Meta]-?: Meta[Field] | undefined } = {
     wallClock,
-    time: wallClock && wallClockToTime(wallClock),
+    time: (wallClock && wallClockToTime(wallClock)) as number | undefined,
     offset: str('EXIF:OffsetTimeOriginal'),
     make: str('EXIF:Make'),
     model: str('EXIF:Model'),
@@ -158,14 +134,14 @@ function toMeta(tags) {
     driveMode: fuji.driveMode(maker('DriveMode')),
     sequence: maker('SequenceNumber'),
   };
-  return Object.fromEntries(Object.entries(meta).filter(([, v]) => v !== undefined));
+  return Object.fromEntries(Object.entries(meta).filter(([, v]) => v !== undefined)) as Meta;
 }
 
 /** EXIF 'YYYY:MM:DD HH:MM:SS' as 'YYYY-MM-DDTHH:MM:SS[.mmm]', undefined when the camera clock was not set. */
-function cameraClock(dateTime, subSec) {
+function cameraClock(dateTime: string | undefined, subSec: string | undefined) {
   const m = /^(\d{4}):(\d\d):(\d\d) (\d\d:\d\d:\d\d)/.exec(dateTime || '');
   if (!m) return undefined;
-  const ms = /^\d+$/.test(subSec || '') ? `.${subSec.padEnd(3, '0').slice(0, 3)}` : '';
+  const ms = /^\d+$/.test(subSec || '') ? `.${subSec!.padEnd(3, '0').slice(0, 3)}` : '';
   const text = `${m[1]}-${m[2]}-${m[3]}T${m[4]}${ms}`;
   return m[1] === '0000' || Number.isNaN(wallClockToTime(text)) ? undefined : text;
 }

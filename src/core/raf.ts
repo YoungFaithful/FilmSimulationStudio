@@ -7,11 +7,8 @@ const MAX_JPEG_BYTES = 64 * 1024 * 1024;
 /**
  * The JPEG preview stored in a Fujifilm RAF file (it has its own EXIF orientation).
  * Returns null for anything that does not look like a RAF.
- *
- * @param {string} file
- * @returns {Promise<Buffer | null>}
  */
-function readRafPreview(file) {
+function readRafPreview(file: string): Promise<Buffer | null> {
   return readOrNull(file, async (handle, size) => {
     const header = await readExactly(handle, 0, JPEG_POINTER + 8);
     if (header.toString('latin1', 0, MAGIC.length) !== MAGIC) return null;

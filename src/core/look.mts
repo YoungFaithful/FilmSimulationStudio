@@ -5,9 +5,22 @@
  *
  * A look is a plain object { [setting]: value as text }. A setting that is missing stays as the photo was taken.
  */
+import type { AsShot, LookNote } from '../shared/types.js';
+
+export type FilmId =
+  | 'provia' | 'velvia' | 'astia' | 'classic-chrome' | 'reala-ace' | 'pro-neg-hi' | 'pro-neg-std' | 'classic-neg' | 'nostalgic-neg' | 'eterna'
+  | 'eterna-bleach-bypass' | 'acros';
+export interface Film { id: FilmId; label: string; sub?: string; /** Number in the camera's conversion profile. */ code: number }
+export type SettingKey =
+  | 'film' | 'push-pull' | 'dynamic-range' | 'highlight' | 'shadow' | 'colour' | 'sharpness' | 'nr' | 'clarity' | 'grain' | 'colour-chrome' | 'fx-blue'
+  | 'smooth-skin' | 'wb' | 'kelvin' | 'wb-shift' | 'lens-optimizer' | 'colour-space';
+/** Setting -> value as text, checked by cleanLook(). */
+export type Look = Partial<Record<SettingKey, string>>;
+/** Cell of the camera's conversion profile -> number. */
+type Cells = Record<number, number>;
 
 /** Base films offered. Black and white is ACROS only; tinted or filtered versions are not. */
-export const FILMS = [
+export const FILMS: readonly Film[] = [
   { id: 'provia', label: 'PROVIA', sub: 'Standard', code: 1 },
   { id: 'velvia', label: 'Velvia', sub: 'Vivid', code: 2 },
   { id: 'astia', label: 'ASTIA', sub: 'Soft', code: 3 },
@@ -22,12 +35,13 @@ export const FILMS = [
   { id: 'acros', label: 'ACROS', code: 12 },
 ];
 // Films a photo can have been taken with, but that cannot be asked for.
-const OTHER_FILMS = { 6: 'Monochrome', 7: 'Monochrome + Ye', 8: 'Monochrome + R', 9: 'Monochrome + G', 10: 'Sepia', 13: 'ACROS + Ye', 14: 'ACROS + R', 15: 'ACROS + G' };
+const OTHER_FILMS: Record<number, string> = { 6: 'Monochrome', 7: 'Monochrome + Ye', 8: 'Monochrome + R', 9: 'Monochrome + G', 10: 'Sepia', 13: 'ACROS + Ye', 14: 'ACROS + R', 15: 'ACROS + G' };
 
-const steps = (from, to, step) => Array.from({ length: Math.round((to - from) / step) + 1 }, (_, i) => from + i * step);
-const at = (cell, entries) => new Map(entries.map(([name, value]) => [String(name), { [cell]: value }]));
-const tens = (cell, from, to, step = 1) => at(cell, steps(from, to, step).map((v) => [v, v * 10]));
-const levels = (cell) => at(cell, [['off', 1], ['weak', 2], ['strong', 3]]);
+const steps = (from: number, to: number, step: number) => Array.from({ length: Math.round((to - from) / step) + 1 }, (_, i) => from + i * step);
+const at = (cell: number, entries: [string | number, number][]) =>
+  new Map<string, Cells>(entries.map(([name, value]) => [String(name), { [cell]: value }]));
+const tens = (cell: number, from: number, to: number, step = 1) => at(cell, steps(from, to, step).map((v) => [v, v * 10]));
+const levels = (cell: number) => at(cell, [['off', 1], ['weak', 2], ['strong', 3]]);
 
 const SOURCE = 0x229;
 const MODE = 0x22d;
@@ -44,7 +58,7 @@ const KELVINS = [
 const NOISE = [0x8000, 0x7000, 0x4000, 0x3000, 0x2000, 0x1000, 0x0000, 0x6000, 0x5000];
 
 /** Setting -> (value -> { cell of the camera's conversion profile: number }), values in display order. */
-export const SETTINGS = {
+export const SETTINGS: Record<SettingKey, ReadonlyMap<string, Cells>> = {
   film: new Map(FILMS.map(({ id, code }) => [id, id === 'acros' ? { 0x21d: 12, 0x245: 0, 0x259: 0, 0x265: 0 } : { 0x21d: code }])),
   'push-pull': at(0x211, steps(-6, 9, 1).map((n) => [Number((n / 3).toFixed(2)), Math.round((n * 1000) / 3)])),
   'dynamic-range': at(0x215, [100, 200, 400].map((v) => [v, v])),
@@ -58,32 +72,32 @@ export const SETTINGS = {
   'colour-chrome': levels(0x225),
   'fx-blue': levels(0x261),
   'smooth-skin': levels(0x25d),
-  wb: new Map([['as-shot', {}], ...Object.entries(WHITE_BALANCES).map(([name, mode]) => [name, { [SOURCE]: 2, [MODE]: mode, [KELVIN]: 0 }])]),
+  wb: new Map<string, Cells>([['as-shot', {}], ...Object.entries(WHITE_BALANCES).map(([name, mode]) => [name, { [SOURCE]: 2, [MODE]: mode, [KELVIN]: 0 }] as const)]),
   kelvin: new Map(KELVINS.map((k) => [String(k), { [SOURCE]: 2, [MODE]: 0x8007, [KELVIN]: k }])),
   'wb-shift': new Map(steps(-9, 9, 1).flatMap((r) => steps(-9, 9, 1).map((b) => [`${r}:${b}`, { 0x231: r, 0x235: b }]))),
   'lens-optimizer': at(0x251, [['on', 1], ['off', 2]]),
   'colour-space': at(0x255, [['srgb', 1], ['adobe-rgb', 2]]),
 };
-const KEYS = Object.keys(SETTINGS);
+const KEYS = Object.keys(SETTINGS) as SettingKey[];
 /** Belong to the single photo rather than to a style: part of a saved look only when the user changed them. */
-const PHOTO_KEYS = new Set(['push-pull', 'dynamic-range', 'wb', 'kelvin', 'lens-optimizer', 'colour-space']);
-const TONE_KEYS = ['dynamic-range', 'highlight', 'shadow'];
+const PHOTO_KEYS = new Set<SettingKey>(['push-pull', 'dynamic-range', 'wb', 'kelvin', 'lens-optimizer', 'colour-space']);
+const TONE_KEYS: readonly SettingKey[] = ['dynamic-range', 'highlight', 'shadow'];
 
-export const valuesOf = (key) => [...SETTINGS[key].keys()];
-export const filmById = (id) => FILMS.find((f) => f.id === id);
+export const valuesOf = (key: SettingKey) => [...SETTINGS[key].keys()];
+export const filmById = (id: string | null | undefined) => FILMS.find((f) => f.id === id);
 
 /**
  * Checks a look from outside (a file, the page, the recipe library). Numbers are accepted and become text.
- * @returns {object} a clean copy in a fixed order @throws {TypeError} naming the first thing that is wrong
+ * @returns a clean copy in a fixed order @throws {TypeError} naming the first thing that is wrong
  */
-export function cleanLook(look) {
+export function cleanLook(look: unknown): Look {
   if (typeof look !== 'object' || look === null || Array.isArray(look)) throw new TypeError('not a look');
-  const unknown = Object.keys(look).find((key) => !KEYS.includes(key));
+  const unknown = Object.keys(look).find((key) => !KEYS.includes(key as SettingKey));
   if (unknown !== undefined) throw new TypeError(`unknown setting: ${unknown}`);
-  const clean = {};
+  const clean: Look = {};
   for (const key of KEYS) {
     if (!Object.hasOwn(look, key)) continue;
-    const value = String(look[key]);
+    const value = String((look as Look)[key]);
     if (!SETTINGS[key].has(value)) throw new TypeError(`${key} cannot be ${value.slice(0, 40)}`);
     clean[key] = value;
   }
@@ -93,26 +107,25 @@ export function cleanLook(look) {
 }
 
 /** The text the helper takes: "film=velvia,highlight=1". Empty = as shot. */
-export const lookText = (look) => Object.entries(look).filter(([, value]) => value !== 'as-shot').map(([key, value]) => `${key}=${value}`).join(',');
+export const lookText = (look: Look) => Object.entries(look).filter(([, value]) => value !== 'as-shot').map(([key, value]) => `${key}=${value}`).join(',');
 
 /**
  * What the camera says about the photo.
- * @param {[number, number][]} cells all cells of the as-shot profile
- * @returns {{ look: object, filmName: string, mono: boolean, tinted: boolean, rangePriority: boolean, range: number }}
- *   look: value per setting, null when the camera reports something that is not offered
+ * @param cells all cells of the as-shot profile
+ * @returns look: value per setting, null when the camera reports something that is not offered
  */
-export function readAsShot(cells) {
+export function readAsShot(cells: readonly (readonly [cell: number, value: number])[]): AsShot {
   const cell = new Map(cells);
   const look = Object.fromEntries(KEYS.map((key) => {
     const found = [...SETTINGS[key]].find(([, wanted]) => Object.entries(wanted).every(([c, v]) => cell.get(Number(c)) === v));
     return [key, found ? found[0] : null];
-  }));
-  const code = cell.get(0x21d);
+  })) as AsShot['look'];
+  const code = cell.get(0x21d)!;
   const film = FILMS.find((f) => f.code === code);
   const mono = code === 12 || code in OTHER_FILMS;
   const tinted = mono && (cell.get(0x259) !== 0 || cell.get(0x265) !== 0);
   look.film = film && !tinted ? film.id : null;
-  if ([6, 7].includes(cell.get(0x221))) look.grain = 'off'; // two more codes for "off"
+  if ([6, 7].includes(cell.get(0x221)!)) look.grain = 'off'; // two more codes for "off"
   look.wb = 'as-shot'; // the camera does not tell which mode was used
   look.kelvin = null;
   return {
@@ -121,33 +134,33 @@ export function readAsShot(cells) {
     mono,
     tinted,
     rangePriority: cell.get(RANGE_PRIORITY) !== 0,
-    range: cell.get(0x215),
+    range: cell.get(0x215)!,
   };
 }
 
 /** The value that counts in the end: the changed one, otherwise the photo's own. */
-export const valueOf = (edits, asShot, key) => {
+export const valueOf = (edits: Look, asShot: AsShot, key: SettingKey) => {
   if (key === 'wb' && edits.kelvin) return null;
   return edits[key] ?? asShot.look[key];
 };
-const isMono = (edits, asShot) => (edits.film ? edits.film === 'acros' : asShot.mono);
+const isMono = (edits: Look, asShot: AsShot) => (edits.film ? edits.film === 'acros' : asShot.mono);
 
-/** @returns {string | null} why the photo does not allow this setting to be changed: 'rangePriority' | 'mono' */
-export function lockOf(key, edits, asShot) {
+/** Why the photo does not allow this setting to be changed. */
+export function lockOf(key: SettingKey, edits: Look, asShot: AsShot): 'rangePriority' | 'mono' | null {
   if (asShot.rangePriority && TONE_KEYS.includes(key)) return 'rangePriority';
   if (key === 'colour' && isMono(edits, asShot)) return 'mono';
   return null;
 }
 /** Can this value be chosen for this photo? */
-export function isAllowed(key, value, asShot) {
+export function isAllowed(key: SettingKey, value: string, asShot: AsShot) {
   if (key === 'dynamic-range') return Number(value) <= asShot.range;
   if (key === 'film') return !asShot.tinted || value === 'acros';
   return true;
 }
 
 /** One change by the user. Values equal to the photo's own are not kept, so "changed" always means changed. */
-export function change(edits, asShot, key, value) {
-  const next = { ...edits, [key]: value };
+export function change(edits: Look, asShot: AsShot, key: SettingKey, value: string | null) {
+  const next = { ...edits, [key]: value } as Look;
   if (key === 'wb') delete next.kelvin;
   if (key === 'kelvin') delete next.wb;
   if (value === null || value === asShot.look[key]) delete next[key];
@@ -157,13 +170,12 @@ export function change(edits, asShot, key, value) {
 
 /**
  * Adapts a look to one photo.
- * @returns {{ look: object, notes: { key: string, reason: string, from: string, to?: string }[] }}
- *   look: only what differs from the photo's own values; notes: what had to be left out or lowered
+ * @returns look: only what differs from the photo's own values; notes: what had to be left out or lowered
  */
-export function fitLook(look, asShot) {
+export function fitLook(look: unknown, asShot: AsShot) {
   const next = cleanLook(look);
-  const notes = [];
-  const drop = (key, reason, more) => {
+  const notes: LookNote[] = [];
+  const drop = (key: SettingKey, reason: LookNote['reason'], more?: { to: string }) => {
     notes.push({ key, reason, from: next[key], ...more });
     delete next[key];
   };
@@ -171,13 +183,13 @@ export function fitLook(look, asShot) {
   if (Number(next['dynamic-range']) > asShot.range) drop('dynamic-range', 'range', { to: String(asShot.range) });
   if (next.film && !isAllowed('film', next.film, asShot)) drop('film', 'tinted');
   if (next.colour && isMono(next, asShot)) drop('colour', 'mono');
-  for (const key of Object.keys(next)) if (next[key] === asShot.look[key]) delete next[key];
+  for (const key of Object.keys(next) as SettingKey[]) if (next[key] === asShot.look[key]) delete next[key];
   return { look: next, notes };
 }
 
 /** The complete style of a developed photo, to be saved or used on other photos. */
-export function styleOf(edits, asShot) {
-  const style = {};
+export function styleOf(edits: Look, asShot: AsShot) {
+  const style: Look = {};
   for (const key of KEYS) {
     const value = PHOTO_KEYS.has(key) ? edits[key] : valueOf(edits, asShot, key);
     if (value && value !== 'as-shot' && !lockOf(key, edits, asShot)) style[key] = value;
@@ -188,4 +200,4 @@ export function styleOf(edits, asShot) {
 /** The camera's HEIF files are only reliable with these values. */
 export const HEIF_NEEDS = { clarity: '0', 'colour-space': 'srgb' };
 /** Why this cannot become a HEIF: 'clarity' | 'colour-space' | null. */
-export const heifProblem = (edits, asShot) => Object.keys(HEIF_NEEDS).find((key) => valueOf(edits, asShot, key) !== HEIF_NEEDS[key]) ?? null;
+export const heifProblem = (edits: Look, asShot: AsShot) => (Object.keys(HEIF_NEEDS) as (keyof typeof HEIF_NEEDS)[]).find((key) => valueOf(edits, asShot, key) !== HEIF_NEEDS[key]) ?? null;

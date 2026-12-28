@@ -6,46 +6,76 @@
  * - After an error that leaves the camera in an unknown state (`error.powerCycle`) nothing more is sent until `reset()`.
  *   Nothing is ever repeated on its own.
  */
-const KINDS = ['file', 'preview', 'detail']; // in the order they are carried out; the last two are the slots
-const SUPERSEDED = { superseded: true };
+import type { DevelopErrorCode, RenderSlot } from '../shared/types.js';
+
+type Kind = 'file' | RenderSlot;
+const KINDS: Kind[] = ['file', 'preview', 'detail']; // in the order they are carried out; the last two are the slots
+const SUPERSEDED = { superseded: true } as const;
+export type Superseded = typeof SUPERSEDED;
 /** Errors that concern one photo only: the next photo may be tried. */
-const PHOTO_ERRORS = new Set(['raf', 'photo', 'refused']);
+const PHOTO_ERRORS = new Set<DevelopErrorCode>(['raf', 'photo', 'refused']);
 
 class CameraError extends Error {
-  /** @param {string} code @param {string} [reason] technical detail for the log @param {boolean} [powerCycle] */
-  constructor(code, reason = code, powerCycle = false) {
+  code!: DevelopErrorCode;
+  powerCycle!: boolean;
+
+  /** @param reason technical detail for the log */
+  constructor(code: DevelopErrorCode, reason: string = code, powerCycle = false) {
     super(reason);
     Object.assign(this, { code, powerCycle });
   }
 }
 
-class DevelopQueue {
-  /**
-   * @param {(photo: { id: any }) => { ready: Promise<object>, ended: Promise<CameraError | null>, close: () => Promise<void> }} openSession
-   *   may throw a CameraError; `ready` rejects with one; `ended` resolves when the session is over, with the error if there
-   *   was one; `close` rejects if closing did not work
-   */
-  constructor(openSession) {
+/** An open session with the camera, for one photo. */
+export interface SessionHandle<Info> {
+  /** Rejects with a CameraError. */
+  ready: Promise<Info>;
+  /** Resolves when the session is over, with the error if there was one. */
+  ended: Promise<CameraError | null>;
+  /** Rejects if closing did not work. */
+  close(): Promise<void>;
+}
+/** Gets the open session of the photo and what `ready` gave. */
+type Run<Handle, Info, Result> = (handle: Handle, info: Info) => Result | Promise<Result>;
+interface Session<Photo, Handle> { photo: Photo; handle: Handle; closing: Promise<void> | null }
+interface Operation<Photo, Handle, Info> extends PromiseWithResolvers<unknown> {
+  kind: Kind;
+  photo: Photo;
+  run: Run<Handle, Info, unknown>;
+  interrupted?: boolean;
+}
+
+class DevelopQueue<Photo extends { id: unknown }, Info, Handle extends SessionHandle<Info>> {
+  openSession: (photo: Photo) => Handle;
+  /** Next one first. */
+  waiting: Operation<Photo, Handle, Info>[];
+  session: Session<Photo, Handle> | null;
+  active: Operation<Photo, Handle, Info> | null;
+  /** Error that needs the camera to be switched off and on. */
+  halted: CameraError | null;
+  running: Promise<void> | null;
+
+  /** @param openSession may throw a CameraError */
+  constructor(openSession: (photo: Photo) => Handle) {
     this.openSession = openSession;
-    this.waiting = []; // { kind, photo, run, promise, resolve, reject }, next one first
-    this.session = null; // { photo, handle, closing }
+    this.waiting = [];
+    this.session = null;
     this.active = null;
-    this.halted = null; // CameraError that needs the camera to be switched off and on
+    this.halted = null;
     this.running = null;
   }
 
-  /** @param {(handle: object, info: object) => Promise<any>} run gets the open session of the photo and what `ready` gave */
-  latest(slot, photo, run) {
+  latest<Result>(slot: RenderSlot, photo: Photo, run: Run<Handle, Info, Result>) {
     this.clear((op) => op.kind === slot || (slot === 'preview' && op.kind === 'detail')); // details of an older look are of no use
     return this.#enqueue(slot, photo, run);
   }
 
-  add(photo, run) {
+  add<Result>(photo: Photo, run: Run<Handle, Info, Result>) {
     return this.#enqueue('file', photo, run);
   }
 
   /** Forgets what has not begun. */
-  clear(matches = () => true) {
+  clear(matches: (op: Operation<Photo, Handle, Info>) => boolean = () => true) {
     for (const op of this.waiting.filter(matches)) op.resolve(SUPERSEDED);
     this.waiting = this.waiting.filter((op) => !matches(op));
   }
@@ -64,13 +94,13 @@ class DevelopQueue {
     this.halted = null;
   }
 
-  #enqueue(kind, photo, run) {
+  #enqueue<Result>(kind: Kind, photo: Photo, run: Run<Handle, Info, Result>): Promise<Result | Superseded> {
     if (this.halted) return Promise.reject(this.halted);
-    const op = { kind, photo, run, ...Promise.withResolvers() };
+    const op: Operation<Photo, Handle, Info> = { kind, photo, run, ...Promise.withResolvers() };
     this.waiting.push(op);
     this.waiting.sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
     this.running ??= this.#work();
-    return op.promise;
+    return op.promise as Promise<Result | Superseded>;
   }
 
   async #work() {
@@ -83,29 +113,29 @@ class DevelopQueue {
         const handle = op.interrupted ? null : this.#sessionFor(op.photo);
         const info = await handle?.ready;
         hasBegun = !op.interrupted;
-        op.resolve(hasBegun ? await op.run(handle, info) : SUPERSEDED);
+        op.resolve(hasBegun ? await op.run(handle!, info!) : SUPERSEDED);
       } catch (error) {
-        if (op.interrupted && !error.powerCycle && (!hasBegun || error.code === 'lost')) {
+        if (op.interrupted && !(error as CameraError).powerCycle && (!hasBegun || (error as CameraError).code === 'lost')) {
           op.resolve(SUPERSEDED);
           continue;
         }
         op.reject(error);
-        this.#afterError(error);
+        this.#afterError(error as CameraError);
       }
     }
     this.running = null; // in the same step as the last look into the queue, so no request gets lost
   }
 
-  #afterError(error) {
+  #afterError(error: CameraError) {
     if (error?.powerCycle) this.halted = error;
     // An error that is not about the photo would hit all the others as well.
     if (!(error instanceof CameraError) || PHOTO_ERRORS.has(error.code)) return;
     for (const op of this.waiting.splice(0)) op.reject(error);
   }
 
-  #sessionFor(photo) {
+  #sessionFor(photo: Photo) {
     if (!this.session) {
-      const own = { photo, handle: this.openSession(photo), closing: null };
+      const own: Session<Photo, Handle> = { photo, handle: this.openSession(photo), closing: null };
       this.session = own;
       own.handle.ended.then((error) => {
         if (this.session === own) this.session = null;
@@ -118,7 +148,7 @@ class DevelopQueue {
   async #closeSession() {
     const { session } = this;
     if (!session) return;
-    session.closing ??= session.handle.close().catch((error) => {
+    session.closing ??= session.handle.close().catch((error: CameraError) => {
       if (!PHOTO_ERRORS.has(error.code)) throw error;
     }).finally(() => {
       if (this.session === session) this.session = null;

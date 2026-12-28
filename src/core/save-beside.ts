@@ -5,35 +5,43 @@
  * the final name is given only while nobody has it, and only its own temporary file is ever removed.
  */
 import { randomUUID } from 'node:crypto';
-import fs from 'node:fs/promises';
+import fs, { type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { constants } from 'node:fs';
-import { hashFile, isInside } from './plan.js';
+import type { SaveErrorCode } from '../shared/types.js';
+import { hashFile, isInside, type Fsp } from './plan.js';
+import type { PhotoFile } from './scan.js';
 import { isCameraName } from './versions.js';
 
 const SPARE_BYTES = 50e6; // left free besides the picture itself
 const MAX_ATTEMPTS = 999;
 
 class SaveError extends Error {
-  /** @param {'name' | 'outside' | 'changed' | 'readOnly' | 'space' | 'failed'} code */
-  constructor(code, message = code) {
+  code: SaveErrorCode;
+
+  constructor(code: SaveErrorCode, message: string = code) {
     super(message);
     this.code = code;
   }
 }
 
-/**
- * @param {object} job
- * @param {string} job.from      the finished picture, on this computer
- * @param {string} job.root      the scanned source folder, as a real path
- * @param {{ path: string, size: number, mtimeMs: number }} job.original  as scanned
- * @param {string} job.suffix    see versionSuffix()
- * @param {'.HIF' | '.JPG'} job.extension
- * @param {object} [job.io]      replaces functions of node:fs/promises, for tests
- * @returns {Promise<{ path: string, name: string, ext: string, kind: 'image', size: number, mtimeMs: number }>}
- * @throws {SaveError} nothing was left behind, and the picture can be saved elsewhere
- */
-async function saveBeside({ from, root, original, suffix, extension, io = {} }) {
+export interface SaveJob {
+  /** The finished picture, on this computer. */
+  from: string;
+  /** The scanned source folder, as a real path. */
+  root: string;
+  /** As scanned. */
+  original: Original;
+  /** See versionSuffix(). */
+  suffix: string;
+  extension: '.HIF' | '.JPG';
+  /** Replaces functions of node:fs/promises, for tests. */
+  io?: Partial<Fsp>;
+}
+type Original = Pick<PhotoFile, 'path' | 'size' | 'mtimeMs'>;
+
+/** @throws {SaveError} nothing was left behind, and the picture can be saved elsewhere */
+async function saveBeside({ from, root, original, suffix, extension, io = {} }: SaveJob): Promise<PhotoFile> {
   const fsp = { ...fs, ...io };
   const folder = path.dirname(original.path);
   const base = path.parse(original.path).name;
@@ -60,25 +68,25 @@ async function saveBeside({ from, root, original, suffix, extension, io = {} }) 
       await fsp.unlink(temporary).catch(() => {});
     }
   } catch (error) {
-    throw error instanceof SaveError ? error : new SaveError(codeOf(error), error.message);
+    throw error instanceof SaveError ? error : new SaveError(codeOf(error as NodeJS.ErrnoException), (error as Error).message);
   }
 }
 
-const codeOf = ({ code }) => {
-  if (['EROFS', 'EACCES', 'EPERM'].includes(code)) return 'readOnly';
+const codeOf = ({ code }: NodeJS.ErrnoException) => {
+  if (['EROFS', 'EACCES', 'EPERM'].includes(code!)) return 'readOnly';
   return code === 'ENOSPC' || code === 'EDQUOT' ? 'space' : 'failed';
 };
 
 /** The scanned original is still there, and its folder is really inside the source: no symlink on the way. */
-async function checkOriginal(fsp, root, folder, original) {
+async function checkOriginal(fsp: Fsp, root: string, folder: string, original: Original) {
   if ((await fsp.realpath(folder)) !== folder || !isInside(root, folder)) throw new SaveError('outside');
   const st = await fsp.lstat(original.path).catch(() => null);
   if (!st?.isFile() || st.size !== original.size || st.mtimeMs !== original.mtimeMs) throw new SaveError('changed');
   await fsp.access(folder, constants.W_OK);
 }
 
-/** @returns {Promise<string>} SHA-256 of what was read from the finished picture */
-async function copyInto(handle, from, fsp) {
+/** @returns SHA-256 of what was read from the finished picture */
+async function copyInto(handle: FileHandle, from: string, fsp: Fsp) {
   try {
     const hash = await hashFile(from, fsp, async (chunk) => {
       for (let done = 0; done < chunk.length;) done += (await handle.write(chunk, done, chunk.length - done)).bytesWritten;
@@ -94,7 +102,7 @@ async function copyInto(handle, from, fsp) {
 }
 
 /** The first free name of _look, _look_2, _look_3 ... Letter case does not make a name free. */
-async function giveName(fsp, temporary, folder, name, extension) {
+async function giveName(fsp: Fsp, temporary: string, folder: string, name: string, extension: string) {
   for (let n = 1; n <= MAX_ATTEMPTS; n++) {
     const target = path.join(folder, `${name}${n === 1 ? '' : `_${n}`}${extension}`);
     if (await isTaken(fsp, folder, target)) continue;
@@ -102,7 +110,7 @@ async function giveName(fsp, temporary, folder, name, extension) {
       await fsp.link(temporary, target); // never replaces anything
       return target;
     } catch (error) {
-      if (error.code === 'EEXIST') continue;
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue;
     }
     // Memory cards have no hard links. rename() would replace a file, so the name is checked again right before.
     if (await isTaken(fsp, folder, target)) continue;
@@ -112,12 +120,12 @@ async function giveName(fsp, temporary, folder, name, extension) {
   throw new SaveError('failed', 'no free name');
 }
 
-async function isTaken(fsp, folder, target) {
+async function isTaken(fsp: Fsp, folder: string, target: string) {
   const name = path.basename(target).toLowerCase();
   return (await fsp.readdir(folder)).some((entry) => entry.toLowerCase() === name);
 }
 
-async function syncFolder(folder, fsp) {
+async function syncFolder(folder: string, fsp: Fsp) {
   const handle = await fsp.open(folder, 'r').catch(() => null);
   await handle?.sync().catch(() => {});
   await handle?.close().catch(() => {});
