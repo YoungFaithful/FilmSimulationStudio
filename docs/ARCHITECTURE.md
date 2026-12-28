@@ -248,10 +248,16 @@ Metadata for all photos is read in the background after a scan and pushed in bat
 - **Loupe**: one photo fullscreen, filmstrip, neighbours preloaded in browsing direction, full resolution loaded
   after a short dwell and for zoom.
 - **Keys**: arrows browse, Home/End newest and oldest photo, `X`/Delete reject and advance, `P` keep and advance, `U` clear, `F` RAW flag, `E` edit
-  flag, Space/`Z` zoom, Enter/Esc switch grid and loupe, `I` info, `T` adjust capture time, Cmd/Ctrl+`Z` undo, Cmd/Ctrl+Shift+`Z` redo, `?` help.
+  flag, Space/`Z` zoom, `+`/`-`/`0` zoom in, out and fit, Enter/Esc switch grid and loupe, `I` info, `T` adjust capture time, Cmd/Ctrl+`Z` undo, Cmd/Ctrl+Shift+`Z` redo, `?` help.
   While a folder is being scanned, keys, time correction and Finish are blocked.
 - **Develop** (`develop.js`, controls in `develop-panel.js`): embedded preview at once, small camera preview after a change,
   full-size render for the 100 % window once that has settled. Edits live in memory until the source changes.
+- **Zoom** (`zoom.js`, for loupe and Develop): the picture is laid out once at the size that fits, then moved only by a
+  transform, at most once per frame. While it moves, the class `moving` (`will-change`) keeps the browser from drawing it
+  again; at rest it is drawn sharply. Scale 1 is one picture pixel per screen pixel. In Develop the full-size render for the
+  100 % window also goes on top of the main preview when that has too few pixels, so zooming never asks the camera for
+  anything. A press that moves less than 4 px is a click (chooses the 100 % spot), more is panning; while the whole photo
+  is visible, dragging moves the spot. The zoom is kept for new previews of the same photo and reset for another one.
 - **Recipe library** (`library.js`): canisters are drawn in `films.js`; `assets/films/<film-id>.webp` replaces a drawing.
   `send-to-camera.js` is an empty interface behind a flag that is off. It needs its own safety review.
 - **Finish dialog**: the full summary of what will be copied where and what will be deleted, including photos

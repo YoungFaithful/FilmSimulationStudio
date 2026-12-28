@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Smooth zoom** in Develop and in the single-photo view: pinch on the trackpad or `⌘` + scroll zooms at the pointer (up to 400 %), two fingers or dragging move the picture, `+`, `-` and `0` zoom by keyboard. In Develop a double-click switches between the whole photo and 100 %, and the zoom stays while you change the look.
+- In Develop, `Esc` leaves the zoom first and then the view.
+
 ## 0.2.0 – 2026-12-28
 
 New:

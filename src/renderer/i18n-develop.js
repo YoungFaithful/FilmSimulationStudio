@@ -70,7 +70,7 @@ export const de = {
   lockRange: 'Bei diesem Foto von der D-Range-Priorität bestimmt', lockMono: 'Bei Schwarzweiß ohne Wirkung', lockTinted: 'Bei getönten Schwarzweißfotos nicht möglich',
   rangeLimit: (range) => `Höchstens DR${range}, wie aufgenommen`,
   before: 'Vorher', beforeHint: 'Gedrückt halten, um das Foto wie aufgenommen zu sehen (B)', asShotLabel: 'Wie aufgenommen',
-  detailLabel: '100 %', detailWaiting: 'Klick ins Foto wählt den Ausschnitt',
+  detailLabel: '100 %', detailWaiting: 'Klick ins Foto wählt den Ausschnitt', zoomFit: 'Eingepasst', zoomFitHint: 'Ganzes Foto zeigen',
   saveLook: 'Look sichern…', savedLook: (name) => `Look „${name}“ gesichert`, lookName: 'Name', saveTitle: 'Look sichern', save: 'Sichern', browseLibrary: 'Bibliothek…',
   applied: (name) => `„${name}“ angewendet`,
   noteTexts: {
@@ -175,7 +175,7 @@ export const en = {
   lockRange: 'Set by the D-range priority of this photo', lockMono: 'No effect in black and white', lockTinted: 'Not possible for tinted black-and-white photos',
   rangeLimit: (range) => `Up to DR${range}, as shot`,
   before: 'Before', beforeHint: 'Hold to see the photo as shot (B)', asShotLabel: 'As shot',
-  detailLabel: '100 %', detailWaiting: 'Click the photo to choose the spot',
+  detailLabel: '100 %', detailWaiting: 'Click the photo to choose the spot', zoomFit: 'Fit', zoomFitHint: 'Show the whole photo',
   saveLook: 'Save look…', savedLook: (name) => `Look “${name}” saved`, lookName: 'Name', saveTitle: 'Save look', save: 'Save', browseLibrary: 'Library…',
   applied: (name) => `“${name}” applied`,
   noteTexts: {

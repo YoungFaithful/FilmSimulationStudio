@@ -5,6 +5,7 @@ import { t } from './i18n.js';
 import { infoPanel } from './info.js';
 import { aspectOf, imageUrl, markOf, on, setCurrent, setMode, state, videoUrl } from './state.js';
 import { createTile, fitFrame, markChips, statusOf, updateTile } from './thumb.js';
+import { createZoom } from './zoom.js';
 
 const PRELOAD = [1, 2, 3, 4, 5, -1, -2]; // steps in browsing direction, most likely first
 const POOL_LIMIT = 14;
@@ -16,8 +17,6 @@ const pool = new Map(); // photo id -> { img, ready } for previews, least recent
 let full = null; // { photo, img, ready }: only one, a decoded 40 MP image needs ~160 MB
 let shown = null;
 let dwell = 0;
-let zoom = null; // { x, y } image point (0..1) in the centre of the stage
-let lastPoint = { x: 0.5, y: 0.5 };
 let direction = 1;
 let infoVisible = false;
 const stripTiles = new Map();
@@ -33,6 +32,7 @@ const exposure = h('div.exposure-line');
 const strip = h('div.strip');
 const stripTrack = h('div.strip-track');
 const panel = h('aside.info', { hidden: true });
+const zoom = createZoom({ stage, frame, isOn: () => Boolean(shown) && !shown.video, onDraw: drawZoom, onClick: toggleZoom });
 
 export function initLoupe() {
   stage.append(frame, marksBox, pill);
@@ -58,7 +58,8 @@ export function initLoupe() {
   });
   on('photos', () => {
     pool.clear();
-    full = shown = zoom = null;
+    full = shown = null;
+    zoom.reset();
     direction = 1;
     stripTiles.clear();
     stripTrack.replaceChildren();
@@ -81,13 +82,11 @@ export function initLoupe() {
     renderDetails();
     layoutPhoto();
   }));
-  stage.addEventListener('pointerdown', onPointerDown);
-  stage.addEventListener('wheel', onWheel, { passive: false });
 }
 
 function leave() {
   clearTimeout(dwell);
-  zoom = null;
+  zoom.reset();
   full = null;
   frame.replaceChildren();
   shown = null;
@@ -107,7 +106,7 @@ function show() {
   renderMarks();
   renderStrip();
   preload();
-  if (!photo.video) dwell = setTimeout(() => loadFull(photo), zoom ? 0 : DWELL_MS);
+  if (!photo.video) dwell = setTimeout(() => loadFull(photo), zoom.isZoomed() ? 0 : DWELL_MS);
 }
 
 function renderPhoto(photo) {
@@ -131,7 +130,7 @@ function renderPhoto(photo) {
 }
 
 function renderVideo(photo) {
-  zoom = null;
+  zoom.reset();
   const openButton = h('button', {
     onclick: async () => {
       openButton.disabled = true; // a long video takes a while to copy
@@ -193,7 +192,7 @@ async function loadFull(photo) {
   if (full?.photo === photo || shown !== photo) return;
   const preview = previewOf(photo);
   await preview.done;
-  const target = zoom ? Infinity : Math.max(frame.offsetWidth, frame.offsetHeight) * devicePixelRatio;
+  const target = zoom.isZoomed() ? Infinity : Math.max(frame.offsetWidth, frame.offsetHeight) * devicePixelRatio;
   if (shown !== photo || full?.photo === photo || target <= 1920) return;
   const img = h('img', { alt: '', draggable: false, src: imageUrl(photo, 'full') });
   const entry = (full = { photo, img, ready: false });
@@ -222,112 +221,44 @@ function fullSize(photo) {
 
 function layoutPhoto() {
   if (!shown) return;
-  const width = stage.clientWidth;
-  const height = stage.clientHeight;
-  const aspect = shown.video ? shown.videoAspect || 16 / 9 : aspectOf(shown);
-  let w = Math.min(width, height * aspect);
-  let hgt = w / aspect;
-  let x = (width - w) / 2;
-  let y = (height - hgt) / 2;
-  if (zoom) {
-    const size = fullSize(shown);
-    w = size.w / devicePixelRatio;
-    hgt = size.h / devicePixelRatio;
-    const clamp = (centre, length, room) => {
-      if (length <= room) return 0.5;
-      const half = room / 2 / length;
-      return Math.max(half, Math.min(1 - half, centre));
-    };
-    zoom = { x: clamp(zoom.x, w, width), y: clamp(zoom.y, hgt, height) };
-    x = Math.round(width / 2 - zoom.x * w);
-    y = Math.round(height / 2 - zoom.y * hgt);
-  }
-  frame.style.width = `${w}px`;
-  frame.style.height = `${hgt}px`;
-  frame.style.transform = `translate(${x}px, ${y}px)`;
-  stage.classList.toggle('zoomed', Boolean(zoom));
+  const { w, h: hgt } = shown.video ? { w: shown.videoAspect || 16 / 9, h: 1 } : fullSize(shown);
+  zoom.resize({ width: w / devicePixelRatio, height: hgt / devicePixelRatio });
+}
+
+/** Follows every movement of the photo. */
+function drawZoom(isMoving) {
+  if (!shown) return;
   renderPill();
+  if (isMoving || !zoom.isZoomed()) return;
+  clearTimeout(dwell);
+  loadFull(shown);
 }
 
 function renderPill() {
-  pill.hidden = !zoom;
-  if (!zoom) return;
+  pill.hidden = !zoom.isZoomed();
+  if (pill.hidden) return;
   const loading = !(full?.photo === shown && (full.ready || full.failed));
   const size = fullSize(shown);
-  pill.textContent = loading ? t('loadingFull') : t('zoomLabel', Math.round(size.w), Math.round(size.h));
+  const text = loading ? t('loadingFull') : t('zoomLabel', Math.round(zoom.scale() * 100), Math.round(size.w), Math.round(size.h));
+  if (pill.textContent !== text) pill.textContent = text;
 }
 
-export function toggleZoom(point) {
+/** @param {PointerEvent} [event] a click, which stays on the same spot of the photo */
+export function toggleZoom(event) {
   if (!shown) return;
-  if (shown.video) {
-    const video = frame.querySelector('video');
-    if (video) video.paused ? video.play() : video.pause();
-    return;
-  }
-  if (zoom) {
-    lastPoint = zoom;
-    zoom = null;
-  } else {
-    zoom = point || { ...lastPoint };
-  }
-  layoutPhoto();
-  if (zoom) {
-    clearTimeout(dwell);
-    loadFull(shown);
-  }
+  if (!shown.video) return zoom.toggle(event);
+  const video = frame.querySelector('video');
+  if (video) video.paused ? video.play() : video.pause();
 }
 
 /** @returns {boolean} true when there was a zoom to leave */
 export function leaveZoom() {
-  if (!zoom) return false;
-  toggleZoom();
+  if (!zoom.isZoomed()) return false;
+  zoom.toFit();
   return true;
 }
 
-function onPointerDown(event) {
-  if (event.button !== 0 || !shown || shown.video || !frame.contains(event.target)) return;
-  const start = { x: event.clientX, y: event.clientY };
-  const origin = zoom && { ...zoom };
-  const box = frame.getBoundingClientRect();
-  let dragged = false;
-  stage.setPointerCapture(event.pointerId);
-  const move = (e) => {
-    const dx = e.clientX - start.x;
-    const dy = e.clientY - start.y;
-    if (!dragged && Math.hypot(dx, dy) < 4) return;
-    dragged = true;
-    if (!origin) return;
-    stage.classList.add('dragging');
-    zoom = { x: origin.x - dx / box.width, y: origin.y - dy / box.height };
-    layoutPhoto();
-  };
-  const finish = (e) => {
-    stage.removeEventListener('pointermove', move);
-    stage.removeEventListener('pointerup', finish);
-    stage.removeEventListener('pointercancel', finish);
-    stage.classList.remove('dragging');
-    if (dragged || e.type === 'pointercancel') return;
-    if (zoom) return toggleZoom();
-    // Keep the clicked spot under the pointer.
-    const point = { x: (start.x - box.left) / box.width, y: (start.y - box.top) / box.height };
-    const size = fullSize(shown);
-    const area = stage.getBoundingClientRect();
-    toggleZoom({
-      x: point.x - ((start.x - area.left - area.width / 2) * devicePixelRatio) / size.w,
-      y: point.y - ((start.y - area.top - area.height / 2) * devicePixelRatio) / size.h,
-    });
-  };
-  stage.addEventListener('pointermove', move);
-  stage.addEventListener('pointerup', finish);
-  stage.addEventListener('pointercancel', finish);
-}
-
-function onWheel(event) {
-  if (!zoom) return;
-  event.preventDefault();
-  zoom = { x: zoom.x + event.deltaX / frame.offsetWidth, y: zoom.y + event.deltaY / frame.offsetHeight };
-  layoutPhoto();
-}
+export const zoomKey = (key) => zoom.key(key);
 
 export function toggleInfo() {
   infoVisible = !infoVisible;

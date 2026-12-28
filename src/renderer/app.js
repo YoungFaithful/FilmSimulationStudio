@@ -7,7 +7,7 @@ import { initHelp, toggleHelp } from './help.js';
 import { formatShift } from './format.js';
 import { setLocale, t } from './i18n.js';
 import { closeLibrary, initLibrary } from './library.js';
-import { initLoupe, leaveZoom, toggleInfo, toggleZoom } from './loupe.js';
+import { initLoupe, leaveZoom, toggleInfo, toggleZoom, zoomKey } from './loupe.js';
 import {
   addMeta, changeMarks, clearSelection, clearSource, FILTERS, markOf, on, redo, setCurrent, setFilter, setMode, setSource, state, step, undo,
 } from './state.js';
@@ -246,6 +246,7 @@ const KEYS = {
   d: () => setMode('develop'),
   l: () => setMode('library'),
   i: () => { if (state.mode === 'loupe') toggleInfo(); },
+  ...Object.fromEntries(['+', '=', '-', '0'].map((key) => [key, () => { if (state.mode === 'loupe') zoomKey(key); }])),
 };
 // Holding one of these down must not run through the card.
 const MARK_KEYS = {

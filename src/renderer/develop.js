@@ -10,12 +10,14 @@ import { t } from './i18n.js';
 import { lookSheet, settingName } from './look-text.js';
 import { askName } from './prompt.js';
 import { clearSelection, emit, imageUrl, on, setCurrent, setMode, state } from './state.js';
+import { createZoom } from './zoom.js';
 
 const { ft } = window;
 const OPEN_DELAY_MS = 400; // browsing through the filmstrip must not upload every photo
 const CHANGE_DELAY_MS = 180;
 const DETAIL_DELAY_MS = 450;
 const SHOT_WIDTH = 126;
+const FULL_LONG = 7728; // long side of the full-size picture, which is what 100 % refers to
 /** Texts for the state of the camera and for what is being developed. */
 const STEP_TEXT = {
   searching: 'camSearching', uploading: 'camUploading', ready: 'camReady', halted: 'camHalted', preview: 'working', detail: 'workingDetail',
@@ -32,6 +34,8 @@ let request = 0; // identifies the newest thing asked of the camera
 let timer = 0;
 let working = null; // 'preview' | 'detail'
 let spot = { x: 0.5, y: 0.5 }; // centre of the 100 % window in the photo
+let marked = null; // the part of the photo that window shows
+let sharp = null; // the full-size picture of what the stage shows, once decoded
 let showsBefore = false;
 let exporting = false;
 let looks = [];
@@ -44,7 +48,8 @@ const marker = h('i.detail-marker', { hidden: true });
 const notice = h('div.dev-notice', { hidden: true });
 const bar = h('div.working-bar', { hidden: true });
 const beforeLabel = h('div.before-label', { hidden: true });
-const stage = h('div.dev-stage', null, frame, bar, beforeLabel, notice);
+const zoomPill = h('button.zoom-pill', { hidden: true, onclick: () => zoom.toFit() });
+const stage = h('div.dev-stage', null, frame, marker, bar, beforeLabel, zoomPill, notice);
 const statusLeft = h('span');
 const statusRight = h('span.dim');
 const track = h('div.dev-track');
@@ -58,7 +63,7 @@ const formatBox = h('div.segments');
 const folderLine = h('div.folder-line');
 const developButton = h('button.primary', { onclick: developCurrent });
 const applyButton = h('button', { onclick: openBatch });
-let beforeButton, resetButton, applyHint; // have texts, and the language is not known while this file loads
+let zoom, beforeButton, resetButton, applyHint; // have texts, and the language is not known while this file loads
 
 /** @returns {{ asShot: object | null, edits: object, wish: object | null, notes: object[], format?: string, preview?: object, detail?: object, before?: object, done?: boolean, failed?: boolean }} what is known and wanted; a new scan brings new photos */
 const shotOf = (p) => (p.shot ??= { asShot: null, edits: {}, wish: null, notes: [] });
@@ -102,14 +107,13 @@ export function initDevelop(options) {
             folderLine)),
         h('footer.dev-actions', null, conflict, developButton, applyButton, applyHint))));
 
-  onDrag(frame, (press) => {
-    const move = (event) => {
-      const box = frame.getBoundingClientRect();
-      moveSpot((event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height);
-    };
-    move(press);
-    return move;
-  });
+  const pickSpot = (event) => {
+    const { x, y } = zoom.pointAt(event);
+    moveSpot(x, y);
+  };
+  zoom = createZoom({ stage, frame, margin: 40, isOn: () => Boolean(imageIn(frame)), onDraw: drawZoom, onClick: pickSpot, onPress: pickSpot });
+  frame.addEventListener('dblclick', (event) => zoom.toggle(event));
+  zoomPill.title = `${t('zoomFitHint')} (0)`;
   onDrag(detail, (press) => {
     const { offsetWidth: width, offsetHeight: height } = imageIn(detail) || {};
     const { x, y } = spot;
@@ -152,7 +156,7 @@ function leave(mode) {
   if (mode === 'library') return;
   photo = null;
   problem = null;
-  frame.replaceChildren();
+  clearFrame();
   detail.replaceChildren(detailPill);
   if (isMac()) ft.developClose();
 }
@@ -181,6 +185,7 @@ function show() {
     forgetRequest();
     if (!problem?.powerCycle) problem = null;
     spot = { x: 0.5, y: 0.5 };
+    zoom.reset();
     scrollToCurrent();
   }
   drawAll();
@@ -520,13 +525,20 @@ const imageIn = (box) => box.querySelector('img');
 const srcOf = (developed) => `ft://develop/${developed.token}`;
 const shownPicture = () => current()?.[showsBefore ? 'before' : 'preview'];
 
+function clearFrame() {
+  frame.replaceChildren();
+  sharp = null;
+  marker.hidden = zoomPill.hidden = true;
+}
+
 async function drawPicture() {
-  if (!photo) return frame.replaceChildren();
+  if (!photo) return clearFrame();
   const own = photo;
   const shown = shownPicture();
   const img = picture(shown ? srcOf(shown) : imageUrl(own, 'preview'));
   if (!imageIn(frame) || frame.photo !== own) {
-    frame.replaceChildren(picture(imageUrl(own, 'thumb'), { onload: layout }), marker);
+    frame.replaceChildren(picture(imageUrl(own, 'thumb'), { onload: layout }));
+    sharp = null;
     frame.photo = own;
     drawDetail();
   }
@@ -537,20 +549,43 @@ async function drawPicture() {
     current().before = null;
     return drawPicture();
   }
-  frame.replaceChildren(img, marker);
+  frame.replaceChildren(img);
+  sharp = null;
   layout();
   drawDetail();
 }
 
 function layout() {
   const img = imageIn(frame);
-  if (img?.naturalWidth) {
-    const space = 40;
-    const scale = Math.min((stage.clientWidth - space) / img.naturalWidth, (stage.clientHeight - space) / img.naturalHeight);
-    frame.style.width = `${Math.round(img.naturalWidth * scale)}px`;
-    frame.style.height = `${Math.round(img.naturalHeight * scale)}px`;
-  }
+  if (img?.naturalWidth) zoom.resize(fullSize(img));
   layoutDetail();
+}
+
+/** Size on the screen at 100 %. */
+function fullSize({ naturalWidth, naturalHeight }) {
+  const scale = FULL_LONG / Math.max(naturalWidth, naturalHeight) / devicePixelRatio;
+  return { width: naturalWidth * scale, height: naturalHeight * scale };
+}
+
+/** Follows every movement of the main picture. */
+function drawZoom(isMoving) {
+  if (!imageIn(frame)) return;
+  const scale = zoom.scale();
+  const text = zoom.isZoomed() ? `${Math.round(scale * 100)} %` : t('zoomFit');
+  if (zoomPill.textContent !== text) zoomPill.textContent = text;
+  zoomPill.hidden = false;
+  drawMarker();
+  // The full-size picture goes on top of the preview, in the same place, when the preview has too few pixels.
+  if (!isMoving && sharp && !sharp.isConnected && scale * FULL_LONG > longSide(imageIn(frame))) frame.append(sharp);
+}
+
+const longSide = ({ naturalWidth, naturalHeight }) => Math.max(naturalWidth, naturalHeight);
+
+function drawMarker() {
+  const box = !marker.hidden && marked && zoom.boxOf(marked);
+  if (!box) return;
+  const { left, top, width, height } = box;
+  Object.assign(marker.style, { transform: `translate(${left}px, ${top}px)`, width: `${width}px`, height: `${height}px` });
 }
 
 /** The 100 % window: the enlarged preview at once, the full-size picture on top of it as soon as it is there. */
@@ -568,7 +603,10 @@ async function drawDetail() {
   if (!developed) return;
   const full = picture(srcOf(developed));
   await full.decode().catch(() => {});
-  if (photo === own && !showsBefore && current()?.detail === developed && full.naturalWidth) put(full, true);
+  if (photo !== own || showsBefore || current()?.detail !== developed || !full.naturalWidth) return;
+  put(full, true);
+  sharp = picture(srcOf(developed)); // a clone would bring the position in the 100 % window along
+  layout();
 }
 
 function moveSpot(x, y) {
@@ -580,14 +618,12 @@ function layoutDetail() {
   const img = imageIn(detail);
   marker.hidden = !img?.naturalWidth || !photo;
   if (!marker.hidden) {
-    const long = 7728;
-    const scale = long / Math.max(img.naturalWidth, img.naturalHeight) / devicePixelRatio;
-    const width = img.naturalWidth * scale;
-    const height = img.naturalHeight * scale;
+    const { width, height } = fullSize(img);
     const half = { x: detail.clientWidth / 2 / width, y: detail.clientHeight / 2 / height };
     spot = { x: Math.max(half.x, Math.min(1 - half.x, spot.x)), y: Math.max(half.y, Math.min(1 - half.y, spot.y)) };
     Object.assign(img.style, { width: `${width}px`, height: `${height}px`, left: `${(half.x - spot.x) * width}px`, top: `${(half.y - spot.y) * height}px` });
-    Object.assign(marker.style, { left: `${(spot.x - half.x) * 100}%`, top: `${(spot.y - half.y) * 100}%`, width: `${half.x * 200}%`, height: `${half.y * 200}%` });
+    marked = { x: spot.x - half.x, y: spot.y - half.y, width: half.x * 2, height: half.y * 2 };
+    drawMarker();
   }
   drawDetailPill();
 }
@@ -660,14 +696,14 @@ function scrollToCurrent() {
 
 /** @returns {boolean} whether the key was used */
 export function developKey(event, key) {
-  if (key === 'Escape') setMode('grid');
+  if (key === 'Escape') zoom.isZoomed() ? zoom.toFit() : setMode('grid');
   else if (event.target.closest?.('input, select')) return false;
   else if (key === 'ArrowLeft' || key === 'ArrowRight') {
     const photos = rawPhotos();
     setCurrent(photos[photos.indexOf(photo) + (key === 'ArrowLeft' ? -1 : 1)]);
   } else if (key === 'b') showBefore(true);
   else if (key === 'l') setMode('library');
-  else return false;
+  else return zoom.key(key);
   return true;
 }
 export const developKeyUp = (key) => { if (key === 'b') showBefore(false); };

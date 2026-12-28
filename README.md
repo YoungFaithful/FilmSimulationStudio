@@ -56,6 +56,8 @@ What gets copied:
 | `⌘ Click`, `⇧ Click` | Select several (grid) |
 | `Enter`, `Esc` | Switch between single photo and grid |
 | `Space` or `Z` | 100 % zoom, drag to pan (in the grid: open the photo) |
+| Pinch, `⌘` + scroll | Zoom smoothly at the pointer, pan with two fingers (single photo, Develop) |
+| `+` `-` `0` | Zoom in, zoom out, fit (single photo, Develop) |
 | `I` | Capture data (single photo) |
 | `D` | Develop |
 | `L` | Recipe library |
@@ -108,7 +110,7 @@ In the Develop view (`D`), your camera develops a RAF from the computer again, w
 2. Quit Preview, Photos, Image Capture and X RAW Studio. They hold on to the camera.
 3. Open a folder or card with RAF files, choose a photo and press `D`.
 
-Every change is rendered by the camera as a small preview, followed by a 100 % detail. Double-click a slider to reset it. Select several photos in the filmstrip to give them all the same look, one after another. The results go to a folder on this computer or an external drive, never on a memory card or in the source.
+Every change is rendered by the camera as a small preview, followed by a 100 % detail. Pinch, or double-click the picture, to zoom into it; the zoom stays while you change the look. Double-click a slider to reset it. Select several photos in the filmstrip to give them all the same look, one after another. The results go to a folder on this computer or an external drive, never on a memory card or in the source.
 
 - **Unofficial, at your own risk.** The commands are not documented by FUJIFILM. They were tried on one X-T5 with firmware 4.31. The app refuses other models, and firmware other than 4.31 and 4.32.
 - The app sends only a short, fixed list of commands. It does not change camera settings or the custom slots C1 to C7. If anything unexpected happens, it stops and asks you to switch the camera off and on again.

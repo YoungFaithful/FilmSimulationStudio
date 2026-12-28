@@ -28,7 +28,8 @@ export function toggleHelp() {
           [['←', '→'], t('kArrows')], [['↑', '↓'], t('kRows')], [[key.home, key.end], t('kHome')],
           [[`${mod} ${key.click}`, `${key.shift} ${key.click}`], t('kSelect')]]),
         table(t('helpView'), [
-          [[key.enter, key.esc], t('kEnter')], [[key.space, 'Z'], t('kZoom')], [['I'], t('kInfo')],
+          [[key.enter, key.esc], t('kEnter')], [[key.space, 'Z'], t('kZoom')], [['+', '−', '0'], t('kZoomKeys')],
+          [[key.pinch], t('kPinch')], [[`${mod} ${key.scroll}`], t('kWheel')], [['I'], t('kInfo')],
           [['D'], t('kDevelop')], [['L'], t('kLibrary')], [['B'], t('kBefore')],
           [[`${mod} ${key.enter}`], t('kFinish')], [['?'], t('kHelp')]]))),
     h('footer', null, h('p.note', null, t('helpNote'))));
