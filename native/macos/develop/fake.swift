@@ -5,7 +5,7 @@ import Foundation
 import ImageIO
 
 final class FakeCamera: CameraLink {
-    enum Fault { case code(UInt16), data(Data), emptyResponse, badResponse, macError, silent, late(Double) }
+    enum Fault { case code(UInt16), data(Data), emptyResponse, badResponse, macError, macErrorEmpty, silent, late(Double) }
     let schedule: (Double, @escaping () -> Void) -> Void
     var faults: [Int: Fault] = [:]                    // by command number, first command is 1
     var listings: [[UInt32]] = [[]]                   // answers to successive list queries; the last one repeats
@@ -50,6 +50,7 @@ final class FakeCamera: CameraLink {
         case .emptyResponse: response = Data()
         case .badResponse: response = response.dropLast()
         case .macError: error = "test 1"
+        case .macErrorEmpty: error = "test 1"; response = Data()
         case .silent: return
         case .late(let s): delay = s
         case nil: break

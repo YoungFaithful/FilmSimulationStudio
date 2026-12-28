@@ -34,6 +34,11 @@ function createLooks(file) {
       if (!taken.has(candidate.toLowerCase())) return candidate;
     }
   }
+  const seen = new Set();
+  for (const entry of looks) {
+    if (seen.has(entry.name.toLowerCase())) entry.name = freeName(entry.name, entry);
+    seen.add(entry.name.toLowerCase());
+  }
 
   return {
     getLooks: () => structuredClone(looks),

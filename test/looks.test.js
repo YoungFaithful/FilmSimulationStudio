@@ -73,6 +73,13 @@ test('looks that cannot be read survive the next save', async (t) => {
   assert.deepEqual([saved.looks.map((l) => l.name), saved.unreadable], [['Good', 'Other'], [newer]]);
 });
 
+test('a look that can be read again gets a free name', async (t) => {
+  const dir = await tempDir(t);
+  const same = (id, name, film) => ({ id, name, look: { film } });
+  await fs.writeFile(path.join(dir, 'looks.json'), JSON.stringify({ looks: [same('a', 'Same', 'velvia')], unreadable: [same('b', 'same', 'astia')] }));
+  assert.deepEqual(createStore(dir).getLooks().map((l) => [l.id, l.name]), [['a', 'Same'], ['b', 'same 2']]);
+});
+
 test('single damaged entries are left out, a damaged file is kept', async (t) => {
   const dir = await tempDir(t);
   await fs.writeFile(path.join(dir, 'looks.json'), JSON.stringify({ looks: [null, { id: 1, name: 'Good', look: { film: 'velvia' } }, { id: 2, name: 'Bad', look: { film: 'x' } }] }));

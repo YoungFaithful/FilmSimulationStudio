@@ -127,7 +127,7 @@ final class Session {
     }
 
     private func received(_ step: Step, _ data: Data, _ response: Data, _ error: String?, _ elapsed: Double) {
-        if let error { stop(.camera, "macOS reported an error for \(step.id): \(error)"); return }
+        if let error { stop(.camera, "macOS reported an error for \(step.id): \(error)", unreadable: parseResponse(response) == nil); return }
         guard let r = parseResponse(response) else {
             stop(.camera, "missing or malformed response to \(step.id) (\(response.count) bytes)", unreadable: true); return
         }

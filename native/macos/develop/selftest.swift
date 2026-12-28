@@ -25,7 +25,7 @@ func selfTest() -> Int32 {
     }
     func u16(_ v: UInt16) -> Data { Data(littleEndian(v)) }
     func u32(_ v: UInt32) -> Data { Data(littleEndian(v)) }
-    let kinds: [FakeCamera.Fault] = [.code(0x2019), .emptyResponse, .badResponse, .macError, .silent, .late(500)]
+    let kinds: [FakeCamera.Fault] = [.code(0x2019), .emptyResponse, .badResponse, .macError, .macErrorEmpty, .silent, .late(500)]
 
     // Test material
     func makeRaf(model: String = "X-T5", size: Int = 6_000_000) -> Data {
@@ -445,7 +445,7 @@ func selfTest() -> Int32 {
     say("-- Complete sessions against a simulated camera")
     struct Outcome {
         var sent: [(command: Data, out: Data)] = [], closes = 0, code: Int32?, exits = 0, files: [String: Data] = [:], published: [String] = []
-        var events: [String] = [], stop: (code: StopCode, powerCycle: Bool)?, log = "", time = 0.0, warnings: [String] = []
+        var events: [String] = [], stop: (code: StopCode, powerCycle: Bool)?, log = "", time = 0.0, warnings: [String] = [], sentAtStop = 0, endedBeforeBegin = false
     }
     func result(_ x: Render) -> Data {
         x.kind == .fullHeif ? heif : x.kind == .fullJpeg ? taggedJpeg(x.edit.text, count: 1_100_000, (7728, 5152)) : taggedJpeg(x.edit.text)
@@ -467,12 +467,12 @@ func selfTest() -> Int32 {
                               case .ready: out.events.append("ready"); clock.schedule(0) { next() }
                               case .rendered(let f): out.events.append("rendered\(f.id)"); out.warnings += f.warnings; clock.schedule(0) { next() }
                               case .refused(let id, _): out.events.append("refused\(id)"); clock.schedule(0) { next() }
-                              case .stopped(let code, _, let powerCycle): out.events.append("stopped"); out.stop = (code, powerCycle)
+                              case .stopped(let code, _, let powerCycle): out.events.append("stopped"); out.stop = (code, powerCycle); out.sentAtStop = cam.sent.count
                               case .closed: out.events.append("closed")
                               }
                           }, exitWith: { out.code = $0; out.exits += 1; out.time = clock.now })
         for (time, action) in at { clock.schedule(time) { action(session) } }
-        if closeFirst { session.close() }
+        if closeFirst { session.close(); clock.runAll(); out.endedBeforeBegin = out.exits == 1 }
         session.begin()
         clock.runAll()      // also delivers every late answer after the end
         out.sent = cam.sent; out.closes = cam.closes
@@ -516,7 +516,7 @@ func selfTest() -> Int32 {
         (.model, 1, "X-T50", { $0.deviceInfo = fakeDeviceInfo(model: "X-T50") }), (.model, 1, "other maker", { $0.deviceInfo = fakeDeviceInfo(maker: "OTHER") }),
         (.firmware, 1, "other firmware", { $0.deviceInfo = fakeDeviceInfo(version: "4.20") }), (.mode, 2, "USB mode not 6", { $0.faults = [2: .data(u16(5))] }),
         (.leftover, 3, "object list not empty at start", { $0.listings = [[1]] }), (.rejected, 6, "RAF not accepted (0x2002)", { $0.faults = [6: .code(0x2002)] }),
-        (.camera, 6, "profile with wrong length", { $0.profile = profile.dropLast() }), (.photo, 6, "photo not L 3:2", { $0.profile = fakeProfile([.imageSize: 1]) }),
+        (.camera, 6, "profile with wrong length", { $0.profile = profile.dropLast() }), (.camera, 6, "header byte 0x1FD not zero", { $0.profile[0x1FD] = 1 }), (.photo, 6, "photo not L 3:2", { $0.profile = fakeProfile([.imageSize: 1]) }),
         (.camera, 9, "object appears before the trigger", { $0.listings = [[], [1]] }), (.camera, 12, "two new objects", { $0.listings = [[], [], [], [2, 3]] }),
         (.camera, 12, "handle 0", { $0.listings = [[], [], [], [0]] }), (.camera, 16, "list not empty after the delete", { $0.listings = [[], [], [], [4], [4]] }),
         (.camera, 19, "object appears before the second trigger", { $0.listings = [[], [], [], [4], [], [6]] }),
@@ -539,12 +539,12 @@ func selfTest() -> Int32 {
     }
     check(stopped(run(pair, saveError: "disk full"), .disk, after: 14, t) && stopped(run(pair, publishError: "no"), .disk, after: 14, t), "saving or renaming fails: not deleted, no next render")
     for (n, k) in kinds.enumerated() {
-        let code: StopCode = n < 4 ? .camera : .timeout, closes = [1, 0, 0, 1, 0, 0][n]
+        let code: StopCode = n < 5 ? .camera : .timeout, closes = [1, 0, 0, 1, 0, 0, 0][n]
         let bad = (1...26).filter { at in
             let o = run(pair, [at: k]), saved = at <= 14 ? 0 : at <= 24 ? 1 : 2
             return !(stopped(o, code, after: at, t, closes: closes) && o.published.count == saved && o.events.filter { $0.hasPrefix("rendered") } == (0..<saved).map { "rendered\($0)" })
         }
-        check(bad.isEmpty, "failure kind \(n + 1) of 6 at each of the 26 commands: nothing sent afterwards, saved results reported" + (bad.isEmpty ? "" : ", wrong at \(bad)"))
+        check(bad.isEmpty, "failure kind \(n + 1) of \(kinds.count) at each of the 26 commands: nothing sent afterwards, saved results reported" + (bad.isEmpty ? "" : ", wrong at \(bad)"))
     }
     check([3, 9, 11, 12, 16, 19].allSatisfy { at in [Data(), u32(1), u32(0) + [0]].allSatisfy { stopped(run(pair, [at: .data($0)]), .camera, after: at, t) } }, "malformed object list with a good response: never taken for an empty one")
     check([(1, StopCode.camera), (2, .mode), (13, .camera)].allSatisfy { at, code in [Data(), Data([6])].allSatisfy { stopped(run(pair, [at: .data($0)]), code, after: at, t) } }, "unreadable device information, USB mode or result description with a good response: stops")
@@ -556,7 +556,7 @@ func selfTest() -> Int32 {
     check([1, 2, 3].allSatisfy { limit($0) == 5 } && [4, 6, 7, 8, 9, 10, 11, 13, 15, 16].allSatisfy { limit($0) == 10 } && limit(5) == 180 && limit(14) == 60, "time limits: 5 s before the upload, 10 s after, upload 180 s, download 60 s")
     o = run([small]) { $0.confirmsClose = false }
     check(isTraffic(o, traffic([small])) && o.closes == 1 && o.code == 1 && o.stop?.powerCycle == true, "close not confirmed: asked once only, reported")
-    let bad = (0...30).filter { i in let o = run(pair, at: [(Double(i) * 0.02 + 0.005, { $0.stop(.lost, "x") })]); return !stopped(o, .lost, after: o.sent.count, t) }
+    let bad = (0...30).filter { i in let o = run(pair, at: [(Double(i) * 0.02 + 0.005, { $0.stop(.lost, "x") })]); return !stopped(o, .lost, after: o.sentAtStop, t) }
     check(bad.isEmpty, "connection lost at 31 moments: nothing sent afterwards" + (bad.isEmpty ? "" : ", wrong at \(bad)"))
     o = run(pair, at: [(0.15, { $0.stop(.lost, "x") })])
     check(stopped(o, .lost, after: 10, t) && o.stop?.powerCycle == true, "connection lost during a development: the camera has to be restarted")
@@ -573,7 +573,7 @@ func selfTest() -> Int32 {
         return o.closes == 1 && o.code == 0 && o.stop == nil && isTraffic(o, Array(t.prefix(n))) && (n <= 3 || n == 6 || n == 16 || n == 26)
     }, "asked to close at 41 moments: never in the middle of an upload or a development")
     o = run(pair, closeFirst: true)
-    check(o.sent.isEmpty && o.events == ["closed"] && o.closes == 1 && o.code == 0, "asked to close before the first command: ends at once")
+    check(o.endedBeforeBegin && o.sent.isEmpty && o.events == ["closed"] && o.closes == 1 && o.code == 0, "asked to close before the first command: ends at once")
     o = run([edit("highlight=1,shadow=1"), small]) { cam in let f = taggedJpeg("highlight=1,shadow=0"); cam.results[0] = (fakeObjectInfo(f.count), f) }
     check(o.warnings == ["shadow"] && o.published.count == 2 && o.code == 0, "a setting that is not in the photo's tags is reported with the file")
 

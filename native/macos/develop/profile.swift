@@ -69,13 +69,13 @@ func shapeProblem(_ p: Data) -> String? {
         return "unknown model code"
     }
     guard b[19..<tableStart].allSatisfy({ $0 == 0 }) else { return "header padding is not zero" }
+    guard cell(p, 0) == 0 else { return "the header bytes 0x1FD-0x200 are not zero" }
     return nil
 }
 
 /// Conditions of every development, checked once after the profile was read. Values are checked, never corrected.
 func photoProblem(_ p: Data) -> String? {
     if let problem = shapeProblem(p) { return problem }
-    guard cell(p, 0) == 0 else { return "the header bytes 0x1FD-0x200 are not zero" }
     guard Field.shootingCondition.value(p) == 2 else { return "shooting condition is \(Field.shootingCondition.value(p)), not 2" }
     guard (1...20).contains(Field.film.value(p)) else { return "film simulation \(Field.film.value(p)) is not a documented code" }
     guard [7, 9, 11, 18].contains(Field.fileType.value(p)) else { return "file type \(Field.fileType.value(p)) is not a documented value" }

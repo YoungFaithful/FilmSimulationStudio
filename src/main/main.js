@@ -94,7 +94,8 @@ async function start() {
   const develop = new Develop({
     binary: developHelper, folder: path.join(userData, 'develop'), logFile: path.join(userData, 'develop.log'), send, getSettings, metaReader,
     findPhoto: (id) => session.source?.photos[id], getSource: () => session.source,
-    loadHalt: () => store.getSettings().cameraHalt, saveHalt: (cameraHalt) => store.setSettings({ cameraHalt }),
+    loadHalt: () => (isSimulated ? null : store.getSettings().cameraHalt),
+    saveHalt: (cameraHalt) => { if (!isSimulated) store.setSettings({ cameraHalt }); },
     simulated: isSimulated, unavailable: whyNoCamera(developHelper),
   });
   await develop.prepare();
