@@ -1,0 +1,169 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type { DragItem } from '../core/drag.js';
+import type { MetaReader } from '../core/meta.js';
+import type { Fsp, Job } from '../core/plan.js';
+import type { SavedFile } from '../core/scan.js';
+import { copyVerified } from '../core/transfer.js';
+import type { DragState } from '../shared/types.js';
+
+const MAX_BYTES = 8e9; // all copies together
+const SPARE_BYTES = 1e9; // stays free on the disk
+const IN_USE_MS = 30 * 60_000; // a browser reads a dropped file while it uploads, which can take a while
+
+export interface DragDeps {
+  /** For the copies only; emptied at the start and when quitting. */
+  folder: string;
+  metaReader: Pick<MetaReader, 'shiftDates'>;
+  onState: (state: DragState) => void;
+  /** Replaces functions of node:fs/promises, for tests. */
+  io?: Partial<Fsp>;
+}
+interface Copy { file: string; size: number; mtimeMs: number; /** When it was dragged last, 0: never. */ usedAt: number }
+type Preparation = DragState & { keys: string[]; failed: Set<string> };
+
+/**
+ * Temporary copies of the photos that are about to be dragged. The program they are dropped on may do with them what it
+ * likes: the Finder, for example, moves files instead of copying them when they stay on the same disk. So it never gets the
+ * files on the card. Every copy is compared with its original and gets a corrected capture time, like those for an upload.
+ */
+class DragCopies {
+  copies = new Map<string, Copy>();
+  current: Preparation | null = null;
+  working: Promise<void> = Promise.resolve();
+  request = 0;
+  nextFolder = 1;
+  fsp: Fsp;
+
+  constructor(private deps: DragDeps) {
+    this.fsp = { ...fs, ...deps.io };
+  }
+
+  /** Removes what the last run of the app may have left. */
+  async reset() {
+    this.copies.clear();
+    await fs.rm(this.deps.folder, { recursive: true, force: true }).catch(() => {});
+  }
+
+  /** Makes the copies that are missing, in the background. Anything prepared before for other photos is given up. @param root of the source */
+  prepare(items: DragItem[], root: string): DragState {
+    const keys = items.map(keyOf);
+    const { current } = this;
+    if (current && !isOver(current) && current.keys.join() === keys.join()) return toState(current);
+    const own: Preparation = {
+      request: ++this.request, total: items.length, done: keys.filter((key) => this.copies.has(key)).length, missing: 0, problem: null, keys, failed: new Set(),
+    };
+    this.current = own;
+    this.working = this.working.then(() => this.#work(own, items, root)).catch(() => {});
+    return toState(own);
+  }
+
+  /** The copies for a drag that begins now, or null while they are not ready. */
+  async take(items: DragItem[]): Promise<{ files: string[]; missing: number } | null> {
+    const files: Copy[] = [];
+    let missing = 0;
+    for (const key of items.map(keyOf)) {
+      const copy = await this.#find(key);
+      if (copy) files.push(copy);
+      else if (this.current?.failed.has(key)) missing += 1;
+      else return null;
+    }
+    for (const copy of files) copy.usedAt = Date.now();
+    return { files: files.map((copy) => copy.file), missing };
+  }
+
+  /** Lets go of the source. */
+  async stop() {
+    this.current = null;
+    await this.working;
+  }
+
+  async dispose() {
+    await this.stop();
+    await this.reset();
+  }
+
+  async #work(own: Preparation, items: DragItem[], root: string) {
+    const isCurrent = () => this.current === own;
+    const report = () => { if (isCurrent()) this.deps.onState(toState(own)); };
+    if (!isCurrent()) return;
+    const wanted: DragItem[] = [];
+    for (const item of items) if (!(await this.#find(keyOf(item)))) wanted.push(item);
+    own.done = items.length - wanted.length;
+    if (wanted.length && !(await this.#makeRoom(wanted, own.keys))) own.problem = 'space';
+    report();
+    for (const item of own.problem ? [] : wanted) {
+      if (!isCurrent()) return;
+      const folder = path.join(this.deps.folder, String(this.nextFolder++));
+      const job = toJob(item, folder);
+      try {
+        const stopIfOutdated = () => { if (!isCurrent()) throw new Error('no longer wanted'); };
+        await copyVerified(job, { fsp: this.fsp, root, today: '', shiftDates: this.deps.metaReader.shiftDates }, stopIfOutdated);
+        const { size, mtimeMs } = await this.fsp.lstat(job.dst);
+        this.copies.set(keyOf(item), { file: job.dst, size, mtimeMs, usedAt: 0 });
+        own.done += 1;
+      } catch (error) {
+        await fs.rm(folder, { recursive: true, force: true }).catch(() => {});
+        if ((error as NodeJS.ErrnoException).code === 'ENOSPC') own.problem = 'space';
+        else {
+          own.failed.add(keyOf(item));
+          own.missing += 1;
+        }
+      }
+      report();
+      if (own.problem) return;
+    }
+  }
+
+  /** The copy, if it is still what was made. A program can have moved or changed it. */
+  async #find(key: string) {
+    const copy = this.copies.get(key);
+    if (!copy) return null;
+    const st = await fs.lstat(copy.file).catch(() => null);
+    if (st?.isFile() && st.size === copy.size && st.mtimeMs === copy.mtimeMs) return copy;
+    this.copies.delete(key); // the file, if any, belongs to whoever changed it until the app quits
+    return null;
+  }
+
+  /** Removes older copies as far as necessary. @returns false when that is not enough */
+  async #makeRoom(wanted: DragItem[], keep: string[]) {
+    // ExifTool writes a second copy of a file while it corrects the time.
+    const extra = Math.max(0, ...wanted.filter((item) => shiftOf(item)).map(({ file }) => file.size));
+    const needed = wanted.reduce((sum, { file }) => sum + file.size, extra);
+    await fs.mkdir(this.deps.folder, { recursive: true });
+    const isEnough = async () => {
+      const used = [...this.copies.values()].reduce((sum, copy) => sum + copy.size, 0);
+      const { bavail, bsize } = await this.fsp.statfs(this.deps.folder);
+      return used + needed <= MAX_BYTES && bavail * bsize - needed >= SPARE_BYTES;
+    };
+    const old = [...this.copies].filter(([key, copy]) => !keep.includes(key) && Date.now() - copy.usedAt > IN_USE_MS).sort(([, a], [, b]) => a.usedAt - b.usedAt);
+    while (!(await isEnough())) {
+      const next = old.shift();
+      if (!next) return false;
+      this.copies.delete(next[0]);
+      await fs.rm(path.dirname(next[1].file), { recursive: true, force: true }).catch(() => {});
+    }
+    return true;
+  }
+}
+
+const isOver = ({ total, done, missing, problem }: DragState) => Boolean(problem) || done + missing >= total;
+const toState = ({ request, total, done, missing, problem }: DragState): DragState => ({ request, total, done, missing, problem });
+
+/** A picture that was saved on this computer got its corrected time then. */
+const shiftOf = ({ photo, file }: DragItem) => (photo.saved?.includes(file as SavedFile) ? 0 : photo.shiftMin);
+const keyOf = (item: DragItem) => {
+  const { path: from, size, mtimeMs } = item.file;
+  return JSON.stringify([from, size, mtimeMs, ...(shiftOf(item) ? [shiftOf(item), item.photo.time] : [])]);
+};
+
+function toJob(item: DragItem, folder: string): Job {
+  const { photo, file } = item;
+  const shiftMin = shiftOf(item);
+  return {
+    dest: 'upload', key: photo.key, src: file.path, name: file.name, dst: path.join(folder, file.name), size: file.size, mtimeMs: file.mtimeMs, kind: file.kind,
+    ...(shiftMin && { shiftMin, correctedTime: photo.time }),
+  };
+}
+
+export { DragCopies, MAX_BYTES, SPARE_BYTES };

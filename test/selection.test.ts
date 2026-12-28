@@ -8,7 +8,7 @@ import type { PhotoLite } from '../src/shared/types.js';
 const tick = { target: { closest: (selector: string) => selector === '.tick' } } as unknown as MouseEvent;
 const plain = (keys: Partial<MouseEvent> = {}) => ({ target: { closest: () => null }, ...keys }) as unknown as MouseEvent;
 
-test('circle, Cmd-click, Shift-click and clear', async () => {
+test('circle, Cmd-click, Shift-click and clear', async (t) => {
   const s = await import('../src/renderer/state.js');
   const photos = ['A', 'B', 'C', 'D', 'E'].map((name, id) => ({ id, name, key: name, versions: [], files: [] }) as unknown as PagePhoto);
   s.setSource({ photos, marks: { D: { reject: true } }, history: { backup: {}, upload: {} } } as unknown as ScanResult);
@@ -41,6 +41,11 @@ test('circle, Cmd-click, Shift-click and clear', async () => {
   s.setFilter('rejected');
   assert.equal(names(), '', 'hidden photos are never selected');
   s.clearSelection();
+
+  globalThis.window = { ft: { setMarks: () => {} } } as unknown as typeof globalThis.window;
+  t.after(() => { delete (globalThis as Partial<typeof globalThis>).window; });
+  assert.equal(s.changeMarks([photos[0]], () => ({ keep: true })), true);
+  assert.equal(s.changeMarks([photos[0]], () => ({ keep: true })), false, 'nothing to undo');
 
   s.updateVersions({ id: 0, key: 'A', size: 1, files: [], versions: [{ id: 'v1', name: 'A_velvia.HIF' }] } as unknown as PhotoLite);
   assert.equal(s.faceOf(photos[0]), 'v1', 'the newest developed picture stands for the photo');

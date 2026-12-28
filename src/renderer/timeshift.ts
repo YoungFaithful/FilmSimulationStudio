@@ -3,7 +3,7 @@
 import { h } from './dom.js';
 import { dayKey, formatMinute, shiftClock } from './format.js';
 import { t } from './i18n.js';
-import { changeShifts, isSelected, state, type PagePhoto } from './state.js';
+import { changeShifts, state, targetPhotos, type PagePhoto } from './state.js';
 
 const MAX_MINUTES = 14 * 24 * 60;
 const dialog = h('dialog.sheet.timeshift');
@@ -34,10 +34,10 @@ function groupOf(photo: PagePhoto) {
   return photos.slice(from, to + 1);
 }
 
-function scopesFor(photo: PagePhoto): [name: 'selection' | 'photo' | 'group' | 'day' | 'all', photos: PagePhoto[]][] {
-  const selected = state.mode === 'grid' && state.selection.size > 0 ? state.photos.filter(isSelected) : null;
+/** @param chosen what the command is about, @param photo the one among them that group and day are taken from */
+function scopesFor(chosen: PagePhoto[], photo: PagePhoto): [name: 'selection' | 'photo' | 'group' | 'day' | 'all', photos: PagePhoto[]][] {
   return [
-    selected ? ['selection', selected] : ['photo', [photo]],
+    [chosen.length > 1 ? 'selection' : 'photo', chosen],
     ['group', groupOf(photo)],
     ['day', state.photos.filter((p) => dayKey(p.time) === dayKey(photo.time))],
     ['all', state.photos],
@@ -45,9 +45,9 @@ function scopesFor(photo: PagePhoto): [name: 'selection' | 'photo' | 'group' | '
 }
 
 export function openTimeShift() {
-  const photo = state.current;
-  if (!photo || dialog.open) return;
-  const scopes = scopesFor(photo);
+  const chosen = targetPhotos();
+  if (!chosen.length || dialog.open) return;
+  const scopes = scopesFor(chosen, chosen.includes(state.current!) ? state.current! : chosen[0]!);
   let photos = scopes[0]![1];
   let minutes = commonShift(photos);
 

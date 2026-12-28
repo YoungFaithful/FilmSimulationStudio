@@ -133,7 +133,7 @@ function open(entry: LibraryEntry) {
         disabled: !canTry, title: canTry ? '' : t('tryOnHint'),
         onclick: () => {
           sheet.close();
-          applyLook(look, entry.name);
+          applyLook(look, entry);
         },
       }, t('tryOn'))),
     (!SEND_TO_CAMERA && h('p.note.coming-soon', null, t('comingSoon'))) as HTMLElement);

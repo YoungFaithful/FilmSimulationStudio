@@ -12,7 +12,7 @@ import { canister } from './films.js';
 import { changeFolder, shortPath } from './finish.js';
 import { exposureLine, trimmed } from './format.js';
 import { t } from './i18n.js';
-import { lookSheet, settingName } from './look-text.js';
+import { lookSheet, settingName, type LibraryEntry } from './look-text.js';
 import { askName } from './prompt.js';
 import { createRecipeList, type RecipeList } from './recipe-list.js';
 import { openSettings } from './setup.js';
@@ -37,9 +37,11 @@ export interface Shot {
   detail?: DevelopedPicture | null;
   before?: DevelopedPicture | null;
   /** The saved look or recipe that was applied, and the edits it led to. */
-  applied?: { name: string; edits?: string } | null;
-  /** The saved picture; `version` is null when it cannot be shown. */
-  result?: (Omit<SavedPicture, 'version'> & { version: string | null | undefined; isShown: boolean }) | null;
+  applied?: { name: string; id?: string | undefined; edits?: string } | null;
+  /** The saved picture. */
+  result?: (SavedPicture & { isShown: boolean; cannotShow?: boolean }) | null;
+  /** The developed picture could be saved nowhere and waits for the user to choose a place. */
+  kept?: string | null;
   done?: boolean;
   failed?: boolean;
 }
@@ -79,8 +81,8 @@ let exporting = false;
 let panel: Panel; // these three are made in initDevelop()
 let recipeList: RecipeList;
 let tray: Tray;
-let copiedLook: { look: Look; name: string } | null = null;
-let scope: Set<number> | null = null; // ids of the photos that were selected when the lab was opened
+let copiedLook: ({ look: Look } & Applied) | null = null;
+let scope: Set<number> | null = null; // ids of the photos the lab was opened with, when there are several
 let showsAll = false; // the filmstrip shows the others too
 
 const pill = h('div.camera-pill');
@@ -115,6 +117,8 @@ const signature = ({ 'push-pull': _push, ...edits }: Look) => JSON.stringify(Obj
 /** The name of the saved look or recipe the photo has right now, '' when something was changed since. */
 const appliedName = (shot: Shot | null) => (shot?.applied && (shot.wish || shot.applied.edits === signature(shot.edits)) ? shot.applied.name : '');
 
+const appliedEntry = (shot: Shot | null): Applied => ({ name: appliedName(shot), id: appliedName(shot) ? shot!.applied!.id : undefined });
+
 const shotOf = (p: PagePhoto): Shot => (p.shot ??= { asShot: null, edits: {}, wish: null, notes: [] });
 const current = () => (photo ? shotOf(photo) : null);
 /** The photos in the filmstrip. */
@@ -137,7 +141,7 @@ export function initDevelop(options: { toast: Toast }) {
   recipesButton = h('button', { title: `${t('recipesHint')} (R)`, onclick: () => run('recipes') }, icon('film'), t('library'));
   resetButton = h('button', { title: t('resetAllHint'), onclick: () => replaceLook({}) }, t('resetAll'));
   saveButton = h('button', { onclick: saveCurrentLook }, t('saveLook'));
-  recipeList = createRecipeList({ onPick: (look, name) => applyLook(look, name, { quiet: true }), onLibrary: () => setMode('library'), onClose: toggleRecipes });
+  recipeList = createRecipeList({ onPick: (look, entry) => applyLook(look, entry, { quiet: true }), onLibrary: () => setMode('library'), onClose: toggleRecipes });
   tray = createTray(() => [photo].filter(Boolean) as PagePhoto[]);
   applyHint = h('p.note.apply-hint', null, t('applyHint'));
   strip.addEventListener('wheel', (event) => { if (!event.deltaX) strip.scrollLeft += event.deltaY; }, { passive: true });
@@ -198,7 +202,7 @@ export function initDevelop(options: { toast: Toast }) {
     if (event.key === 'Escape' && exporting && document.querySelector('dialog.batch')) event.preventDefault();
   }, true);
   defineCommands({
-    develop: { when: () => state.view.some((p) => p.raw), run: openLab },
+    develop: { when: () => state.mode !== 'develop' && state.view.some((p) => p.raw), run: openLab },
     recipes: { when: () => state.mode === 'develop', isOn: () => state.settings.recipePanel, run: toggleRecipes },
     before: { when: () => state.mode === 'develop' && Boolean(photo), isOn: () => showsBefore, run: () => showBefore(!showsBefore) },
     developPhoto: { when: isReady, run: developCurrent },
@@ -218,6 +222,8 @@ function openLab() {
   const raws = photos.filter((p) => p.raw);
   if (!raws.length) return toast(t(photos.length > 1 ? 'noRawSelected' : 'noRaw'), 'reject', 4000);
   if (!raws.includes(state.current!)) setCurrent(raws[0]);
+  scope = raws.length > 1 ? new Set(raws.map((p) => p.id)) : null;
+  showsAll = false;
   if (raws.length < photos.length) toast(t('labWithoutRaw', photos.length - raws.length), '', 5000);
   setMode('develop');
 }
@@ -239,10 +245,7 @@ async function enter() {
   await loadLooks();
   if (state.mode !== 'develop' || !state.source) return;
   if (isMac() && !state.settings.developAccepted && !(await askConsent())) return setMode('grid');
-  if (!scope && selected().length) {
-    scope = new Set(selected().map((p) => p.id));
-    showsAll = false;
-  }
+  if (!scope?.has(state.current?.id ?? -1)) scope = null; // the photo that was opened comes first, not what is ticked besides
   const photos = rawPhotos();
   if (!photos.includes(state.current!)) {
     const index = state.view.indexOf(state.current!);
@@ -377,7 +380,7 @@ function setValue(key: SettingKey, value: string | null) {
 function replaceLook(edits: Look) {
   const shot = current();
   if (!shot) return;
-  Object.assign(shot, { edits, notes: [], wish: null, result: null, done: false, failed: false } satisfies Partial<Shot>);
+  Object.assign(shot, { edits, notes: [], wish: null, result: null, kept: null, done: false, failed: false } satisfies Partial<Shot>);
   drawPanel();
   drawStrip();
   ask(CHANGE_DELAY_MS);
@@ -389,21 +392,22 @@ function takeWish(shot: Shot) {
   if (shot.applied) shot.applied.edits = signature(look);
 }
 
+type Applied = Pick<LibraryEntry, 'name'> & { id?: string | undefined };
 /** The exposure correction belongs to the photo and stays. */
-function giveLook(shot: Shot, look: Look, name: string) {
+function giveLook(shot: Shot, look: Look, { name, id }: Applied) {
   const push = shot.edits['push-pull'];
   Object.assign(shot, {
-    wish: { ...(push && { 'push-pull': push }), ...look }, applied: name ? { name } : null, result: null, done: false, failed: false, preview: null, detail: null,
+    wish: { ...(push && { 'push-pull': push }), ...look }, applied: name ? { name, id } : null, result: null, kept: null, done: false, failed: false, preview: null, detail: null,
   } satisfies Partial<Shot>);
   if (shot.asShot) takeWish(shot);
 }
 
 /** A saved look or recipe for the current photo. @param options quiet: the list beside the photo shows it anyway */
-export function applyLook(look: Look, name: string, { quiet = false }: { quiet?: boolean } = {}) {
+export function applyLook(look: Look, entry: LibraryEntry, { quiet = false }: { quiet?: boolean } = {}) {
   if (!state.current?.raw) setCurrent(rawPhotos()[0]);
   if (!state.current?.raw) return;
-  giveLook(shotOf(state.current), look, name);
-  if (!quiet) toast(t('applied', name));
+  giveLook(shotOf(state.current), look, entry);
+  if (!quiet) toast(t('applied', entry.name));
   if (state.mode !== 'develop') return setMode('develop');
   drawPanel();
   drawStrip();
@@ -412,13 +416,13 @@ export function applyLook(look: Look, name: string, { quiet = false }: { quiet?:
 
 function copyLook() {
   const shot = current()!;
-  copiedLook = { look: styleOf(shot.edits, shot.asShot!), name: appliedName(shot) };
+  copiedLook = { look: styleOf(shot.edits, shot.asShot!), ...appliedEntry(shot) };
   toast(t('lookCopied'));
 }
 
 function pasteLook() {
   const photos = targetPhotos().filter((p) => p.raw);
-  for (const p of photos) giveLook(shotOf(p), copiedLook!.look, copiedLook!.name);
+  for (const p of photos) giveLook(shotOf(p), copiedLook!.look, copiedLook!);
   toast(t('lookPasted', photos.length));
   if (state.mode !== 'develop') return;
   drawPanel();
@@ -478,14 +482,14 @@ async function developCurrent() {
   const result = await running;
   const [done] = result.done;
   const error = result.error || result.failed[0]?.error;
-  Object.assign(shot, { done: Boolean(done), failed: Boolean(error) } satisfies Partial<Shot>);
+  Object.assign(shot, { done: Boolean(done), failed: Boolean(error), kept: result.failed[0]?.kept ?? null } satisfies Partial<Shot>);
   if (done) {
     shot.result = { ...done, isShown: true };
     if (done.warnings.length) toast(tagWarning(done.warnings) as string, 'reject', 6000);
     if (photo && shot === current()) drawPicture();
   }
   else if (error?.powerCycle) setProblem(error);
-  else toast([t('developFailed'), error && problemTextOf(error)].filter(Boolean).join(': '), 'reject', 6000);
+  else if (!shot.kept) toast([t('developFailed'), error && problemTextOf(error)].filter(Boolean).join(': '), 'reject', 6000);
   drawActions();
   drawStrip();
   drawResult();
@@ -493,17 +497,42 @@ async function developCurrent() {
 
 /** The saved picture stays on the stage with what can be done next, so nobody has to look for the file. */
 function drawResult() {
-  const result = current()?.result!; // checked in the next lines
+  const shot = current();
+  if (shot?.kept && !problem) return drawKept(shot);
+  const result = shot?.result!; // checked in the next lines
   resultBar.hidden = !result?.isShown || Boolean(problem);
   if (resultBar.hidden) return;
   tray.update();
   resultBar.replaceChildren(
     h('div.result-text', null, icon('keep'), h('div', null, h('strong', null, t('developed', result.file.split(/[\\/]/).pop()!)),
       h('span.dim', null, t(result.place === 'original' ? 'savedBeside' : 'savedInFolder')),
-      result.fallback && h('span.fallback', null, t('fallbackNote', t('fallback')[result.fallback] || t('unknownError'))))),
+      result.fallback && h('span.fallback', null, t('fallbackNote', t('fallback')[result.fallback] || t('unknownError'))),
+      result.isLeftBehind && h('span.fallback', null, t('leftBehind')))),
     h('div.result-actions', null, hasStep('share') && tray.element,
-      h('button', { onclick: () => ft.revealPhoto(photo!.id, result.version!) }, icon('folder'), t('showFile')),
+      h('button', { disabled: !result.version, onclick: () => ft.revealPhoto(photo!.id, result.version!) }, icon('folder'), t('showFile', state.env.platform)),
       h('button', { onclick: () => { result.isShown = false; drawResult(); drawPicture(); } }, t('continueEditing'))));
+}
+
+/** Nothing is lost when neither the card nor the folder took the picture. */
+function drawKept(shot: Shot) {
+  resultBar.hidden = false;
+  const save = async () => {
+    const file = await saveKept(shot.kept!);
+    if (!file) return;
+    Object.assign(shot, { kept: null, done: true, failed: false } satisfies Partial<Shot>);
+    drawResult();
+    drawStrip();
+  };
+  resultBar.replaceChildren(h('div.result-text.is-kept', null, icon('warn'), h('div', null, h('strong', null, t('developFailed')), h('span', null, t('keptText')))),
+    h('div.result-actions', null, h('button.primary', { onclick: save }, icon('disk'), t('saveAs'))));
+}
+
+/** @returns the new file, null when it was not saved */
+async function saveKept(token: string) {
+  const answer = await ft.developSaveAs(token).catch((error: Error) => ({ error: { code: 'unknown', reason: error.message }, file: undefined }));
+  if (answer?.error) toast(`${t('developFailed')}: ${problemTextOf(answer.error as DevelopError)}`, 'reject', 6000);
+  else if (answer?.file) toast(t('developed', answer.file.split(/[\\/]/).pop()!), 'keep', 4000);
+  return answer?.file ?? null;
 }
 
 function openBatch() {
@@ -512,7 +541,7 @@ function openBatch() {
   if (!shot?.asShot || !photos.length || exporting) return;
   let style = styleOf(shot.edits, shot.asShot);
   let format = state.settings.developFormat;
-  let name = appliedName(shot);
+  let { name, id: entryId } = appliedEntry(shot);
   const dialog: HTMLDialogElement = h('dialog.sheet.batch', { oncancel: (event) => { if (exporting) event.preventDefault(); } });
   const fill = (heading: string, lead: string | null, body: Element, ...buttons: Child[]) =>
     dialog.replaceChildren(h('header', null, h('h2', null, heading), lead && h('p.dim', null, lead)), body, h('footer', null, buttons));
@@ -557,7 +586,7 @@ function openBatch() {
     // The photos keep the look they were developed with, as a starting point.
     for (const { id } of result.done) {
       const other = shotOf(state.byId.get(id)!);
-      if (other !== shot) Object.assign(other, { wish: { ...style }, applied: name ? { name } : null, edits: {}, result: null, preview: null, detail: null, asShot: null } satisfies Partial<Shot>);
+      if (other !== shot) Object.assign(other, { wish: { ...style }, applied: name ? { name, id: entryId } : null, edits: {}, result: null, preview: null, detail: null, asShot: null } satisfies Partial<Shot>);
     }
     showResult(result);
   };
@@ -574,14 +603,26 @@ function openBatch() {
       h('p.result-line', null, icon('keep'), t('batchDone', done.length)),
       beside > 0 && line(t('batchBeside', beside)),
       reasons.length > 0 && h('div.warning', null, icon('warn'), h('span', null, t('batchFallback', done.length - beside, reasons.join('; ')))),
+      done.some((d) => d.isLeftBehind) && line(t('leftBehind')),
       left > 0 && !broken && line(t('batchLeft', left)),
       [tagWarning(done.flatMap((d) => d.warnings)), broken && notDone, ...noteLines(done.flatMap((d) => d.notes))].filter(Boolean).map((text) => line(text)),
       broken && h('div.warning', null, icon('warn'), h('span', null, broken.powerCycle ? `${t('restartTitle')}. ${t('slotHalted')}` : problemTextOf(broken))),
-      !broken && notDone && h('details.problems', { open: true }, h('summary', null, icon('warn'), notDone),
-        h('ul', null, failed.map((f) => h('li', null, h('strong', null, f.name), h('span.dim', null, problemTextOf(f.error))))))),
+      notDone && (!broken || failed.some((f) => f.kept)) && h('details.problems', { open: true }, h('summary', null, icon('warn'), notDone),
+        h('ul', null, failed.map((f) => h('li', null, h('strong', null, f.name), h('span.dim', null, f.kept ? t('keptText') : problemTextOf(f.error)), f.kept && keptButton(f.kept, f.id)))))),
     done.length > beside && h('button', { onclick: () => ft.reveal('develop') }, t('showFolder')),
     done.length > 0 && h('button', { onclick: () => { dialog.close(); setMode('grid'); } }, icon('grid'), t('backToSelect')), h('button.primary', { onclick: () => dialog.close() }, t('done')));
     drawStrip();
+  };
+
+  const keptButton = (token: string, id: number) => {
+    shotOf(state.byId.get(id)!).kept = token; // also offered beside the photo
+    const button: HTMLButtonElement = h('button', { onclick: async () => {
+      const file = await saveKept(token);
+      if (!file) return;
+      Object.assign(shotOf(state.byId.get(id)!), { kept: null, done: true, failed: false } satisfies Partial<Shot>);
+      button.replaceWith(h('span', null, t('developed', file.split(/[\\/]/).pop()!)));
+    } }, t('saveAs'));
+    return button;
   };
 
   summary();
@@ -650,7 +691,7 @@ function drawRecipes() {
   body.classList.toggle('with-recipes', isOpen);
   recipesButton.classList.toggle('active', isOpen);
   recipesButton.ariaPressed = String(isOpen);
-  recipeList.setActive(appliedName(current()), Boolean(photo) && isMac());
+  recipeList.setActive(appliedEntry(current()), Boolean(photo) && isMac());
 }
 
 /** The photos chosen before, or all of them. */
@@ -676,7 +717,7 @@ function drawPanel() {
   saveButton.disabled = !shot.asShot;
   notesBox.hidden = !shot.notes.length;
   notesBox.replaceChildren(...noteLines(shot.notes).map((text) => h('p', null, icon('info'), text)));
-  recipeList.setActive(appliedName(current()), Boolean(photo) && isMac());
+  recipeList.setActive(appliedEntry(current()), Boolean(photo) && isMac());
   drawActions();
   drawResult();
 }
@@ -711,7 +752,7 @@ const srcOf = (developed: DevelopedPicture) => `ft://develop/${developed.token}`
 /** What belongs on the stage: the saved result, else what the camera made of the current look, else the preview in the RAW. */
 function shownSrc() {
   const shot = current();
-  if (!showsBefore && shot?.result?.isShown && shot.result.version) return imageUrl(photo!, 'preview', shot.result.version);
+  if (!showsBefore && shot?.result?.isShown && shot.result.version && !shot.result.cannotShow) return imageUrl(photo!, 'preview', shot.result.version);
   const developed = shot?.[showsBefore ? 'before' : 'preview'];
   return developed ? srcOf(developed) : imageUrl(photo!, 'preview', null);
 }
@@ -739,7 +780,7 @@ async function drawPicture() {
   if (!img.naturalWidth) {
     const shot = current();
     if (showsBefore && shot!.before) shot!.before = null;
-    else if (!showsBefore && shot!.result?.isShown) shot!.result.version = null; // saved, only not shown
+    else if (!showsBefore && shot!.result?.isShown && !shot!.result.cannotShow) shot!.result.cannotShow = true; // saved all the same
     else return;
     return drawPicture();
   }

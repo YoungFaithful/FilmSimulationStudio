@@ -15,6 +15,7 @@ export function toggleHelp() {
   const key = t('key');
   const mac = state.env.platform === 'darwin';
   const mod = mac ? '⌘' : key.ctrl;
+  const shift = mac ? '⇧' : key.shift;
   const table = (title: string, rows: [keys: string[], label: string][]) => h('section', null, h('h3', null, title),
     h('dl', null, rows.map(([keys, label]) => [
       h('dt', null, keys.map((k) => h('kbd', null, k))), h('dd', null, label)])));
@@ -23,11 +24,11 @@ export function toggleHelp() {
     h('div.sheet-body.columns', null,
       table(t('helpMark'), [
         [['X', key.delete], t('kReject')], [['P'], t('kKeep')], [['F'], t('kRaw')], [['T'], t('kShift')],
-        [['U'], t('kClear')], [[`${mod} Z`], t('kUndo')], [[`${mod} ${key.shift} Z`], t('kRedo')]]),
+        [['U'], t('kClear')], [[`${mod} Z`], t('kUndo')], [[`${mod} ${shift} Z`], t('kRedo')]]),
       h('div', null,
         table(t('helpBrowse'), [
           [['←', '→'], t('kArrows')], [['↑', '↓'], t('kRows')], [[key.home, key.end], t('kHome')],
-          [['S'], t('kTick')], [[`${mod} ${key.click}`], t('kSelect')], [[`${key.shift} ${key.click}`], t('kRange')],
+          [['S'], t('kTick')], [[`${mod} ${key.click}`], t('kSelect')], [[`${shift} ${key.click}`], t('kRange')],
           [[`${mod} A`, key.esc], t('kSelectAll')]]),
         table(t('helpView'), [
           [[key.enter, key.esc], t('kEnter')], [[key.space, 'Z'], t('kZoom')], [['+', '−', '0'], t('kZoomKeys')],

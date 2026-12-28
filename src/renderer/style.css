@@ -183,6 +183,8 @@ input[type='range']::-webkit-slider-thumb { appearance: none; width: 12px; heigh
 /* Toast */
 #toast { position: fixed; left: 50%; top: 108px; transform: translateX(-50%); padding: 7px 14px; border-radius: 6px; background: rgb(12 12 12 / 88%); color: var(--white); opacity: 0; transition: opacity 160ms; pointer-events: none; z-index: 5; }
 #toast.visible { opacity: 1; transition: none; }
+#toast.visible.has-action { pointer-events: auto; }
+#toast button { margin-left: 14px; padding: 3px 10px; }
 #toast.reject { color: #ff8a8d; }
 #toast.keep { color: #9fd4ae; }
 #toast.raw { color: var(--amber); }
@@ -472,6 +474,14 @@ button.big { padding: 9px 15px; font-size: 14px; border-radius: 8px; }
 .tray-handle strong { font-size: 13px; font-weight: 600; color: var(--white); }
 .tray-handle .dim { font-size: 11px; }
 .tray-handle.has-nothing { opacity: 0.5; }
+.tray-state { font-size: 11px; color: var(--text); }
+.tray-handle.is-preparing { background: linear-gradient(90deg, #454545 var(--ready), #282828 var(--ready)); }
+.has-problem .tray-state { color: var(--amber); }
+.explain .tray { margin-bottom: 14px; }
+.explain .choice { margin: 12px 0 14px; }
+.drag-warning p { margin-bottom: 12px; font-size: 14px; }
+.result-text.is-kept { max-width: 52ch; }
+.result-text.is-kept > .icon { flex: none; color: var(--amber); }
 .tray-raw { gap: 6px; font-size: 12px; color: #b0b0b0; white-space: nowrap; }
 .explain { width: min(560px, 94vw); }
 .explain ol { margin: 0 0 14px; padding-left: 20px; display: grid; gap: 8px; font-size: 14px; }

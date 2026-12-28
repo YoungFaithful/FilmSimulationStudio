@@ -4,7 +4,7 @@
  */
 import type { Look } from '../core/look.mjs';
 import type {
-  Answer, CameraEvent, Dest, DevelopedPicture, DevelopError, DevelopFormat, DevelopProgress, ExportResult, History, MarkChange, Marks, Meta, OpenedPhoto, PhotoLite, PlanOptions,
+  Answer, CameraEvent, Dest, DevelopedPicture, DevelopError, DevelopFormat, DevelopProgress, DragState, ExportResult, History, MarkChange, Marks, Meta, OpenedPhoto, PhotoLite, PlanOptions,
   PlanPreview, Progress, Recipe, RenderSlot, RunOutcome, SavedLook, Settings, Source,
 } from './types.js';
 
@@ -52,8 +52,10 @@ export interface IpcCalls {
   openGooglePhotos(): void;
   openVideo(id: number): void;
   eject(): void;
-  /** @returns how many files are being dragged, and how many were no longer there */
-  startDrag(ids: number[], includeRaw: boolean): { files: number; missing: number };
+  /** Makes temporary copies for startDrag() in the background, see the event `drag`. Without ids it stops. */
+  prepareDrag(ids: number[], includeRaw: boolean): DragState;
+  /** @returns how many files are being dragged, and how many were no longer there. `isPreparing`: none, the copies are not ready */
+  startDrag(ids: number[], includeRaw: boolean): { files: number; missing: number; isPreparing: boolean };
   cancelDrag(): void;
   /** @param version id of a developed version, `null` for the original */
   revealPhoto(id: number, version: string | null): void;
@@ -96,6 +98,8 @@ export interface IpcEvents {
   /** State of the camera. */
   develop: CameraEvent;
   developProgress: DevelopProgress;
+  /** Copies for dragging. */
+  drag: DragState;
   /** A photo that was developed. */
   versions: PhotoLite;
 }
@@ -113,7 +117,7 @@ export type FtApi = {
 
 /** Everything the user can do. The page carries it out (`commands.ts`), the menus offer it (`menu.ts`). */
 export type CommandName =
-  | 'open' | 'changeSource' | 'importLooks' | 'exportLooks' | 'folders' | 'settings' | 'flow' | 'finish' | 'undo' | 'redo' | 'selectAll' | 'selectNone' | 'toggleSelect'
+  | 'open' | 'changeSource' | 'importLooks' | 'exportLooks' | 'folders' | 'settings' | 'flow' | 'finish' | 'upload' | 'share' | 'undo' | 'redo' | 'selectAll' | 'selectNone' | 'toggleSelect'
   | 'copyLook' | 'pasteLook' | 'saveLook' | 'resetLook' | 'keep' | 'reject' | 'clearMarks' | 'takeRaw' | 'develop' | 'developPhoto' | 'developSelection' | 'shift'
   | 'reveal' | 'areaSelect' | 'areaLab' | 'grid' | 'single' | 'info' | 'recipes' | 'library' | 'previous' | 'next' | 'newest' | 'oldest' | 'zoomIn' | 'zoomOut'
   | 'zoomFit' | 'zoomFull' | 'before' | 'tour' | 'help' | 'safety' | 'projectPage';

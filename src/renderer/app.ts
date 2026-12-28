@@ -1,10 +1,10 @@
 import type { CommandName, MenuEntry } from '../shared/ipc.js';
 import type { FlowStep, Settings, Source } from '../shared/types.js';
 import { commandButton, initActionBar, PHOTO_MENU, type CommandButton } from './actionbar.js';
-import { defineCommands, popupMenu, run, runFromMenu, syncMenu, type Command } from './commands.js';
+import { about, defineCommands, popupMenu, run, runFromMenu, syncMenu, type Command } from './commands.js';
 import { developKey, developKeyUp, initDevelop, labPhotos, labZoom, labZoomFull, showSafety } from './develop.js';
 import { h, icon, type IconName } from './dom.js';
-import { initTray } from './drag-tray.js';
+import { initTray, openShare, type ToastAction } from './drag-tray.js';
 import { setArtwork } from './films.js';
 import { initFinish, openFinish } from './finish.js';
 import { extendSelection, initGrid, moveRow, relayout, reveal } from './grid.js';
@@ -15,7 +15,7 @@ import { closeLibrary, initLibrary, runExport, runImport } from './library.js';
 import { initLoupe, isInfoOpen, leaveZoom, toggleInfo, toggleZoom, zoomKey } from './loupe.js';
 import { askFlow, firstRun, openSettings } from './setup.js';
 import {
-  addMeta, canRedo, canUndo, changeMarks, clearSelection, clearSource, emit, faceOf, FILTERS, hasStep, markOf, on, redo, selectAll, setCurrent, setFilter, setMode,
+  addMeta, canRedo, canUndo, changeMarks, clearSelection, clearSource, emit, faceOf, FILTERS, hasStep, isSelected, markOf, on, redo, selectAll, setCurrent, setFilter, setMode,
   setSource, startRange, state, step, targetPhotos, toggleSelected, undo, updateVersions, type FilterName, type Mode, type PagePhoto,
 } from './state.js';
 import { initTimeShift, openTimeShift } from './timeshift.js';
@@ -204,18 +204,22 @@ function drawFilms() {
 
 const toastBox = document.getElementById('toast')!;
 let toastTimer: ReturnType<typeof setTimeout> | 0 = 0;
-function toast(text: string, kind = '', duration = 1400) {
-  toastBox.textContent = text;
-  toastBox.className = `visible ${kind}`;
+const UNDO_MS = 6000;
+function toast(text: string, kind = '', duration = 1400, action?: ToastAction) {
+  toastBox.replaceChildren(text, ...(action ? [h('button', { onclick: () => { hideToast(); action.run(); } }, action.label)] : []));
+  toastBox.className = `visible ${kind} ${action ? 'has-action' : ''}`;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (toastBox.className = ''), duration);
+  toastTimer = setTimeout(hideToast, duration);
 }
+const hideToast = () => { toastBox.className = ''; };
 
 const targets = targetPhotos;
 
-function announce(photos: PagePhoto[], label: string, kind?: string) {
-  if (photos.length > 1) toast(t('toastMany', label, photos.length), kind);
-  else if (state.mode === 'loupe') toast(`${photos[0]!.name} · ${label}`, kind);
+/** Says in every view which photos were meant, because that is the selection or the current photo. */
+function announce(photos: PagePhoto[], label: string, kind: string, isChanged: boolean) {
+  const text = photos.length > 1 ? t('toastMany', label, photos.length) : `${photos[0]!.name} · ${label}`;
+  if (isChanged) toast(text, kind, UNDO_MS, { label: t('kUndo'), run: () => run('undo') });
+  else toast(text, kind);
 }
 
 function decide(name: 'keep' | 'reject') {
@@ -223,19 +227,18 @@ function decide(name: 'keep' | 'reject') {
   const isSelection = state.mode === 'grid' && !state.menuPhotos && state.selection.size > 0;
   const before = state.current;
   const other = name === 'reject' ? 'keep' : 'reject';
-  changeMarks(photos, (mark) => {
+  const isChanged = changeMarks(photos, (mark) => {
     delete mark[other];
     return { ...mark, [name]: true };
   });
-  announce(photos, t(name === 'reject' ? 'rejected' : 'kept'), name);
+  announce(photos, t(name === 'reject' ? 'rejected' : 'kept'), name, isChanged);
   if (isSelection) clearSelection(); // done with these, the next ones can be ticked
   else if (photos.length === 1 && photos[0] === before && state.current === before) step(1);
 }
 
 function clearMarks() {
   const photos = targets();
-  changeMarks(photos, () => ({}));
-  announce(photos, t('cleared'));
+  announce(photos, t('cleared'), '', changeMarks(photos, () => ({})));
 }
 
 function toggleRaw() {
@@ -243,12 +246,12 @@ function toggleRaw() {
   const photos = all.filter((p) => p.raw && p.image);
   if (!photos.length) return toast(t(all[0]!.raw ? 'rawAnyway' : 'noRaw'));
   const enable = !photos.every((p) => markOf(p).raw);
-  changeMarks(photos, (mark) => {
+  const isChanged = changeMarks(photos, (mark) => {
     if (enable) mark.raw = true;
     else delete mark.raw;
     return mark;
   });
-  announce(photos, t(enable ? 'rawTaken' : 'rawOff'), enable ? 'raw' : '');
+  announce(photos, t(enable ? 'rawTaken' : 'rawOff'), enable ? 'raw' : '', isChanged);
 }
 
 async function replayStep(action: () => Promise<boolean>, done: 'undone' | 'redone') {
@@ -271,6 +274,12 @@ const zoomBy = (key: '+' | '-' | '0') => ({
   run: () => (state.mode === 'loupe' ? zoomKey(key) : labZoom(key)),
 });
 const hasTarget = () => inSelect() && targets().length > 0;
+/** One file of all of them: the photo that was clicked, or the current one. */
+function revealTarget() {
+  const photos = targets();
+  const photo = photos.includes(state.current!) ? state.current! : photos[0]!;
+  ft.revealPhoto(photo.id, faceOf(photo));
+}
 
 function initCommands() {
   defineCommands({
@@ -282,6 +291,8 @@ function initCommands() {
     settings: { run: openSettings },
     flow: { run: askFlow },
     finish: { when: () => state.photos.length > 0, run: () => { toSelect(); openFinish(); } },
+    upload: { when: () => state.photos.length > 0, run: () => { toSelect(); openFinish({ withUpload: true }); } },
+    share: { when: () => (inSelect() || state.mode === 'develop') && targets().length > 0, run: () => openShare(targets()) },
     undo: { when: () => inSelect() && canUndo(), run: () => replayStep(undo, 'undone') },
     redo: { when: () => inSelect() && canRedo(), run: () => replayStep(redo, 'redone') },
     selectAll: { when: () => listed().length > 0, run: () => selectAll(listed()) },
@@ -292,7 +303,7 @@ function initCommands() {
     clearMarks: { when: () => hasTarget() && targets().some((p) => Object.keys(markOf(p)).length), run: clearMarks },
     takeRaw: { when: () => hasTarget() && targets().some((p) => p.raw), run: toggleRaw },
     shift: { when: hasTarget, run: openTimeShift },
-    reveal: { when: () => listed().length > 0 && targets().length > 0, run: () => { const [photo] = targets(); ft.revealPhoto(photo!.id, faceOf(photo!)); } },
+    reveal: { when: () => listed().length > 0 && targets().length > 0, run: revealTarget },
     areaSelect: { isOn: () => !inLab(), run: toSelect },
     areaLab: { isOn: inLab, run: () => setMode('develop') },
     grid: { when: () => state.source && state.mode !== 'grid', run: () => setMode('grid') },
@@ -325,6 +336,12 @@ function browse(next: PagePhoto | null | undefined, delta: number, event: Keyboa
 }
 const browseRow = (delta: number, event: KeyboardEvent) => browse(state.mode === 'grid' ? moveRow(delta) : neighbour(delta), delta, event);
 
+/** Not the command for 100 %, which a video does not have. */
+function zoomOrPlay() {
+  if (state.mode === 'grid') run('single');
+  else toggleZoom();
+}
+
 /** Keys that mean more than one command, or something else in the overview than in the single photo. */
 const KEYS: Record<string, (event: KeyboardEvent) => unknown> = {
   ArrowLeft: (e) => browse(neighbour(-1), -1, e),
@@ -336,8 +353,8 @@ const KEYS: Record<string, (event: KeyboardEvent) => unknown> = {
     if (state.mode !== 'loupe') run('selectNone');
     else if (!leaveZoom()) setMode('grid');
   },
-  ' ': () => run(state.mode === 'grid' ? 'single' : 'zoomFull'),
-  z: () => run(state.mode === 'grid' ? 'single' : 'zoomFull'),
+  ' ': zoomOrPlay,
+  z: zoomOrPlay,
   ...Object.fromEntries(['+', '=', '-', '0'].map((key) => [key, () => { if (state.mode === 'loupe') zoomKey(key); }])),
 };
 const COMMAND_KEYS: Record<string, CommandName> = {
@@ -345,6 +362,19 @@ const COMMAND_KEYS: Record<string, CommandName> = {
   x: 'reject', Delete: 'reject', Backspace: 'reject', p: 'keep', u: 'clearMarks', f: 'takeRaw',
 };
 const LAB_KEYS: Record<string, CommandName> = { ArrowLeft: 'previous', ArrowRight: 'next', s: 'toggleSelect', l: 'library', r: 'recipes', z: 'zoomFull' };
+/** Single keys of a step the user has hidden do nothing. The menu still has these commands. */
+const COMMAND_STEPS: Partial<Record<CommandName, FlowStep>> = { reject: 'cull', keep: 'cull', clearMarks: 'cull', takeRaw: 'cull', develop: 'develop', library: 'develop' };
+const isHidden = (name: CommandName) => !inLab() && Boolean(COMMAND_STEPS[name]) && !hasStep(COMMAND_STEPS[name]!);
+/** With one of these keys the photo with the frame is meant, unless it is part of the selection. */
+const ABOUT_CURRENT: CommandName[] = ['reject', 'keep', 'clearMarks', 'takeRaw'];
+
+function runKey(name: CommandName) {
+  if (isHidden(name)) return;
+  const { current } = state;
+  if (ABOUT_CURRENT.includes(name) && current && !isSelected(current)) about([current], () => run(name));
+  else run(name);
+}
+
 /** Holding one of these down must not run through the card. */
 const ONCE: CommandName[] = ['reject', 'keep', 'clearMarks', 'takeRaw', 'toggleSelect', 'recipes'];
 
@@ -354,10 +384,11 @@ function onKey(event: KeyboardEvent) {
     return;
   }
   if (isBusy() || event.metaKey || event.ctrlKey || event.altKey) return; // those are in the menu
+  if ((event.key === 'Enter' || event.key === ' ') && (event.target as Element).closest?.('button, [role="button"], input, select, summary')) return; // it is about that
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
   if (key === '?') return toggleHelp();
   if (state.mode === 'welcome') {
-    if (key === 'l') run('library');
+    if (key === 'l') runKey('library');
     return;
   }
   if (state.mode === 'library') {
@@ -369,7 +400,7 @@ function onKey(event: KeyboardEvent) {
   const command = isLab && isField ? null : (isLab ? LAB_KEYS : COMMAND_KEYS)[key];
   if (command) {
     event.preventDefault();
-    if (!(event.repeat && ONCE.includes(command))) run(command);
+    if (!(event.repeat && ONCE.includes(command))) runKey(command);
   } else if (isLab) {
     if (developKey(event, key)) event.preventDefault();
   } else if (KEYS[key] && (state.current || key === 'Escape')) {
@@ -409,6 +440,7 @@ async function start() {
 
   // Registered first, so the views are visible and measurable when their own listeners run.
   on('mode', showMode);
+  on('mode', () => { if (!inSelect() && toastBox.classList.contains('has-action')) hideToast(); }); // Undo belongs to the photos
   initTray(toast);
   initCommands();
   const drawAppBar = initAppBar();
@@ -438,10 +470,11 @@ async function start() {
   document.addEventListener('contextmenu', onContextMenu);
   document.addEventListener('close', () => { onSources(sources); drawActionBar(); syncMenu(); }, true);
   for (const event of ['toggle', 'focusin', 'focusout']) document.addEventListener(event, syncMenu, true);
-  // Buttons keep no focus, so Space and Enter always act on the photo.
+  // After a click buttons keep no focus, so Space and Enter act on the photo. Whoever got there with Tab stays there. Before the
+  // button does its work: a dialog gives the focus back to what had it.
   document.addEventListener('click', (e) => {
-    if (!(e.target as Element).closest('dialog, #welcome')) (e.target as Element).closest('button')?.blur();
-  });
+    if (e.detail && !(e.target as Element).closest('dialog, #welcome')) (e.target as Element).closest<HTMLElement>('button, [role="button"]')?.blur();
+  }, true);
 
   ft.on('meta', addMeta);
   ft.on('sources', onSources);

@@ -32,7 +32,7 @@ export const isPossible = (name: CommandName) => Boolean(commands.get(name)) && 
 export const can = (name: CommandName) => (isTyping() && TEXT_COMMANDS[name] ? true : !isBlocked() && isPossible(name));
 
 /** Runs something about other photos than the selection. */
-function about<Result>(photos: PagePhoto[] | null, action: () => Result) {
+export function about<Result>(photos: PagePhoto[] | null, action: () => Result) {
   state.menuPhotos = photos;
   try {
     return action();

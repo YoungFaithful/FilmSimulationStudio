@@ -1,14 +1,16 @@
 import { app, Menu, type BrowserWindow, type MenuItemConstructorOptions } from 'electron';
 import type { CommandName, MenuEntry, Send } from '../shared/ipc.js';
+import type { Flow, FlowStep } from '../shared/types.js';
 import type { Strings } from './strings.js';
 
 const SEPARATOR = '-';
 /**
  * Everything the menu bar and the context menus offer. A command is carried out by the page (src/renderer/commands.ts),
  * which also says which commands are possible right now. `accelerator` works from the menu; `key` is a single key that
- * the page handles itself, so it is only written behind the name.
+ * the page handles itself, so it is only written behind the name. `step`: the key does nothing while the user has hidden that
+ * step, and is not shown; the command itself stays here.
  */
-const COMMANDS: Record<CommandName, { accelerator?: string; key?: string; checkbox?: boolean }> = {
+const COMMANDS: Record<CommandName, { accelerator?: string; key?: string; checkbox?: boolean; step?: FlowStep }> = {
   open: { accelerator: 'CmdOrCtrl+O' },
   changeSource: {},
   importLooks: {},
@@ -17,6 +19,7 @@ const COMMANDS: Record<CommandName, { accelerator?: string; key?: string; checkb
   settings: { accelerator: 'CmdOrCtrl+,' },
   flow: {},
   finish: { accelerator: 'CmdOrCtrl+Return' },
+  upload: {},
   undo: { accelerator: 'CmdOrCtrl+Z' },
   redo: { accelerator: 'CmdOrCtrl+Shift+Z' },
   selectAll: { accelerator: 'CmdOrCtrl+A' },
@@ -26,14 +29,15 @@ const COMMANDS: Record<CommandName, { accelerator?: string; key?: string; checkb
   pasteLook: { accelerator: 'CmdOrCtrl+Shift+V' },
   saveLook: { accelerator: 'CmdOrCtrl+S' },
   resetLook: { accelerator: 'CmdOrCtrl+Alt+R' },
-  keep: { key: 'P' },
-  reject: { key: 'X' },
-  clearMarks: { key: 'U' },
-  takeRaw: { key: 'F' },
-  develop: { key: 'D' },
+  keep: { key: 'P', step: 'cull' },
+  reject: { key: 'X', step: 'cull' },
+  clearMarks: { key: 'U', step: 'cull' },
+  takeRaw: { key: 'F', step: 'cull' },
+  develop: { key: 'D', step: 'develop' },
   developPhoto: { accelerator: 'CmdOrCtrl+E' },
   developSelection: { accelerator: 'CmdOrCtrl+Shift+E' },
   shift: { key: 'T' },
+  share: {},
   reveal: { accelerator: 'CmdOrCtrl+Shift+R' },
   areaSelect: { accelerator: 'CmdOrCtrl+1', checkbox: true },
   areaLab: { accelerator: 'CmdOrCtrl+2', checkbox: true },
@@ -41,7 +45,7 @@ const COMMANDS: Record<CommandName, { accelerator?: string; key?: string; checkb
   single: { key: '↩' },
   info: { key: 'I', checkbox: true },
   recipes: { key: 'R', checkbox: true },
-  library: { key: 'L' },
+  library: { key: 'L', step: 'develop' },
   previous: { key: '←' },
   next: { key: '→' },
   newest: { key: '↖' },
@@ -61,13 +65,14 @@ const isCommand = (name: string): name is CommandName => Object.hasOwn(COMMANDS,
 
 export type Menus = ReturnType<typeof createMenus>;
 
-function createMenus({ window, strings, send }: { window: BrowserWindow; strings: Strings; send: Send }) {
+function createMenus({ window, strings, send, flow }: { window: BrowserWindow; strings: Strings; send: Send; flow: Flow | null }) {
   let state = { enabled: new Set<CommandName>(), checked: new Set<CommandName>() };
   let bar: Menu | null = null;
 
   function item(name: MenuEntry, popup = false): MenuItemConstructorOptions {
     if (name === SEPARATOR) return { type: 'separator' };
-    const { accelerator, key, checkbox } = COMMANDS[name];
+    const { accelerator, checkbox, step, key: sign } = COMMANDS[name];
+    const key = sign && !(step && flow?.[step] === false) && (process.platform === 'darwin' ? sign : strings.keys[sign as keyof Strings['keys']] || sign);
     const label = strings.commands[name];
     return {
       id: name, accelerator: accelerator!, label: key ? `${label}  (${key})` : label, type: checkbox ? 'checkbox' : 'normal',
@@ -83,7 +88,7 @@ function createMenus({ window, strings, send }: { window: BrowserWindow; strings
       {
         label: strings.file,
         submenu: [
-          ...items('open', 'changeSource', '-', 'finish', '-', 'importLooks', 'exportLooks', '-', 'folders', 'flow', 'settings', '-'),
+          ...items('open', 'changeSource', '-', 'finish', 'upload', '-', 'importLooks', 'exportLooks', '-', 'folders', 'flow', 'settings', '-'),
           { role: process.platform === 'darwin' ? 'close' : 'quit' },
         ],
       },
@@ -94,7 +99,7 @@ function createMenus({ window, strings, send }: { window: BrowserWindow; strings
           ...items('-', 'selectAll', 'selectNone', 'toggleSelect', '-', 'copyLook', 'pasteLook', 'saveLook', 'resetLook'),
         ],
       },
-      { label: strings.photo, submenu: items('keep', 'reject', 'clearMarks', 'takeRaw', '-', 'develop', 'developPhoto', 'developSelection', '-', 'shift', 'reveal') },
+      { label: strings.photo, submenu: items('keep', 'reject', 'clearMarks', 'takeRaw', '-', 'develop', 'developPhoto', 'developSelection', '-', 'shift', 'share', 'reveal') },
       {
         label: strings.view,
         submenu: [
@@ -111,6 +116,11 @@ function createMenus({ window, strings, send }: { window: BrowserWindow; strings
   build();
 
   return {
+    /** What the user wants to do has changed. */
+    setFlow(next: Flow | null) {
+      flow = next;
+      build();
+    },
     /** Unknown names have no effect. */
     setState(enabled: CommandName[], checked: CommandName[]) {
       state = { enabled: new Set(enabled), checked: new Set(checked) };

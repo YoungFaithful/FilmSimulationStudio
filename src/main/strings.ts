@@ -24,6 +24,8 @@ export interface Strings {
   view: string;
   window: string;
   help: string;
+  /** Keys that have a sign on the Mac only. */
+  keys: Record<'↩' | '↖' | '↘', string>;
   commands: Record<CommandName, string>;
 }
 
@@ -48,14 +50,15 @@ const STRINGS: Record<'en' | 'de', Strings> = {
     damagedLooks: (file) => `Your saved looks could not be read, the list starts empty. The unreadable file was kept:\n${file}`,
     looksFile: 'FilmSimulationStudio looks',
     file: 'File', edit: 'Edit', photo: 'Photo', view: 'View', window: 'Window', help: 'Help',
+    keys: { '↩': 'Enter', '↖': 'Home', '↘': 'End' },
     commands: {
       open: 'Open card or folder…', changeSource: 'Close card or folder', importLooks: 'Import looks…', exportLooks: 'Export looks…',
-      folders: 'Choose folders…', settings: 'Settings…', flow: 'What do you want to do?…', finish: 'Back up and clear card…',
+      folders: 'Choose folders…', settings: 'Settings…', flow: 'What do you want to do?…', finish: 'Back up and clear card…', upload: 'Copy to the upload folder for Google Photos…', share: 'Drag to other apps…',
       undo: 'Undo', redo: 'Redo', selectAll: 'Select all', selectNone: 'Clear selection',
       toggleSelect: 'Select or deselect photo', copyLook: 'Copy look', pasteLook: 'Apply copied look to selection', saveLook: 'Save look…',
       resetLook: 'Reset to as shot', keep: 'Keep', reject: 'Reject', clearMarks: 'Clear mark',
       takeRaw: 'Take RAW along', develop: 'Open in photo lab', developPhoto: 'Develop photo', developSelection: 'Develop selection with this look…',
-      shift: 'Correct capture time…', reveal: 'Show in Finder', areaSelect: 'Select', areaLab: 'Photo lab',
+      shift: 'Correct capture time…', reveal: process.platform === 'darwin' ? 'Show in Finder' : process.platform === 'win32' ? 'Show in Explorer' : 'Show in folder', areaSelect: 'Select', areaLab: 'Photo lab',
       grid: 'Overview', single: 'Single photo', info: 'Capture data', recipes: 'Recipe list',
       library: 'Recipe library', previous: 'Previous photo', next: 'Next photo', newest: 'Newest photo',
       oldest: 'Oldest photo', zoomIn: 'Zoom in', zoomOut: 'Zoom out', zoomFit: 'Fit in window',
@@ -83,14 +86,15 @@ const STRINGS: Record<'en' | 'de', Strings> = {
     damagedLooks: (file) => `Ihre gespeicherten Looks konnten nicht gelesen werden, die Liste beginnt leer. Die unlesbare Datei wurde aufbewahrt:\n${file}`,
     looksFile: 'FilmSimulationStudio Looks',
     file: 'Datei', edit: 'Bearbeiten', photo: 'Foto', view: 'Darstellung', window: 'Fenster', help: 'Hilfe',
+    keys: { '↩': 'Enter', '↖': 'Pos1', '↘': 'Ende' },
     commands: {
       open: 'Karte oder Ordner öffnen…', changeSource: 'Karte oder Ordner schließen', importLooks: 'Looks importieren…', exportLooks: 'Looks exportieren…',
-      folders: 'Ordner wählen…', settings: 'Einstellungen…', flow: 'Was möchten Sie tun?…', finish: 'Sichern und Karte aufräumen…',
+      folders: 'Ordner wählen…', settings: 'Einstellungen…', flow: 'Was möchten Sie tun?…', finish: 'Sichern und Karte aufräumen…', upload: 'In den Upload-Ordner für Google Fotos kopieren…', share: 'In andere Programme ziehen…',
       undo: 'Widerrufen', redo: 'Wiederholen', selectAll: 'Alle auswählen', selectNone: 'Auswahl aufheben',
       toggleSelect: 'Foto aus- oder abwählen', copyLook: 'Look kopieren', pasteLook: 'Kopierten Look auf Auswahl anwenden', saveLook: 'Look sichern…',
       resetLook: 'Zurücksetzen wie aufgenommen', keep: 'Behalten', reject: 'Verwerfen', clearMarks: 'Markierung entfernen',
       takeRaw: 'RAW mitnehmen', develop: 'Im Fotolabor öffnen', developPhoto: 'Foto entwickeln', developSelection: 'Auswahl mit diesem Look entwickeln…',
-      shift: 'Aufnahmezeit korrigieren…', reveal: 'Im Finder zeigen', areaSelect: 'Auswählen', areaLab: 'Fotolabor',
+      shift: 'Aufnahmezeit korrigieren…', reveal: process.platform === 'darwin' ? 'Im Finder zeigen' : process.platform === 'win32' ? 'Im Explorer zeigen' : 'Im Ordner zeigen', areaSelect: 'Auswählen', areaLab: 'Fotolabor',
       grid: 'Übersicht', single: 'Einzelbild', info: 'Aufnahmedaten', recipes: 'Rezeptliste',
       library: 'Rezept-Bibliothek', previous: 'Vorheriges Foto', next: 'Nächstes Foto', newest: 'Neuestes Foto',
       oldest: 'Ältestes Foto', zoomIn: 'Vergrößern', zoomOut: 'Verkleinern', zoomFit: 'Einpassen',

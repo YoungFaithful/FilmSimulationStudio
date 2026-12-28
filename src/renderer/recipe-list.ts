@@ -12,11 +12,11 @@ const OWN = 'own';
 interface RowButton extends HTMLButtonElement { entry: LibraryEntry }
 export type RecipeList = ReturnType<typeof createRecipeList>;
 
-export function createRecipeList({ onPick, onLibrary, onClose }: { onPick: (look: Look, name: string) => void; onLibrary: () => void; onClose: () => void }) {
+export function createRecipeList({ onPick, onLibrary, onClose }: { onPick: (look: Look, entry: LibraryEntry) => void; onLibrary: () => void; onClose: () => void }) {
   let looks: SavedLook[] = [];
   let recipes: Recipe[] = [];
   let shown: LibraryEntry[] = [];
-  let active = '';
+  let active: { name: string; id?: string | undefined } = { name: '' };
   let isPossible = false;
   const filter = h('select', { aria: t('filterRecipes'), title: t('filterRecipes'), onchange: () => { filter.blur(); draw(); } });
   const list = h('div.recipe-rows');
@@ -61,20 +61,26 @@ export function createRecipeList({ onPick, onLibrary, onClose }: { onPick: (look
   }
 
   function pick(entry: LibraryEntry) {
-    active = entry.name;
+    active = entry;
     mark();
-    onPick(lookOf(entry), entry.name);
+    onPick(lookOf(entry), entry);
+  }
+
+  /** A look and a recipe can have the same name. The name decides only when the entry itself is not known or gone. */
+  function activeIndex() {
+    const index = shown.findIndex((entry) => entry.id === active.id);
+    return index >= 0 ? index : shown.findIndex((entry) => entry.name === active.name);
   }
 
   function step(delta: number) {
     if (!shown.length || !isPossible) return;
-    const index = shown.findIndex((entry) => entry.name === active);
+    const index = activeIndex();
     const next = index < 0 ? (delta > 0 ? 0 : shown.length - 1) : index + delta;
     if (shown[next]) pick(shown[next]);
   }
 
   function mark() {
-    const index = shown.findIndex((entry) => entry.name === active);
+    const index = activeIndex();
     for (const button of list.querySelectorAll<RowButton>('.recipe-row')) {
       const isActive = index >= 0 && button.entry === shown[index];
       button.classList.toggle('active', isActive);
@@ -88,9 +94,9 @@ export function createRecipeList({ onPick, onLibrary, onClose }: { onPick: (look
 
   return {
     element, setEntries, step,
-    setActive(name: string, possible: boolean) {
-      if (name === active && possible === isPossible) return;
-      active = name;
+    setActive(next: { name: string; id?: string | undefined }, possible: boolean) {
+      if (next.name === active.name && next.id === active.id && possible === isPossible) return;
+      active = next;
       isPossible = possible;
       mark();
     },

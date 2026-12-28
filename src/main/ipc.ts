@@ -2,7 +2,7 @@ import { dialog, ipcMain, nativeImage, powerSaveBlocker, shell, type BrowserWind
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { filesToDrag } from '../core/drag.js';
+import { itemsToDrag, type DragItem } from '../core/drag.js';
 import library from '../core/recipe-library.json';
 import type { Photo } from '../core/scan.js';
 import { cleanFlow, DEVELOP_PLACES } from '../core/settings.js';
@@ -13,6 +13,7 @@ import { isCommand, SEPARATOR, type Menus } from './menu.js';
 import type { InitInfo, IpcCallName, IpcCalls } from '../shared/ipc.js';
 import type { DevelopPlace, FolderSetting, PlanOptionName, PlanOptions, Settings } from '../shared/types.js';
 import type { Develop } from './develop.js';
+import type { DragCopies } from './drag-copies.js';
 import type { Previews } from './previews.js';
 import type { Session } from './session.js';
 import type { Strings } from './strings.js';
@@ -24,6 +25,7 @@ export interface IpcDeps {
   session: Session;
   develop: Develop;
   previews: Previews;
+  dragCopies: DragCopies;
   menus: Menus;
   store: Store;
   getSettings: () => Settings;
@@ -68,7 +70,7 @@ async function openPath(target: string) {
  * Every call from the renderer arrives here; nothing is trusted. In particular the renderer cannot name a folder
  * the user did not pick: paths must come from the source list or from a native folder dialog.
  */
-function registerIpc({ window, page, session, develop, previews, menus, store, getSettings, info, strings, allowedPaths, playbackDir }: IpcDeps) {
+function registerIpc({ window, page, session, develop, previews, dragCopies, menus, store, getSettings, info, strings, allowedPaths, playbackDir }: IpcDeps) {
   const handle = <Name extends IpcCallName>(name: Name, fn: Handler<Name>) => ipcMain.handle(`ft:${name}`, (event, ...args) => {
     const trusted = event.sender === window.webContents && isPage(event.senderFrame, page);
     if (!trusted) throw new Error('not allowed');
@@ -103,6 +105,7 @@ function registerIpc({ window, page, session, develop, previews, menus, store, g
     check(known, 'path');
     allowedPaths.add(root);
     await develop.close(); // its photos belong to the old scan
+    dragCopies.stop();
     const result = await session.scan(root);
     allowedPaths.add(result.root);
     return result;
@@ -138,12 +141,13 @@ function registerIpc({ window, page, session, develop, previews, menus, store, g
       else if (key === 'developFormat') check(value === 'heif' || value === 'jpeg', key);
       else if (key === 'developAccepted') check(value === true, key);
       else if (key === 'developPlace') check(DEVELOP_PLACES.includes(value as DevelopPlace), key);
-      else if (key === 'recipePanel' || key === 'tourDone') check(typeof value === 'boolean', key);
+      else if (['recipePanel', 'tourDone', 'dragOriginals', 'dragOriginalsWarned'].includes(key)) check(typeof value === 'boolean', key);
       else if (key === 'flow') check(cleanFlow(value), key);
       else check(key === 'finishOptions', key);
       clean[key] = key === 'finishOptions' ? planOptions(value) : key === 'flow' ? cleanFlow(value) : value;
     }
     store.setSettings(clean as Partial<Settings>);
+    if (clean.flow) menus.setFlow(getSettings().flow);
     return getSettings();
   });
 
@@ -157,7 +161,10 @@ function registerIpc({ window, page, session, develop, previews, menus, store, g
     }
   });
   handle('cancelRun', () => session.cancelRun());
-  handle('eject', () => session.eject());
+  handle('eject', async () => {
+    await dragCopies.stop(); // it may be reading from the card
+    return session.eject();
+  });
 
   handle('reveal', (target) => {
     check(FOLDER_SETTINGS.includes(`${target}Dir`), 'target');
@@ -175,21 +182,37 @@ function registerIpc({ window, page, session, develop, previews, menus, store, g
   handle('openGooglePhotos', () => shell.openExternal(GOOGLE_PHOTOS_URL));
   handle('openProjectPage', () => shell.openExternal(PROJECT_URL));
 
-  // Dragging out of the window. The page names photos, never files. Reading only: what happens to the files is up to the
-  // program they are dropped on.
+  // Dragging out of the window. The page names photos, never files. What happens to the files is up to the program they are
+  // dropped on, which can also move them. So it gets temporary copies, unless the user chose the originals.
+  const dragged = (ids: number[], includeRaw: boolean) => itemsToDrag(ids.map((id) => session.source!.photos[id]!), { includeRaw });
+  handle('prepareDrag', async (ids, includeRaw) => {
+    check(typeof includeRaw === 'boolean', 'includeRaw');
+    const nothing = { request: 0, total: 0, done: 0, missing: 0, problem: null };
+    if (Array.isArray(ids) && !ids.length) {
+      await dragCopies.stop();
+      return nothing;
+    }
+    checkIds(ids);
+    return getSettings().dragOriginals ? nothing : dragCopies.prepare(dragged(ids, includeRaw), session.source!.root);
+  });
   let drag = 0;
   handle('startDrag', async (ids, includeRaw) => {
     checkIds(ids);
     check(typeof includeRaw === 'boolean', 'includeRaw');
     const own = ++drag;
-    const photos = ids.map((id) => session.source!.photos[id]!);
-    const wanted = filesToDrag(photos, { includeRaw });
-    const present = await Promise.all(wanted.map((file) => fs.promises.lstat(file.path).then((st) => st.isFile() && st.size === file.size, () => false)));
-    const files = wanted.filter((_file, i) => present[i]).map((file) => file.path);
-    const icon = files.length > 0 && await dragIcon(photos[0]!);
-    if (!icon || own !== drag) return { files: 0, missing: wanted.length - files.length }; // the button was released meanwhile
+    const photo = session.source!.photos[ids[0]!]!;
+    const items = dragged(ids, includeRaw);
+    const { root } = session.source!;
+    const taken = getSettings().dragOriginals ? await originalsOf(items) : await dragCopies.take(items);
+    if (!taken) {
+      dragCopies.prepare(items, root);
+      return { files: 0, missing: 0, isPreparing: true };
+    }
+    const { files, missing } = taken;
+    const icon = files.length > 0 && await dragIcon(photo);
+    if (!icon || own !== drag) return { files: 0, missing, isPreparing: false }; // the button was released meanwhile
     window.webContents.startDrag({ file: files[0]!, files, icon });
-    return { files: files.length, missing: wanted.length - files.length };
+    return { files: files.length, missing, isPreparing: false };
   });
   handle('cancelDrag', () => { drag += 1; });
 
@@ -279,6 +302,13 @@ function registerIpc({ window, page, session, develop, previews, menus, store, g
     await fs.promises.copyFile(video.path, copy);
     await openPath(copy);
   });
+}
+
+/** The files themselves, as far as they are still there. */
+async function originalsOf(items: DragItem[]) {
+  const present = await Promise.all(items.map(({ file }) => fs.promises.lstat(file.path).then((st) => st.isFile() && st.size === file.size, () => false)));
+  const files = items.filter((_item, i) => present[i]).map(({ file }) => file.path);
+  return { files, missing: items.length - files.length };
 }
 
 function isPage(frame: WebFrameMain | null, page: string) {

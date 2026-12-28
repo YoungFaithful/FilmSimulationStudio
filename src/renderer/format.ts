@@ -1,5 +1,6 @@
 import type { Meta } from '../shared/types.js';
 import { getLocale, t, tv } from './i18n.js';
+import { state } from './state.js';
 
 /** The formatter is expensive to create, so it is made once, at the first call: the locale is known by then. */
 function dateFormat(options: Intl.DateTimeFormatOptions) {
@@ -79,4 +80,12 @@ export function exposureLine(meta: Meta = {}) {
     meta.iso ? `ISO ${meta.iso}` : '',
     meta.expComp ? formatComp(meta.expComp) : '',
   ].filter(Boolean);
+}
+
+/** A key written for the Mac, such as '⇧⌘Z', as it is on this computer: 'Ctrl+Shift+Z'. */
+export function hotkey(keys: string) {
+  if (state.env.platform === 'darwin') return keys;
+  const { ctrl, shift, enter } = t('key');
+  const rest = keys.replace(/[⌘⇧]/g, '').replace('↩', enter);
+  return [keys.includes('⌘') && ctrl, keys.includes('⇧') && shift, rest].filter(Boolean).join('+');
 }

@@ -307,6 +307,7 @@ function writeMarks(changes: MarkChange[]) {
 /**
  * Changes the marks of the given photos as one undoable step.
  * @param change receives a copy of the old mark and returns the new one
+ * @returns whether anything is different now
  */
 export function changeMarks(photos: PagePhoto[], change: (mark: Mark) => Mark) {
   const entry: UndoEntry & { shifts?: never } = { current: state.current, before: [], after: [] };
@@ -318,11 +319,12 @@ export function changeMarks(photos: PagePhoto[], change: (mark: Mark) => Mark) {
     entry.before.push({ key: photo.key, mark: old });
     entry.after.push({ key: photo.key, mark });
   }
-  if (!entry.before.length) return;
+  if (!entry.before.length) return false;
   undoStack.push(entry);
   redoStack.length = 0;
   writeMarks(entry.after);
   afterMarks();
+  return true;
 }
 
 function afterMarks() {

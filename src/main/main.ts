@@ -10,6 +10,7 @@ import { createStore } from '../core/store.js';
 import { purgeOldRejects } from '../core/transfer.js';
 import { listSources } from '../core/volumes.js';
 import { Develop } from './develop.js';
+import { DragCopies } from './drag-copies.js';
 import { ImageHelper } from './helper.js';
 import { registerIpc } from './ipc.js';
 import { createMenus } from './menu.js';
@@ -104,9 +105,11 @@ async function start() {
     simulated: isSimulated, unavailable: whyNoCamera(developHelper),
   });
   await develop.prepare();
+  const dragCopies = new DragCopies({ folder: path.join(userData, 'drag'), metaReader, onState: (state) => send('drag', state) });
+  await dragCopies.reset();
   handleScheme((scan, id) => session.findPhoto(scan, id), previews, (token) => develop.findPicture(token));
   registerIpc({
-    window, page: PAGE, session, develop, previews, menus: createMenus({ window, strings, send }), store, getSettings, strings,
+    window, page: PAGE, session, develop, previews, dragCopies, menus: createMenus({ window, strings, send, flow: getSettings().flow }), store, getSettings, strings,
     playbackDir,
     allowedPaths: new Set([openOnStart].filter(Boolean) as string[]),
     info: () => ({ locale, platform: process.platform, version: app.getVersion(), openOnStart, fullscreen: window!.isFullScreen(), simulatedCamera: isSimulated }),
@@ -115,7 +118,7 @@ async function start() {
   window.on('leave-full-screen', () => send('fullscreen', false));
   pollSources(send);
 
-  cleanup.push(() => develop.dispose(), () => helper.close(), () => metaReader.close(), () => store.flush());
+  cleanup.push(() => develop.dispose(), () => dragCopies.dispose(), () => helper.close(), () => metaReader.close(), () => store.flush());
   app.on('before-quit', (event) => {
     if (closing) return;
     event.preventDefault();

@@ -165,9 +165,9 @@ async function describeCopy(job: Job, outcome: 'copied' | 'existed', fsp: Fsp): 
   return shiftMin && outcome === 'copied' ? { ...copy, shiftMin } : copy;
 }
 
-/** Copies one file so that the final name only ever appears with complete, verified content. */
+/** Copies one file so that the final name only ever appears with complete, verified content. @param onBytes can stop the copy by throwing */
 async function copyVerified(
-  job: Job, { fsp, root, today, shiftDates }: Run, onBytes: (bytes: number) => void,
+  job: Job, { fsp, root, today, shiftDates }: Pick<Run, 'fsp' | 'root' | 'today' | 'shiftDates'>, onBytes: (bytes: number) => void,
 ): Promise<'copied' | 'existed'> {
   const folder = path.dirname(job.dst);
   await fsp.mkdir(folder, { recursive: true });
@@ -434,4 +434,4 @@ async function removeIfEmpty(folder: string) {
   await fs.rmdir(folder);
 }
 
-export { runPlan, purgeOldRejects };
+export { runPlan, copyVerified, purgeOldRejects };

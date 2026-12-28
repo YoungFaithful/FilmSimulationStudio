@@ -3,6 +3,7 @@ import type { CommandName, MenuEntry } from '../shared/ipc.js';
 import { isPossible, popupMenu, run, syncMenu } from './commands.js';
 import { h, icon, type Child } from './dom.js';
 import { createTray } from './drag-tray.js';
+import { hotkey } from './format.js';
 import { t } from './i18n.js';
 import { hasStep, isSelected, markOf, on, selectedPhotos, state, type PagePhoto } from './state.js';
 
@@ -14,7 +15,7 @@ export interface CommandButton extends HTMLButtonElement { action: CommandName }
 
 /** A button that runs a command. The key is only a hint. @param tag classes */
 export function commandButton(name: CommandName, tag: '' | `.${string}`, content: Child, hint: string, key?: string) {
-  const button = h(`button${tag}`, { onclick: () => run(name), title: key ? `${hint} (${key})` : hint }, content) as CommandButton;
+  const button = h(`button${tag}`, { onclick: () => run(name), title: key ? `${hint} (${hotkey(key)})` : hint }, content) as CommandButton;
   button.action = name; // 'command' is taken by HTML
   return button;
 }
@@ -22,7 +23,7 @@ export function commandButton(name: CommandName, tag: '' | `.${string}`, content
 export function initActionBar() {
   const bar = document.getElementById('actionbar')!;
   const count = h('strong.selected-count');
-  const hint = h('span.dim.select-hint', null, t('selectHint'));
+  const hint = h('span.dim.select-hint', null, t('selectHint', hotkey('⌘'), hotkey('⇧')));
   const all = commandButton('selectAll', '', t('selectAll'), t('selectAll'), '⌘A');
   const none = commandButton('selectNone', '', t('selectNone'), t('selectNone'), 'Esc');
   const box = h('i.box', null, icon('keep'));
@@ -33,7 +34,7 @@ export function initActionBar() {
   const keep = commandButton('keep', '.big.mark-keep', [icon('keep'), t('doKeep')], t('kKeep'), 'P');
   const raw = commandButton('takeRaw', '.mark-raw', 'RAW', t('takeRawHint'), 'F');
   const more = h('button.icon-only', { title: t('more'), aria: t('more'), onclick: () => popupMenu(PHOTO_MENU, null) }, icon('more'));
-  const tray = createTray(() => (state.selection.size ? selectedPhotos() : [state.current].filter(Boolean) as PagePhoto[]));
+  const tray = createTray(() => (state.selection.size ? selectedPhotos() : [state.current].filter(Boolean) as PagePhoto[]), () => state.selection.size > 0);
   const finish = commandButton('finish', '.big', [icon('disk'), t('finish')], t('finishHint'), '⌘↩');
   const develop = commandButton('develop', '.big', h('span'), t('developKey'), 'D');
   const buttons = [all, none, tick, previous, next, reject, keep, raw, finish, develop];
@@ -65,7 +66,7 @@ export function initActionBar() {
     tray.update();
     finish.hidden = !hasStep('backup');
     develop.hidden = !hasStep('develop');
-    develop.lastChild!.textContent = selected > 1 ? t('developThese', selected) : t('developThis');
+    develop.lastChild!.textContent = !isSingle && selected > 1 ? t('developThese', selected) : t('developThis');
     develop.classList.toggle('primary', hasStep('develop'));
     finish.classList.toggle('primary', !hasStep('develop'));
     for (const button of buttons) button.disabled = !isPossible(button.action);

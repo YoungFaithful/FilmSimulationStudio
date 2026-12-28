@@ -4,11 +4,11 @@ import type { FtApi, IpcCallName, IpcEventName, IpcEvents } from '../shared/ipc.
 // A sandboxed preload script cannot load other files, so the names are repeated here. `satisfies` below makes sure that
 // they are those of the contract, and all of them.
 
-const EVENTS = new Set(['progress', 'meta', 'sources', 'fullscreen', 'command', 'develop', 'developProgress', 'versions'] as const satisfies IpcEventName[]);
+const EVENTS = new Set(['progress', 'meta', 'sources', 'fullscreen', 'command', 'develop', 'developProgress', 'drag', 'versions'] as const satisfies IpcEventName[]);
 const CALLS = [
   'init', 'listSources', 'chooseFolder', 'scan', 'getMeta', 'setMarks', 'setTimeShift', 'setSettings', 'previewPlan', 'runPlan',
   'cancelRun', 'reveal', 'openGooglePhotos', 'openVideo', 'eject',
-  'startDrag', 'cancelDrag', 'revealPhoto', 'openProjectPage', 'setMenuState', 'popupMenu',
+  'prepareDrag', 'startDrag', 'cancelDrag', 'revealPhoto', 'openProjectPage', 'setMenuState', 'popupMenu',
   'developOpen', 'developRender', 'developExport', 'developSaveAs', 'developCancel', 'developClose', 'developReset',
   'getLibrary', 'saveLook', 'renameLook', 'deleteLook', 'exportLooks', 'importLooks',
 ] as const satisfies IpcCallName[];

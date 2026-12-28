@@ -61,6 +61,6 @@ test('every setting, option, tag and stop code has a text', async () => {
   }
   const recipes = JSON.parse(readFileSync(path.join(SOURCES, 'core/recipe-library.json'), 'utf8'));
   for (const tag of ((recipes.recipes || recipes) as Recipe[]).flatMap((r) => r.tags)) assert.ok(de.tags[tag], `tag ${tag}`);
-  for (const code of ['apps', 'busy', 'noCamera', 'severalCameras', 'open', 'model', 'firmware', 'mode', 'raf', 'photo', 'disk', 'space', 'folder', 'refused', 'lost', 'helper', 'platform', 'screenshot'] as const)
+  for (const code of ['apps', 'busy', 'noCamera', 'severalCameras', 'open', 'model', 'firmware', 'mode', 'raf', 'photo', 'disk', 'space', 'folder', 'save', 'refused', 'lost', 'helper', 'platform', 'screenshot'] as const)
     assert.ok(de.problems[code], `problem ${code}`);
 });

@@ -18,8 +18,8 @@ function cleanFlow(flow: unknown): Flow | null {
 /** What an earlier version, or a damaged file, may hold on top of the settings of today. */
 type StoredSettings = Partial<Settings> & { editDir?: string; finishOptions?: PlanOptions & { edit?: boolean } };
 
-/** `flow` and `developPlace` get their value in readSettings(). */
-export type SettingsDefaults = Omit<Settings, 'flow' | 'developPlace'>;
+/** The others get their value in readSettings(). */
+export type SettingsDefaults = Omit<Settings, 'flow' | 'developPlace' | 'dragOriginals'>;
 
 /** @param stored as saved @returns complete settings; `flow` is null until the user was asked */
 function readSettings(stored: StoredSettings, defaults: SettingsDefaults): Settings {
@@ -30,6 +30,7 @@ function readSettings(stored: StoredSettings, defaults: SettingsDefaults): Setti
     delete settings.finishOptions.edit;
   } else delete settings.finishOptions;
   settings.flow = cleanFlow(settings.flow);
+  settings.dragOriginals = settings.dragOriginals === true; // nothing but a clear yes hands out the originals
   if (!DEVELOP_PLACES.includes(settings.developPlace)) settings.developPlace = 'folder';
   return settings;
 }

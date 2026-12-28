@@ -131,11 +131,29 @@ export interface Settings extends DestFolders {
   developAccepted: boolean;
   developPlace: DevelopPlace;
   recipePanel: boolean;
+  /** Drag the files themselves instead of temporary copies. */
+  dragOriginals: boolean;
+  /** The warning about that was read. */
+  dragOriginalsWarned?: boolean;
   tourDone?: boolean;
   /** `null` until the user was asked. */
   flow: Flow | null;
   finishOptions?: PlanOptions;
   cameraHalt?: CameraHalt | null;
+}
+
+// ---- Dragging ----------------------------------------------------------------------------------------------------
+
+/** How far the temporary copies for a drag are. Ready when `done` and `missing` make up `total`. */
+export interface DragState {
+  /** Number of the preparation this is about. */
+  request: number;
+  total: number;
+  done: number;
+  /** Files that are no longer there or could not be read. */
+  missing: number;
+  /** There is too little free space for the copies. */
+  problem: 'space' | null;
 }
 
 // ---- Plan and run ------------------------------------------------------------------------------------------------

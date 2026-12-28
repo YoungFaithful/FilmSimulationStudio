@@ -28,10 +28,13 @@ export function initFinish(finished: typeof onFinished) {
 }
 
 /** Someone who does not want to share is not shown the folder for the upload, and nothing is copied there. */
-const hidden = () => (hasStep('share') ? {} : { upload: false });
+const hidden = () => (hasUpload ? {} : { upload: false });
+let hasUpload = true;
 
-export function openFinish() {
+/** @param withUpload shows that part in any case */
+export function openFinish({ withUpload = false } = {}) {
   if (!state.source || !state.photos.length || dialog.open) return;
+  hasUpload = withUpload || hasStep('share');
   options = {
     backup: true, upload: true, backupVideos: true, uploadVideos: true, uploadAsHeic: true, keepRejects: true,
     ...state.settings.finishOptions,
@@ -39,6 +42,7 @@ export function openFinish() {
     del: state.photos.some((p) => markOf(p).reject),
     delUnmarkedRaw: false,
     ...hidden(),
+    ...(withUpload && { upload: true }),
   };
   summary = null;
   renderSummary();
@@ -83,7 +87,7 @@ const counts = (s: DestSummary) => [
 
 /** HIF, JPEG or both, depending on what the source contains. */
 function imageWord() {
-  const types = new Set(state.photos.flatMap((p) => [p.image, ...p.versions.map((v) => v.name.split('.').pop()!.toUpperCase())]).filter(Boolean));
+  const types = new Set(state.photos.flatMap((p) => [p.image, ...p.versions.filter((v) => v.place === 'original').map((v) => v.name.split('.').pop()!.toUpperCase())]).filter(Boolean));
   const jpeg = types.has('JPG') || types.has('JPEG');
   const heif = [...types].find((ext) => ext !== 'JPG' && ext !== 'JPEG');
   return [heif, jpeg && 'JPEG'].filter(Boolean).join('/');
@@ -157,7 +161,7 @@ function renderSummary(note = '') {
       summary?.shifted.photos! > 0 && h('p.shift-line', null, icon('clock'), t('shiftSummary', summary!.shifted.photos)),
       summary?.shifted.outdated! > 0 && h('p.shift-line', null, icon('clock'), t('shiftOutdated', summary!.shifted.outdated)),
       copyStep('backup', t('stepBackup'), 'backupDir', [hasVideo && check('backupVideos', t('includeVideos'))]),
-      hasStep('share') && copyStep('upload', t('stepUpload'), 'uploadDir', [hasVideo && check('uploadVideos', t('includeVideos')), check('uploadAsHeic', t('asHeic'))]),
+      hasUpload && copyStep('upload', t('stepUpload'), 'uploadDir', [hasVideo && check('uploadVideos', t('includeVideos')), check('uploadAsHeic', t('asHeic'))]),
       deleteStep(),
       summary?.warnings.map((w) => warning(problemText(w)))),
     h('footer', null, h('p.note', null, summary ? t('hiddenNote') : note ? '' : t('calculating')), goButton, cancel));

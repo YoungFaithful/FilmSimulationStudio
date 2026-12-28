@@ -112,3 +112,9 @@ test('dragged out: the newest developed picture, else the image, else the video;
   photos[1].saved = [{ path: '/computer/DSCF0002.HIF', name: 'DSCF0002.HIF', size: 1, mtimeMs: at(50).getTime() } as SavedFile];
   assert.deepEqual(names(filesToDrag([photos[1]])), ['DSCF0002.HIF'], 'also when it was saved on the computer');
 });
+
+test('the file types of a photo leave out its versions on the card, but not an original of the same name as one on the computer', async () => {
+  const { typeLabel } = await import('../src/renderer/state.js');
+  const label = (place: string) => typeLabel({ files: [{ name: 'A.JPG' }, { name: 'A.RAF' }], versions: [{ name: 'A.JPG', place }] } as unknown as Parameters<typeof typeLabel>[0]);
+  assert.deepEqual([label('folder'), label('original')], ['JPG+RAF', 'RAF']);
+});

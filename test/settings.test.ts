@@ -16,7 +16,7 @@ test('settings of version 0.2.0 with the folder for X RAW Studio still load, and
   await writeFile(path.join(dir, 'data/settings.json'), JSON.stringify({ editDir, backupDir: '/mine', finishOptions: { backup: false, edit: true } }));
   const store = createStore(path.join(dir, 'data'));
   const settings = readSettings(store.getSettings(), DEFAULTS);
-  assert.deepEqual(settings, { ...DEFAULTS, backupDir: '/mine', finishOptions: { backup: false }, flow: null });
+  assert.deepEqual(settings, { ...DEFAULTS, backupDir: '/mine', finishOptions: { backup: false }, flow: null, dragOriginals: false });
   store.setSettings({ developFormat: 'jpeg' });
   await store.flush();
   assert.deepEqual(store.damagedFiles(), {});
@@ -34,4 +34,10 @@ test('an unknown place for developed pictures means the folder on the computer',
   assert.equal(readSettings({ developPlace: 'original' }, DEFAULTS).developPlace, 'original');
   assert.equal(readSettings({ developPlace: 'card' } as unknown as Partial<Settings>, DEFAULTS).developPlace, 'folder');
   assert.equal(readSettings({ finishOptions: 'x' } as unknown as Partial<Settings>, DEFAULTS).finishOptions, undefined);
+});
+
+test('the originals are dragged only after a clear yes', () => {
+  for (const [stored, expected] of [[undefined, false], [true, true], ['yes', false], [1, false], [false, false]]) {
+    assert.equal(readSettings({ dragOriginals: stored } as unknown as Parameters<typeof readSettings>[0], {} as Parameters<typeof readSettings>[1]).dragOriginals, expected);
+  }
 });
