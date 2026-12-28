@@ -4,39 +4,43 @@
 
 Sort through the photos on your Fujifilm X memory card quickly, copy the good ones to your computer, and only then clear the bad ones off the card.
 
-FilmSimulationStudio is a free desktop app for photographers who shoot HIF or JPEG, with or without RAF. It shows the newest photos first, treats a picture and its RAW file as one photo, and works from the keyboard. Nothing on the card changes until you confirm it.
+FilmSimulationStudio is a free desktop app for photographers who shoot HIF or JPEG, with or without RAF. It shows the newest photos first, treats a picture and its RAW file as one photo, and can develop RAF files with an X-T5. Everything works with the mouse, and faster with keys. No photo on the card is changed or deleted until you confirm it.
 
 > **Independent project.** FilmSimulationStudio is an independent open-source project. It is not affiliated with, endorsed by or supported by FUJIFILM Corporation. FUJIFILM, X RAW STUDIO and the names of film simulations are trademarks of their owners.
 
 FilmSimulationStudio was called Fototresor until version 0.1.0. Your settings and marks are carried over the first time you start the new version, see the [changelog](CHANGELOG.md).
 
-**Status: version 0.2, an early release.** macOS is the main platform. Linux and Windows are experimental. Please read [what has not been tested yet](#known-limitations) and make your first runs with a card whose photos are also stored somewhere else.
+**Status: an early release.** macOS is the main platform. Linux and Windows are experimental. Please read [what has not been tested yet](#known-limitations) and make your first runs with a card whose photos are also stored somewhere else.
 
 ## Screenshots
 
-The pictures shown are computer-generated, except for the photo of the castle in Develop. The screenshots of Develop use a simulated camera.
+The screenshots use a simulated camera: the developed picture in them is the unchanged original, not a result of the recipe.
 
-| Overview | Single photo |
+| Select | Single photo |
 |---|---|
-| ![Overview with days, time groups and marks](docs/screenshots/grid.jpg) | ![Single photo with capture data](docs/screenshots/loupe.jpg) |
-| **Finish** | **Adjust capture time** |
+| ![Overview with days, time groups and marks](docs/screenshots/grid.jpg) | ![Single photo with its developed version and the original](docs/screenshots/loupe.jpg) |
+| **Back up and clear** | **Correct the capture time** |
 | ![Summary before anything is copied or deleted](docs/screenshots/finish.jpg) | ![Correcting a camera clock that was wrong](docs/screenshots/time-correction.jpg) |
-| **Develop** | **Recipe library** |
-| ![RAW development with film simulations, white balance, tone and a 100 % window](docs/screenshots/develop.jpg) | ![Shelf of film canisters with recipes](docs/screenshots/library.jpg) |
+| **Photo lab** | **Recipe library** |
+| ![RAW development with a list of recipes, film simulations, white balance, tone and a 100 % window](docs/screenshots/develop.jpg) | ![Shelf of film canisters with recipes](docs/screenshots/library.jpg) |
 
 ## How it works
 
+The first time, the app asks what you want to do and shows only that: sort out photos, develop with the camera, drag pictures into Google Photos, back up and clear the card. You can change this under Settings. Two tabs at the top lead to the two areas, **Select** and **Photo lab**.
+
 1. **Insert the card.** Use a card reader. If a card is already inserted when you start FilmSimulationStudio, it opens by itself. Otherwise pick it from the list, or open any folder.
-2. **Review.** The newest photos come first, grouped by day and by pauses between shots.
-3. **Mark.** Reject with `X`, keep with `P`, take the RAW along with `F`, flag for developing with `E`.
-4. **Finish…** A summary shows what will be copied where, and what will be deleted. You can switch off each part.
-5. **Confirm.** Cancel is preselected. If anything is to be deleted, the system asks once more.
-6. **Copy, verify, delete.** Every copy is read back and compared with the original. Deleting is the last step.
+2. **Look through and select.** The newest photos come first, grouped by day and by pauses between shots. Click the circle on a photo to select it. The bar at the bottom shows what you can do with the selection.
+3. **Keep or reject**, with the buttons or with `P` and `X`. "RAW" takes the RAW file along.
+4. **Develop** RAF files in the photo lab, if you like.
+5. **Drag pictures out** into your browser or a folder.
+6. **Back up and clear…** A summary shows what will be copied where, and what will be deleted. You can switch off each part. Cancel is preselected. If anything is to be deleted, the system asks once more. Every copy is read back and compared with the original. Deleting is the last step.
 
 What gets copied:
 
 - **Every photo you did not reject counts as kept**, even if you never marked it.
-- **The RAW file of a kept photo is copied only if you mark it with `F`.** Without the mark it simply stays on the card. A photo that exists only as RAW is always copied.
+- **The RAW file of a kept photo is copied only if you mark it with "RAW".** Without the mark it simply stays on the card. A photo that exists only as RAW is always copied.
+- **Developed pictures next to the original are copied too.**
+- **Kept photos are never deleted from the card**, only rejected ones.
 - The backup is sorted into day folders such as `2026/2026-05-10/`. Existing files are never overwritten.
 
 ## Keyboard
@@ -46,78 +50,81 @@ What gets copied:
 | `X` or `Delete` | Reject and advance |
 | `P` | Keep and advance |
 | `F` | Take RAW |
-| `E` | Flag for X RAW Studio |
-| `T` | Adjust capture time |
+| `S` | Select or deselect the photo |
+| `T` | Correct capture time |
 | `U` | Clear mark |
 | `⌘ Z` / `⌘ ⇧ Z` | Undo / redo |
 | `←` `→` | Previous / next photo |
 | `↑` `↓` | Row up / down (grid) |
 | `Home` / `End` | Newest / oldest photo |
-| `⌘ Click`, `⇧ Click` | Select several (grid) |
+| `⌘ Click`, `⇧ Click` | Select several photos, select a range |
+| `⌘ A`, `Esc` | Select all, clear the selection |
+| `⌘ 1`, `⌘ 2` | Select, Photo lab |
 | `Enter`, `Esc` | Switch between single photo and grid |
 | `Space` or `Z` | 100 % zoom, drag to pan (in the grid: open the photo) |
-| Pinch, `⌘` + scroll | Zoom smoothly at the pointer, pan with two fingers (single photo, Develop) |
-| `+` `-` `0` | Zoom in, zoom out, fit (single photo, Develop) |
+| Pinch, `⌘` + scroll | Zoom smoothly at the pointer, pan with two fingers (single photo, photo lab) |
+| `+` `-` `0` | Zoom in, zoom out, fit (single photo, photo lab) |
 | `I` | Capture data (single photo) |
-| `D` | Develop |
+| `D` | Open in the photo lab |
+| `R`, `↑` `↓` | Recipe list, step through recipes (photo lab) |
 | `L` | Recipe library |
-| `B` (hold) | Before / after (Develop) |
-| `⌘ Enter` | Finish |
+| `B` (hold) | Before / after (photo lab) |
+| `⌘ Enter` | Back up and clear |
 | `?` | Show these shortcuts |
 
-On Linux and Windows, use `Ctrl` instead of `⌘`.
+On Linux and Windows, use `Ctrl` instead of `⌘`. The menu bar lists every function with its shortcut.
 
 ## What happens to your card, and when
 
-- **Before you confirm: nothing.** FilmSimulationStudio only reads the card. Your marks are stored on the computer.
+- **Before you confirm, nothing that is on the card is changed or deleted.** Your marks are stored on the computer.
+- **One exception adds files, and only if you choose it:** developed pictures can be saved on the card next to their original, as new files such as `DSCF2484_classic-chrome.HIF`. This is off at first. Existing files are never replaced. If the card is write-protected, too full or anything goes wrong, the picture goes to the folder on your computer and the app says so.
 - **Rejected photos are deleted permanently.** They do not go to the trash, because on a memory card the trash would keep the space occupied.
 - **Deleting starts only after every copy was verified.** If a single copy fails, nothing is deleted.
-- **All or nothing per photo.** If the picture or its RAW file is write-protected or has changed, both stay and the app tells you. Only a card that fails in the middle of deleting could leave half a photo behind.
-- **Safety copy for 30 days.** Rejected photos are first copied to a folder on your computer. The app clears them from there once 30 days have passed. This is on by default, and you can switch it off in the summary.
-- **RAW files of kept photos** are deleted only if you tick "Also delete RAW files not flagged with F or E". This is off every time you open the summary.
+- **All or nothing per photo.** A photo is the picture, its RAW file and everything developed from it. If one of these files is write-protected or has changed, all of them stay and the app tells you. Only a card that fails in the middle of deleting could leave half a photo behind.
+- **Safety copy for 30 days.** Rejected photos are first copied to a folder on your computer. The app clears them from there once 30 days have passed. This is on by default, and you can switch it off in the summary. Rejected photos with developed pictures on the card are always kept for the 30 days.
+- **RAW files of kept photos** are deleted only if you tick "Also delete RAW files that are not marked 'Take RAW'". This is off every time you open the summary. RAW files that a developed picture on the card came from are spared.
 
 To rule out any change at all, slide the card's write-protect switch to "Lock". Copying still works.
 
 ## If the camera clock was wrong
 
-Press `T` and shift the time for one photo, a selection, a group, a day or all photos. The app sorts them by the corrected time at once. When you finish, the new time is written **into the copies**. The files on the card and the 30-day safety copies keep the original time. Copies you made earlier are not changed.
+Click "Capture time" and shift it for one photo, a selection, a group, a day or all photos. The app sorts them by the corrected time at once. When you finish, the new time is written **into the copies**. The files on the card and the 30-day safety copies keep the original time. Copies you made earlier are not changed.
 
 ## Google Photos
 
-FilmSimulationStudio does not upload anything itself. It fills a folder, and your browser does the rest:
+FilmSimulationStudio does not upload anything itself. There are two ways:
+
+**Drag the pictures over.** Select photos, then drag the field "Drag out pictures" into the browser window with Google Photos. Of each photo the newest developed picture is taken, otherwise the HIF or JPEG. RAW files come along only if you tick "with RAW".
+
+**Or let your browser watch a folder:**
 
 1. Open [photos.google.com](https://photos.google.com) in Chrome or Edge.
 2. Add the folder **once** under "Back up folders". By default it is `Pictures/FilmSimulationStudio/For Google Photos`.
 3. Keep the tab open while it uploads.
 
-You can also drag the files into the browser window.
-
-- `.HIF` copies are named `.HEIC`, because Google does not list `.HIF` as a supported format. The picture itself is unchanged, and you can switch this off.
+- `.HIF` copies in this folder are named `.HEIC`, because Google does not list `.HIF` as a supported format. The picture itself is unchanged, and you can switch this off.
 - Google Drive for desktop no longer backs up to Google Photos, so that route does not work.
+- Files you drag keep the name `.HIF`. If Google Photos refuses them, develop as JPEG or use the folder.
 - FilmSimulationStudio cannot see whether an upload succeeded, and it never empties this folder. Rely on your backup, not on the upload folder.
 
-## Fujifilm X RAW Studio
+## Photo lab: develop RAF files in the camera (experimental)
 
-Photos marked with `E` are copied to a "To develop" folder, and on macOS a button starts X RAW Studio. Open the folder there.
-
-X RAW Studio uses the camera itself to develop the pictures. The camera must be connected by USB, set to "USB RAW CONV./BACKUP RESTORE", and be the same model that took the photo.
-
-## Develop RAW files in the camera (experimental)
-
-In the Develop view (`D`), your camera develops a RAF from the computer again, with another look. You get the camera's own film simulations, as JPEG or HEIF. macOS only.
+In the photo lab, your camera develops a RAF from the computer or card reader again, with another look. You get the camera's own film simulations, as JPEG or HEIF. macOS only.
 
 1. Set the camera's USB mode to "USB RAW CONV./BACKUP RESTORE" and connect it by cable. It needs no card for this.
-2. Quit Preview, Photos, Image Capture and X RAW Studio. They hold on to the camera.
-3. Open a folder or card with RAF files, choose a photo and press `D`.
+2. Quit Preview, Photos, Image Capture and X RAW Studio completely, with `⌘ Q`. Closing the window is not enough. They hold on to the camera.
+3. Select photos and click "Develop these photos".
 
-Every change is rendered by the camera as a small preview, followed by a 100 % detail. Pinch, or double-click the picture, to zoom into it; the zoom stays while you change the look. Double-click a slider to reset it. Select several photos in the filmstrip to give them all the same look, one after another. The results go to a folder on this computer or an external drive, never on a memory card or in the source.
+The list on the left tries a recipe with one click; the arrows step through. Every change is rendered by the camera as a small preview, followed by a 100 % detail. Pinch, or double-click the picture, to zoom into it; the zoom stays while you change the look. Double-click a slider to reset it. Select several photos in the filmstrip to give them all the same look, one after another. The result is shown right there.
 
-- **Unofficial, at your own risk.** The commands are not documented by FUJIFILM. They were tried on one X-T5 with firmware 4.31. The app refuses other models, and firmware other than 4.31 and 4.32.
+You choose where the results go: into a folder on your computer, or on the card next to the original. There the name tells the look, for example `DSCF2484_classic-chrome.HIF`, and the app shows all versions as one photo.
+
+- **Experimental, unofficial, at your own risk.** The commands are not documented by FUJIFILM. This app has run on one X-T5 with firmware 4.31, in several sessions with 270 commands and without an error: previews, full-size pictures and HEIF files. Firmware 4.32 is accepted based on reports from other owners. The app refuses all other models and versions.
 - The app sends only a short, fixed list of commands. It does not change camera settings or the custom slots C1 to C7. If anything unexpected happens, it stops and asks you to switch the camera off and on again.
 - Only RAF files taken with an X-T5 in the format L 3:2 work, no HDR shots and no multiple exposures.
 - HEIF is possible only with clarity 0 and sRGB. Dynamic range cannot be higher than the photo was taken with.
 
-The recipe library (`L`) holds 26 ready-made looks next to your own, each with the film canister of its film simulation. Try them on a photo, save them, or export yours as a file. Sending a look to the camera's custom slots is not possible yet.
+The recipe library holds 26 ready-made looks next to your own, each with the film canister of its film simulation. Try them on a photo, save them, or export yours as a file. Sending a look to the camera's custom slots is not possible yet.
 
 ![A recipe with all its values](docs/screenshots/recipe.jpg)
 
@@ -159,9 +166,9 @@ These points have not been tested on real hardware yet:
 
 - how a camera behaves after photos were deleted from its card on a computer
 - whether Google Photos accepts and displays the renamed HIF files and the RAF files
-- whether X RAW Studio accepts RAF files with a corrected capture time
 - time correction of very large videos
-- the Develop view as part of this app: its command sequence was tried on an X-T5 with a separate test program, the app itself so far only with a simulated camera
+- the photo lab with more than one camera: it has run on a single X-T5 with firmware 4.31
+- whether the camera shows developed pictures that were saved on the card next to the original. Probably not, because of their names; the originals are not affected
 
 These limits are known:
 
@@ -203,15 +210,15 @@ This is an independent project. It is not affiliated with, endorsed by or suppor
 
 ## Kurz auf Deutsch
 
-FilmSimulationStudio hilft beim Sichten und Importieren von Fotos einer Fujifilm-X-Kamera. Karte einlegen, die neuesten Fotos zuerst ansehen, mit `X` verwerfen oder mit `P` behalten und dann auf „Abschließen…“ klicken.
+FilmSimulationStudio hilft beim Sichten und Importieren von Fotos einer Fujifilm-X-Kamera. Karte einlegen, die neuesten Fotos zuerst ansehen, Fotos behalten, verwerfen oder auswählen, im Fotolabor entwickeln, in Google Fotos ziehen oder mit „Sichern und aufräumen…“ auf den Computer kopieren. Alles geht mit der Maus.
 
 **Unabhängiges Projekt:** FilmSimulationStudio ist ein unabhängiges Open-Source-Projekt. Es steht in keiner Verbindung zur FUJIFILM Corporation und wird von ihr weder empfohlen noch unterstützt. FUJIFILM, X RAW STUDIO und die Namen der Filmsimulationen sind Marken ihrer jeweiligen Inhaber.
 
-- **Vor Ihrer Bestätigung ändert sich auf der Karte nichts.** Die Markierungen liegen nur auf dem Computer.
+- **Vor Ihrer Bestätigung wird auf der Karte nichts verändert oder gelöscht.** Die Markierungen liegen nur auf dem Computer. Nur wenn Sie es so einstellen, kommen entwickelte Bilder als neue Dateien neben das Original auf die Karte.
 - **Verworfene Fotos werden endgültig gelöscht**, aber erst, wenn alle Kopien geprüft sind. Auf Wunsch bleiben sie vorher 30 Tage auf dem Computer; das ist voreingestellt.
-- **RAW-Dateien behaltener Fotos werden nur kopiert, wenn Sie sie mit `F` markieren.** Sonst bleiben sie auf der Karte.
-- **Google Fotos:** Die App füllt einen Ordner. Diesen einmal auf photos.google.com in Chrome oder Edge unter „Ordner sichern“ auswählen.
-- **Entwickeln in der Kamera (experimentell, nur Mac):** Eine per USB angeschlossene X-T5 entwickelt ihre RAF-Dateien neu. Nur mit der X-T5, inoffiziell und auf eigene Gefahr.
+- **RAW-Dateien behaltener Fotos werden nur kopiert, wenn Sie sie mit „RAW“ markieren.** Sonst bleiben sie auf der Karte.
+- **Google Fotos:** Ausgewählte Bilder lassen sich direkt ins Browserfenster ziehen. Oder die App füllt einen Ordner. Diesen einmal auf photos.google.com in Chrome oder Edge unter „Ordner sichern“ auswählen.
+- **Fotolabor (experimentell, nur Mac):** Eine per USB angeschlossene X-T5 entwickelt ihre RAF-Dateien neu. Bisher an einer einzigen Kamera mit Firmware 4.31 erprobt. Nur mit der X-T5, inoffiziell und auf eigene Gefahr.
 - **Erster Start auf dem Mac:** macOS blockiert die App zunächst, weil sie nicht von Apple beglaubigt ist. Unter Systemeinstellungen → Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken und danach den Zugriff auf die Speicherkarte erlauben.
 
 Die App erscheint auf einem deutschsprachigen System auf Deutsch. Bitte testen Sie sie zuerst mit einer Karte, deren Fotos auch anderswo gesichert sind.

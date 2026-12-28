@@ -18,7 +18,7 @@ There is no build step for the interface. [docs/ARCHITECTURE.md](docs/ARCHITECTU
 
 People trust this app with the only copy of their photos.
 
-1. **The card is read-only until the user confirms the pop-up.** Scanning, previews, metadata and marks never write to the source.
+1. **Nothing that exists on the card is changed, renamed, replaced or deleted before the user confirms the pop-up.** Scanning, previews, metadata, marks and dragging never write to the source. Only `src/core/save-beside.js` may add a file: a developed picture next to its own original, if the user chose that, under the conditions in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 2. **Delete is the last step and depends on verified copies.** If any copy or verification fails, nothing is deleted.
 3. **Only files listed in the confirmed plan are deleted.** Each one is checked again immediately before: inside the source, a regular file, unchanged size and modification time.
 4. **The interface never touches the file system.** It sends photo ids and options, and the main process decides.
@@ -26,7 +26,7 @@ People trust this app with the only copy of their photos.
 6. **The app sends the camera only what `guard.swift` allows.** After an unexpected answer no further command is sent and nothing is repeated.
 7. **Nothing automated may reach a real camera.** Tests set `FSS_FAKE_CAMERA=1`; set it yourself for development runs.
 
-Changes to `src/core/plan.js` or `src/core/transfer.js` need a test that fails without the change.
+Changes to `src/core/plan.js`, `src/core/transfer.js`, `src/core/scan.js` or `src/core/save-beside.js` need a test that fails without the change.
 
 ## Testing safely
 
@@ -44,7 +44,7 @@ FSS_FAKE_CAMERA=1 FSS_USERDATA=/tmp/filmsimulationstudio-test/data FSS_SOURCE=/t
 
 ## Photos
 
-Do not commit photos, and do not attach pictures of people who have not agreed to it. The screenshots in `docs/screenshots` show generated images, plus one approved photo.
+Do not commit photos, and do not attach pictures of people who have not agreed to it. The screenshots in `docs/screenshots` show photos approved for this by the project owner.
 
 ## Releases
 

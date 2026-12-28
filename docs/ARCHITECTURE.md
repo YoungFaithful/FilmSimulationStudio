@@ -1,13 +1,25 @@
 # FilmSimulationStudio architecture
 
 FilmSimulationStudio is a culling and import tool for Fujifilm X photographers. It reads a memory card, shows the newest
-photos first (HIF/JPEG and RAF with the same name are one photo), lets the photographer mark photos by keyboard,
-and then, after one confirmation pop-up, copies, verifies and only then deletes.
+photos first (HIF/JPEG and RAF with the same name are one photo), lets the photographer mark photos, develop RAF files
+with the camera, drag pictures into other programs, and, after one confirmation pop-up, copies, verifies and only then deletes.
 
 ## Rules that must never be broken
 
-1. **The card is read-only until the user confirms the pop-up.** Scanning, previews, metadata and marks never write
-   to the source volume. Marks, caches and history live in the app's user-data folder.
+1. **Nothing that exists on the card is changed, renamed, replaced or deleted before the user confirms the pop-up.**
+   Scanning, previews, metadata, marks and dragging never write to the source. Marks, caches and history live in the
+   app's user-data folder. There is exactly one other way to write to a source: when the user chose "next to the original"
+   (`developPlace`, off by default) and has a photo developed, `save-beside.js` **adds one new file** to the folder of that
+   photo's own original. It
+   - writes only to a temporary file with a random name that it creates itself (`wx`), syncs it, reads it back and compares
+     the hash;
+   - gives the file its name only while no entry has it, in any letter case: by hard link, or on cards, which have none, by
+     a rename right after checking once more;
+   - refuses when the folder is not really inside the source (symlinks), when the scanned original is gone or changed, when
+     the volume is write-protected or has less than the size of the picture plus 50 MB free;
+   - removes nothing but its own temporary file.
+
+   After any refusal or error the picture goes to the folder on the computer and the page says why.
 2. **Delete is the last step and depends on verified copies.** If any copy or verification fails, nothing is deleted.
 3. **The core only deletes files it listed in the confirmed plan**, and re-checks each one (inside the source root,
    regular file, same size and modification time as scanned) immediately before `unlink`.
@@ -38,7 +50,11 @@ Plain JavaScript (CommonJS in core/main, ES modules in the renderer) with JSDoc 
 
 | Module | Responsibility |
 |---|---|
-| `scan.js` | Walk a source folder, ignore hidden/system entries, group files into photos |
+| `scan.js` | Walk a source folder, ignore hidden/system entries, group files and developed versions into photos |
+| `versions.js` | Names of developed pictures (`DSCF2484_classic-chrome.HIF`): make, recognise, sort |
+| `save-beside.js` | Rule 1: add a developed picture next to its original. The only code that writes to a source |
+| `drag.js` | Which files of a photo are dragged into other programs |
+| `settings.js` | Stored settings with defaults; drops what earlier versions wrote and this one no longer knows |
 | `heif.js` | Find the JPEG thumbnail items embedded in Fujifilm HIF files and return their bytes + rotation |
 | `raf.js` | Read the RAF header and return the embedded JPEG preview bytes |
 | `meta.js` | Capture data via ExifTool (`exiftool-vendored`): time, lens, exposure, film simulation, rating |
@@ -68,13 +84,15 @@ Photo = {
   name,          // base name, e.g. DSCF2470
   dir,           // absolute folder
   image, raw, video,   // File | undefined   (image = HIF/HEIF/HEIC/JPG/JPEG, raw = RAF, video = MOV/MP4)
-  files,         // all Files of the photo
+  versions,      // Files developed from it, on the source, newest first; also part of `files`
+  saved,         // the same for pictures saved on this computer; never part of `files` or of a plan
+  files,         // all Files of the photo on the source
   time,          // ms; camera clock when known, else primary file mtime, plus shiftMin; see "Camera clock"
   shiftMin,      // correction of the camera clock in minutes, 0 when none
   size,          // total bytes
 }
 
-Mark = { reject?: true, keep?: true, raw?: true, edit?: true }   // per photo key; reject and keep exclude each other
+Mark = { reject?: true, keep?: true, raw?: true }   // per photo key; reject and keep exclude each other. Up to 0.2.0 also `edit`
 
 Meta = { wallClock, time, offset, make, model, lens, focal, focal35, fnumber, exposure, iso, expComp, width, height,
          orientation, rating, filmSim, dynamicRange, grain, colorChrome, colorChromeBlue, whiteBalance,
@@ -88,10 +106,18 @@ time: that is only known after metadata was read, and a key must not change unde
 Identical copies in several folders also get their relative path added, so that a mark applies to one of them only.
 Marking such a photo clears an older mark under its plain key, which would otherwise return once the duplicate is gone.
 
+**Developed versions.** A HIF or JPG named `<camera name>_<look>` or `<camera name>_<look>_<n>` belongs to the photo with that
+camera name in the same folder. A camera name is four letters, digits or underscores and four digits; `<look>` is lower
+case, starts with a letter and has only `a-z`, `0-9` and `-`. It is the slug of the saved look or recipe when that was
+applied unchanged (the exposure does not count), else the id of the film simulation. Versions never change the key, the
+time or the name of a photo, are never its `image` and never a source for developing. Without an original in the folder such a
+file is an ordinary photo of its own. When HIF and JPG of the same name are two photos, the versions go with the one that has
+the RAW. Pictures saved on this computer are remembered in `developed.json` by photo key and shown as long as the file is there.
+
 **Marks and time corrections belong to one source folder.** `marks.json` and `shifts.json` hold
 `{ [root]: { [key]: value } }` with the real path of the opened folder (symlinks and letter case resolved), so rejecting a
 photo on the card does not reject its backup copy. The consequence: marks and corrections do not follow a card that
-mounts under another name, nor a subfolder that is opened on its own. **Protection does follow:** a `raw` or `edit` mark
+mounts under another name, nor a subfolder that is opened on its own. **Protection does follow:** a `raw` mark (or an `edit` mark of version 0.2.0)
 under any root keeps `delUnmarkedRaw` from deleting that photo's RAW. For this the folder part of the key is ignored,
 so it covers all identical copies of the photo. History and copy records stay keyed by photo alone. Files without the
 root level (development builds) are discarded. If either file is damaged, it is kept as `<name>.json.corrupt-<time>`, the app
@@ -105,22 +131,26 @@ time zone; `offset` is information only. Day headings and day folders both come 
 **Time correction.** When the camera clock was wrong, the photographer sets a shift in minutes per photo. It is stored
 by source folder and key in the user-data folder (`shifts.json`); the card is never changed and `Meta` keeps what the camera wrote.
 `Photo.time` includes the shift, so sorting, headings and day folders follow at once. The correction is written into
-the copies for backup, upload and edit. Kept rejects stay identical to the original.
+the copies for backup and upload. Kept rejects stay identical to the original. A version next to its original keeps the
+time of the camera clock like every file there and is corrected in the copies; one in the folder on the computer is
+corrected when it is saved. Times of a photo are always those of the shot, never those of the development.
 
 ### Plan rules
 
-Options: `{ backup, upload, edit, del, delUnmarkedRaw, keepRejects, uploadVideos, backupVideos, uploadAsHeic }`
-plus the folders from settings (`backupDir`, `uploadDir`, `editDir`, `rejectsDir`).
+Options: `{ backup, upload, del, delUnmarkedRaw, keepRejects, uploadVideos, backupVideos, uploadAsHeic }`
+plus the folders from settings (`backupDir`, `uploadDir`, `rejectsDir`).
 
 - A photo is **kept** unless it is marked `reject`.
 - "Wanted files" of a kept photo: its `image`; its `raw` when marked `raw` **or** when it has no `image`
-  (a RAW-only photo is the photo); its `video` when the destination includes videos.
+  (a RAW-only photo is the photo); its `video` when the destination includes videos; all its `versions`.
 - **backup**: wanted files -> `backupDir/YYYY/YYYY-MM-DD/<original name>` (camera day, from `time`).
 - **upload** (Google Photos staging folder): wanted files not yet in the upload history -> `uploadDir/<name>`;
-  with `uploadAsHeic`, `.HIF` copies are named `.HEIC` (content unchanged).
-- **edit**: photos marked `edit` and not rejected -> their `raw` (or `image` when there is no raw) -> `editDir/<name>`.
-- **del**: all files of rejected photos. With `delUnmarkedRaw` also the `raw` of kept photos that have an `image`
-  and are neither `raw`- nor `edit`-marked, under this or any other source folder. With
+  with `uploadAsHeic`, `.HIF` copies are named `.HEIC` (content unchanged). Of a photo with versions only the newest one goes
+  there, in place of the image, and the RAW only when it is marked.
+- **del**: all files of rejected photos, versions included. **A rejected photo with versions always needs a verified copy of
+  every file in `rejectsDir`, even without `keepRejects`** (`summary.keptDeveloped` counts them): the work in them exists nowhere
+  else. With `delUnmarkedRaw` also the `raw` of kept photos that have an `image`
+  and no versions, and are not `raw`-marked under this or any other source folder. With
   `keepRejects`, files to delete are first copied (and verified) to `rejectsDir/YYYY-MM-DD/` (camera day). An existing copy there is compared again before the original goes.
 - **Purge** on app start: `.filmsimulationstudio-rejects` in each of these folders lists the files the app put there and since
   when, with size and modification time. Only listed files that still have exactly these are removed, 30 days after
@@ -177,7 +207,7 @@ fails between two files can still leave half a photo. Cancelling takes effect be
 - One fullscreen, dark `BrowserWindow`; `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`, strict CSP.
 - Custom protocol `ft://`:
   - `ft://img/thumb/<id>?s=<scan>` 640 px, `ft://img/preview/<id>?s=<scan>` 1920 px, `ft://img/full/<id>?s=<scan>`
-    original size
+    original size; with `&v=<version id>` that of a developed version
   - `ft://video/<id>?s=<scan>` with HTTP range support
 
   `s` is the scan number from `ft.scan()`: ids are only valid within one scan, others give 404.
@@ -191,6 +221,14 @@ fails between two files can still leave half a photo. Cancelling takes effect be
   in addition to the summary pop-up in the renderer. No IPC call can delete without it. A run has to match the summary
   requested last, once that is complete. The dialog names the RAW files of kept
   photos that `delUnmarkedRaw` removes.
+- **Menus** (`menu.js`): one table of commands feeds the menu bar and the context menus, which the main process builds and
+  shows. A choice goes to the page as the event `command`; the page reports which commands are possible and which are
+  switched on (`setMenuState`). Only combinations with Cmd/Ctrl are real accelerators. Single keys are handled by the page, so
+  that they never interfere with typing, and are only written behind the name.
+- **Dragging out**: the page sends photo ids; the main process picks the files (`drag.js`), checks that they are still there
+  and calls `webContents.startDrag`. It only reads. What the receiving program does with the files is up to it.
+- While photos are being developed, neither a run nor ejecting starts; while a run is going on, developed pictures go to the
+  folder on the computer.
 
 ### Develop
 
@@ -198,7 +236,8 @@ fails between two files can still leave half a photo. Cancelling takes effect be
   lines on stdin and stdout), and ends when the user moves to another photo. A second upload within one session has not been
   tried on a camera.
 - `camera-session.js` runs the helper, `develop.js` connects queue, sessions, temporary pictures (`ft://develop/<token>`) and
-  the output folder: a folder on this computer or an external drive, never on a memory card or in the source. The helper
+  the output: next to the original (rule 1), or a folder on this computer or an external drive that is never on a memory
+  card or in the source. The helper
   itself writes only to the app's temporary folder and refuses `/Volumes`. `develop.log` in the user-data folder records
   the commands except the repeated polls, and is overwritten at each start of the app.
 - Only one helper at a time reaches a real camera: it holds a lock file and otherwise stops with the code `busy`.
@@ -214,28 +253,33 @@ fails between two files can still leave half a photo. Cancelling takes effect be
 
 | Call | Returns |
 |---|---|
-| `ft.init()` | `{ settings, locale, platform, version, openOnStart, fullscreen, rawStudio, simulatedCamera }` |
+| `ft.init()` | `{ settings, locale, platform, version, openOnStart, fullscreen, simulatedCamera }` |
 | `ft.listSources()` | `[{ path, name, isCard }]` |
 | `ft.chooseFolder(title, defaultPath?)` | `path \| null` |
 | `ft.scan(path)` | `{ root, name, card: path \| null, scan, photos: PhotoLite[], marks, history }`; rejects when a newer scan started |
 | `ft.getMeta(id)` | `Meta` |
 | `ft.setMarks([{ key, mark }])` | `void` (a `null` mark clears it) |
 | `ft.setTimeShift(ids, minutes)` | all photos as `PhotoLite[]`, newest first (`minutes` is the total correction, 0 removes it) |
-| `ft.setSettings(patch)` | new settings |
+| `ft.setSettings(patch)` | new settings; among them `flow: { cull, develop, share, backup }` (`null` until asked), `developPlace: 'folder' \| 'original'`, `recipePanel`, `tourDone` |
 | `ft.previewPlan(options)` | plan summary (counts, bytes, free space, warnings) plus `blocked: bool` |
 | `ft.runPlan(options)` | `{ status: 'done' \| 'cancelled' \| 'changed', result?, saveError? }`; `result` as from `transfer.js`, `saveError` when history and marks could not be saved at the end; emits progress events |
 | `ft.cancelRun()` | `void` |
 | `ft.openVideo(id)` | `void`; opens a copy in the default player |
-| `ft.reveal(target)`, `ft.openGooglePhotos()`, `ft.openRawStudio()`, `ft.eject()` | `void` |
+| `ft.reveal(target)`, `ft.openGooglePhotos()`, `ft.openProjectPage()`, `ft.eject()` | `void` |
+| `ft.revealPhoto(id, version \| null)` | `void`; shows that file in the Finder |
+| `ft.startDrag(ids, includeRaw)` | `{ files, missing }`: how many files are being dragged, and how many were no longer there |
+| `ft.cancelDrag()` | `void`; the button was released before the drag began |
+| `ft.setMenuState(enabled, checked)`, `ft.popupMenu(names)` | `void`; names of commands, unknown ones are ignored or refused |
 | `ft.developOpen(id)` | `{ asShot, model, firmware }`; wait for it before rendering the same photo |
 | `ft.developRender(id, 'preview' \| 'detail', look)` | `{ token, width, height, warnings, ms }` |
-| `ft.developExport(ids, look, 'heif' \| 'jpeg')` | `{ done, failed, cancelled, error? }`; emits `developProgress` |
+| `ft.developExport(ids, look, 'heif' \| 'jpeg', name)` | `{ done: [{ id, file, version, place, fallback?, notes, warnings }], failed, cancelled, error? }`; `name` of the look applied unchanged, else `''`; `place` is `'original'` or `'folder'`, `fallback` why it is not next to the original (`name`, `outside`, `changed`, `readOnly`, `space`, `failed`, `busy`); emits `developProgress` |
 | `ft.developCancel()`, `ft.developClose()`, `ft.developReset()` | `void`; `Reset` only after the user restarted the camera |
 | `ft.getLibrary()` | `{ recipes, looks, art }` |
 | `ft.saveLook(name, look)`, `ft.renameLook(id, name)`, `ft.deleteLook(id)`, `ft.exportLooks()`, `ft.importLooks()` | see `looks.js` |
-| `ft.on('progress' \| 'meta' \| 'sources' \| 'fullscreen' \| 'command', cb)` | unsubscribe function; `fullscreen` carries a bool, `command` the menu command `open`, `shift`, `finish`, `develop`, `library` or `help` |
+| `ft.on('progress' \| 'meta' \| 'sources' \| 'fullscreen' \| 'command' \| 'versions', cb)` | unsubscribe function; `fullscreen` carries a bool, `command` is `{ name, popup }`; `versions` a `PhotoLite` that was developed |
 
-`PhotoLite = { id, key, name, time, shiftMin, size, image: ext \| null, raw: bool, video: bool, files: [{ name, size, kind }] }`.
+`PhotoLite = { id, key, name, time, shiftMin, size, image: ext \| null, raw: bool, video: bool, files: [{ name, size, kind }],
+versions: [{ id, name, look, place: 'original' | 'folder' }] }`, versions newest first.
 Develop calls return failures as `{ error: { code, reason, powerCycle } }` and outdated requests as `{ superseded: true }`.
 The events `develop` (state of the camera) and `developProgress` belong to them.
 Metadata for all photos is read in the background after a scan and pushed in batches via the `meta` event
@@ -243,15 +287,28 @@ Metadata for all photos is read in the background after a scan and pushed in bat
 
 ## Renderer (`src/renderer`)
 
+- **Two areas**, always visible as tabs in the app bar: *Select* (overview and single photo) and *Photo lab* (developing and
+  the recipe library). The selection stays when changing between them.
+- **Nothing is for the keyboard only.** `commands.js` holds every action once, with what makes it possible; buttons, menu bar,
+  context menus and keys run the same commands.
+- **Action bar** (`actionbar.js`) below overview and single photo: selection, Keep and Reject, the drag field
+  (`drag-tray.js`), back up, and at the right the next step.
+- **Selection** (`state.js`): the circle on a photo, Cmd/Ctrl-click and Shift-click work alike in the overview and in both
+  filmstrips. Clicks and arrow keys keep the selection; Esc and "Clear" end it. In the overview commands act on the selection,
+  in the single photo on the photo shown. Keep and Reject end the selection.
+- **Steps** (`setup.js`, `hasStep()`): what the user does not need is hidden. The menu still offers it.
+- **Versions**: the newest developed picture stands for a photo until another one is chosen in the single photo.
 - **Grid**: virtualised, day headings, within a day groups split where the gap between shots exceeds a setting
   (default 30 min). Newest first.
 - **Loupe**: one photo fullscreen, filmstrip, neighbours preloaded in browsing direction, full resolution loaded
   after a short dwell and for zoom.
-- **Keys**: arrows browse, Home/End newest and oldest photo, `X`/Delete reject and advance, `P` keep and advance, `U` clear, `F` RAW flag, `E` edit
-  flag, Space/`Z` zoom, `+`/`-`/`0` zoom in, out and fit, Enter/Esc switch grid and loupe, `I` info, `T` adjust capture time, Cmd/Ctrl+`Z` undo, Cmd/Ctrl+Shift+`Z` redo, `?` help.
+- **Keys**: arrows browse, Home/End newest and oldest photo, `S` select, `X`/Delete reject and advance, `P` keep and advance, `U` clear, `F` RAW flag,
+  Space/`Z` zoom, `+`/`-`/`0` zoom in, out and fit, Enter/Esc switch grid and loupe, `I` info, `T` adjust capture time, Cmd/Ctrl+`Z` undo, Cmd/Ctrl+Shift+`Z` redo, `?` help.
   While a folder is being scanned, keys, time correction and Finish are blocked.
-- **Develop** (`develop.js`, controls in `develop-panel.js`): embedded preview at once, small camera preview after a change,
-  full-size render for the 100 % window once that has settled. Edits live in memory until the source changes.
+- **Photo lab** (`develop.js`, controls in `develop-panel.js`, recipes in `recipe-list.js`): embedded preview at once, small camera preview after a change,
+  full-size render for the 100 % window once that has settled. Edits live in memory until the source changes. A recipe from the list takes the same way as
+  any other change, so stepping through quickly asks the camera only for the last one. After developing, the stage shows the
+  saved file itself.
 - **Zoom** (`zoom.js`, for loupe and Develop): the picture is laid out once at the size that fits, then moved only by a
   transform, at most once per frame. While it moves, the class `moving` (`will-change`) keeps the browser from drawing it
   again; at rest it is drawn sharply. Scale 1 is one picture pixel per screen pixel. In Develop the full-size render for the
@@ -278,7 +335,7 @@ they are; the defaults, which are never stored, are now below `Pictures/FilmSimu
 - `FSS_SOURCE=<dir>` open this folder on start.
 - `FSS_SHOT=<file.png>` windowed 1600x1000, capture a screenshot once idle and quit;
   `FSS_EVAL=<js>` run this in the renderer before the screenshot. Develop refuses to work with `FSS_SHOT` unless the camera is simulated.
-- `FSS_FAKE_CAMERA=1` simulated camera, no device access; saved files get ` (simulated)` in their name. `FSS_FAKE_SPEED=<factor>` (0 = no waiting),
+- `FSS_FAKE_CAMERA=1` simulated camera, no device access; saved files get ` (simulated)` or `-simulated` in their name. `FSS_FAKE_SPEED=<factor>` (0 = no waiting),
   `FSS_FAKE_FAULT=<stop code or render2>`, `FSS_FAKE_IMAGES=<dir>` pictures `<film-id>.JPG` for sample RAFs with seed 100.
 
 ## Core API (what `src/main` calls)
@@ -289,6 +346,10 @@ scanSource(root)                         // -> Promise<{ root, photos: Photo[] }
 applyCaptureTimes(photos, metaByKey, shiftsByKey)
                                          // -> photos, in place: sets `time` and `shiftMin`, sorts, re-assigns ids; keys stay
 setCaptureTime(photo, meta, shiftMin)    // the same for one photo, without changing order and ids
+
+// save-beside.js
+saveBeside({ from, root, original, suffix, extension })
+                                         // -> Promise<File>; throws SaveError with a code, then nothing was left behind
 
 // heif.js   (never throws on unknown layouts: returns null so the caller can fall back)
 readEmbeddedJpeg(path, minLongEdge)      // -> Promise<{ data: Buffer, width, height, rotation /* 0|90|180|270 cw */ } | null>
@@ -304,19 +365,20 @@ createMetaReader()                       // -> { read(photo): Promise<Meta>, rea
 createStore(dir)                         // -> { getSettings(), setSettings(patch), getMarks(root), setMarks(root, [{key, mark}]),
                                          //      getHistory(), addHistory(dest, key, fileNames),
                                          //      addCopy(job) /* history + record */, getCopies(), getShifts(root),
-                                         //      rawWantedCheck() /* -> (key) => bool, marked raw or edit under any root */,
+                                         //      getDeveloped() /* { [key]: [{ path, size, mtimeMs, look }] } */, addDeveloped(key, file),
+                                         //      rawWantedCheck() /* -> (key) => bool, marked raw (or, up to 0.2.0, edit) under any root */,
                                          //      setShifts(root, [{key, minutes}]), damagedFiles() /* { [name]: path where it was kept } */,
                                          //      getMetaCache(), putMeta(key, meta), flush() }
-                                         //    history shape: { upload: { [key]: [fileName] }, backup: {...}, edit: {...} }
+                                         //    history shape: { upload: { [key]: [fileName] }, backup: {...} }
 
 // plan.js
 buildPlan({ root, photos, marks, history, copies, shifts, settings, options, isRawWanted, hashes /* Map, reused between plans */ })
-                                         // -> Promise<Plan>  { jobs: [{ dest: 'backup'|'upload'|'edit'|'rejects', key, src, name, dst, size, mtimeMs, kind, verifyOnly?,
+                                         // -> Promise<Plan>  { jobs: [{ dest: 'backup'|'upload'|'rejects', key, src, name, dst, size, mtimeMs, kind, verifyOnly?,
                                          //                              shiftMin?, correctedTime? }],
                                          //                     deletes: [{ key, path, size, mtimeMs, reason: 'reject'|'unmarkedRaw', needsCopy }],
                                          //                     blocked: [code],
-                                         //                     summary: { backup, upload, edit, rejects: { files, images, raws, videos, bytes, skipped, freeBytes, dir },
-                                         //                                del: { photos, files, bytes }, shifted: { photos, files, outdated }, warnings: [string] } }
+                                         //                     summary: { backup, upload, rejects: { files, images, raws, videos, bytes, skipped, freeBytes, dir },
+                                         //                                del: { photos, files, bytes }, shifted: { photos, files, outdated }, keptDeveloped, warnings: [string] } }
 // transfer.js
 runPlan(plan, { root, allowDelete, onProgress, signal, onCopied, beforeDelete, shiftDates })
                                          // -> Promise<{ copied, skipped, failed: [{ path, error }], deleted, deleteSkipped: [{ path, reason }],

@@ -1,6 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 – unreleased
+
+New:
+
+- **Two areas, Select and Photo lab**, as large tabs. Everything works with buttons and the mouse; keys are an extra. The menu bar and the right mouse button offer every function.
+- **Select photos with the circle on each photo**, all or a range. A bar at the bottom shows what you can do with the selection: keep, reject, develop, drag out, back up. A click elsewhere no longer ends the selection.
+- **Your steps:** at the first start the app asks what you want to do and shows only that. A short tour explains it. Both can be opened again. After an update the question comes once, with all steps ticked.
+- **Recipe list in the photo lab**: one click tries a recipe on the photo, arrows step through.
+- **Developed pictures next to the original** (off at first): with the look in the name, for example `DSCF2484_classic-chrome.HIF`. The app only adds a new file and never changes an existing one. If it cannot, the picture goes to the folder on the computer and you are told why.
+- **Versions**: developed pictures belong to their photo. You see them large in the app, and they are kept, rejected, backed up and deleted together with it.
+- **Drag selected pictures** into Google Photos or the Finder.
+
+Changed:
+
+- "Finish…" is now called "Back up and clear…".
+- The hand-off to X RAW Studio is gone. Your "To develop" folder and its files stay where they are. RAW files marked for it earlier are still protected from "Also delete RAW files".
+- A rejected photo with developed pictures on the card is always kept on the computer for 30 days, even if you switched that off for the others.
+- The upload folder gets the newest developed picture in place of the original.
+- The message about programs that hold the camera says that they have to be quit completely.
+- The app's own connection has now run on a real X-T5 with firmware 4.31: one camera, several sessions, 270 commands, no error. It stays experimental and unofficial, for the X-T5 only and at your own risk. Firmware 4.32 is accepted based on reports from other owners.
+
+Also new since 0.2.0:
 
 - **Smooth zoom** in Develop and in the single-photo view: pinch on the trackpad or `⌘` + scroll zooms at the pointer (up to 400 %), two fingers or dragging move the picture, `+`, `-` and `0` zoom by keyboard. In Develop a double-click switches between the whole photo and 100 %, and the zoom stays while you change the look.
 - In Develop, `Esc` leaves the zoom first and then the view.
