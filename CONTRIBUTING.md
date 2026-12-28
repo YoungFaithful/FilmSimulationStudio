@@ -23,7 +23,7 @@ People trust this app with the only copy of their photos.
 2. **Delete is the last step and depends on verified copies.** If any copy or verification fails, nothing is deleted.
 3. **Only files listed in the confirmed plan are deleted.** Each one is checked again immediately before: inside the source, a regular file, unchanged size and modification time.
 4. **The interface never touches the file system.** It sends photo ids and options, and the main process decides.
-5. **No photo data leaves the computer.** No telemetry. Develop sends a RAF to the user's own camera by cable, nowhere else.
+5. **No photo ever leaves the computer, and nothing at all unless the user agreed.** No telemetry. The one exception are maps, place names and place search from Apple, off until the user agrees: Apple then gets the shown piece of the map, the coordinates of the photo whose location is on the screen, and search words. Develop sends a RAF to the user's own camera by cable, nowhere else.
 6. **The app sends the camera only what `guard.swift` allows.** After an unexpected answer no further command is sent and nothing is repeated.
 7. **Nothing automated may reach a real camera.** Tests set `FSS_FAKE_CAMERA=1`; set it yourself for development runs.
 

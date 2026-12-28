@@ -24,13 +24,15 @@ Simpler screens with the same functions:
 
 New:
 
-- **Where a photo was taken.** The capture data of a photo show its location. You can set, change, copy, paste and remove it for one photo or a selection: under "Info" or in the menu "Photo > Location". Type or paste coordinates or a link from Google Maps or Apple Maps. The card is never changed; the location is written into the copies for backup, upload and dragging, and into newly developed pictures.
-- **Maps, place search and place names from Apple** (macOS only, off until you agree): search for a place or click on the map. The app says beforehand what is sent to Apple, and you can switch it off in the settings.
-- **Without location:** an option for dragging and for the upload folder removes the location from the copies you share.
+- **Where a photo was taken.** The capture data of a photo show its location. You can set, change, copy, paste and remove it for one photo or a selection: under "Info", with the right mouse button or in the menu "Photo > Location". While a location is copied, the bar offers "Paste location to 3 photos" for a selection. Type or paste coordinates or a link from Google Maps or Apple Maps. The card is never changed; the location is written into the copies for backup, upload and dragging, and into newly developed pictures.
+- **Maps, place search and place names from Apple** (macOS only, off until you agree): search for a place to move the map there, then click the map to set the pin. A place you searched for is never taken over by itself, and place names are shown but not saved. The app says beforehand what is sent to Apple, and you can switch it off in the settings.
+- **Without location:** an option in the explanation of the drag field and for the upload folder removes the location from the copies you share.
 - A small pin marks photos with a location. "View > Only photos without location" shows the others.
 
 Changed:
 
+- `R` now means "Keep RAW" and nothing else. In the photo lab, `⌘ 3` shows the recipes and `⌘ 4` the settings.
+- The bar in the single photo says what it is about: "Drag out this photo", "Back up and clear card…".
 - The capture data of photos you opened with an earlier version are read once more, to find their location.
 - If a location cannot be written into a copy, that copy counts as failed and nothing is deleted, as with a corrected capture time.
 

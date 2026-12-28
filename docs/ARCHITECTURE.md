@@ -44,7 +44,7 @@ with the camera, drag pictures into other programs, and, after one confirmation 
    they get their name. Existing files, on the card or not, are never rewritten.
 6. **No photo ever leaves the machine, and nothing at all unless the user agreed.** No telemetry. The one exception are maps,
    place names and place search from Apple (macOS only, `onlineMaps`, missing until asked): then the shown piece of the map,
-   the coordinates of the photo whose capture data are open, and search words go to Apple. `maps.ts` checks the setting before
+   the coordinates of the photo whose location is on the screen, and search words go to Apple. `maps.ts` checks the setting before
    each request. Coordinates never appear in logs, error messages, file names or addresses.
    Develop sends a RAF to the user's own camera by cable, nowhere else.
 7. **The app sends only what `guard.swift` allows**: a fixed list of commands, two properties to write, and deletion
@@ -304,9 +304,12 @@ fails between two files can still leave half a photo. Cancelling takes effect be
   first request after the user agreed. It uses MKMapSnapshotter, MKLocalSearch and MKReverseGeocodingRequest (CLGeocoder before
   macOS 26). Elsewhere, and without the helper, `hasMaps` is false and coordinates are all there is.
 - Apple limits requests: names are asked one at a time, at least 1.5 s apart, only for the photo on the screen while its
-  capture data are open. Nothing is repeated by itself. After "too many" names and search pause for a minute.
+  Location group is in view. Nothing is repeated by itself. After "too many" names and search pause for a minute.
 - Apple's terms allow only temporary storage: at most 60 map pictures lie in `maps` in the user-data folder, emptied at start, on
-  quitting and when the user switches maps off. Names and search results are only in memory, never in the store or in a photo.
+  quitting and when the user switches maps off. Names (at most 300, in `maps.ts`) are only in memory until quitting or switching
+  maps off; search results only in the open dialog. Neither gets into the store or into a photo.
+- **A search result never becomes a location.** It moves the map and shows a ghost pin; "Apply" stays off until the
+  photographer clicks the map, types or pastes (`Choice` in `location-state.ts`). `locations.json` holds coordinates only (`cleanEdit`).
 - Pictures from MKMapSnapshotter carry no notice, so the page shows "Apple Maps" and the link "Legal" on every map, and a name from
   Apple only together with its map.
 
@@ -387,6 +390,9 @@ Metadata for all photos is read in the background after a scan and pushed in bat
   "Advanced"): a function without a place next to its object needs a better idea or stays in the menu bar.
 - **Action bar** (`actionbar.ts`) below overview and single photo: at the left what it is about, then "Drop" and "Keep RAW"
   (a second click takes them back), the drag field (`drag-tray.ts`), and at the right one filled button, the next step.
+  "Paste location to n photos" is there only for a selection and while a location is copied that would change something.
+  In the single photo the whole bar is about the photo shown, whatever is selected, and its texts say so.
+  The options of the drag field (without location, originals) are in its explanation, which a click opens.
 - **Hints** are shown until the function was used once (`needsHint()`); the help dialog repeats them.
 - **Selection** (`state.ts`): the circle on a photo, Cmd/Ctrl-click and Shift-click work alike in the overview and in both
   filmstrips. Clicks and arrow keys keep the selection; Esc and "Clear" end it. In the overview commands act on the selection,
@@ -403,11 +409,12 @@ Metadata for all photos is read in the background after a scan and pushed in bat
 - **Versions**: the newest developed picture stands for a photo until another one is chosen in the single photo.
 - **Grid**: virtualised, day headings, within a day groups split where the gap between shots exceeds a setting
   (default 30 min). Newest first. The line above the grid is the heading of the day at the top; the clock in a day heading corrects the capture time.
-  The info panel of the single photo (`info.ts`) consists of sections; a new one about the photo belongs there.
+  The info panel of the single photo (`info.ts`) consists of sections; a new one about the photo belongs there. "Location" is between camera and files.
 - **Loupe**: one photo fullscreen, filmstrip, neighbours preloaded in browsing direction, full resolution loaded
   after a short dwell and for zoom.
 - **Keys**: arrows browse, Home/End newest and oldest photo, `S` select, Backspace/Delete drop, `R` keep RAW (both also undo; `X` and `F` still work),
   Space/`Z` zoom, `+`/`-`/`0` zoom in, out and fit, Enter/Esc switch grid and loupe, `I` info, `T` adjust capture time, Cmd/Ctrl+`Z` undo, Cmd/Ctrl+Shift+`Z` redo, `?` help.
+  Cmd/Ctrl+`1`/`2` switch the areas, Cmd/Ctrl+`3`/`4` recipes and controls in the lab. One key means one thing everywhere (tested): `R` does nothing in the lab.
   While a folder is being scanned, keys, time correction and Finish are blocked.
 - **Photo lab** (`develop.ts`, controls in `develop-panel.ts`, recipes in `recipe-list.ts`): the panel at the right shows recipes or controls, never both, so the
   picture keeps its size. Groups are named by task (`GROUPS` in `look-text.ts`). Embedded preview at once, small camera preview after a change,
@@ -415,7 +422,8 @@ Metadata for all photos is read in the background after a scan and pushed in bat
   any other change, so stepping through quickly asks the camera only for the last one. After developing, the stage shows the
   saved file itself. Pictures that could be saved nowhere are listed in `state.unsaved`, apart from the photos, and offered in the
   app bar (`unsaved.ts`) in every area, whatever happens to the look or the source. The filmstrip is limited to the chosen photos when the lab was opened with several of them.
-- **Location** (`location*.ts`, `location.css`): the group in the capture data, the dialog, the map and the question about Apple. A
+- **Location** (`location*.ts`, `location.css`): the group in the capture data, the dialog, the map and the question about Apple.
+  Buttons are there only where they do something. For a selection the actions are in the context menu and in "Photo > Location". A
   map is a picture; while it is moved the old picture moves along until the next one arrives. Text goes to the search only when it
   has words and is neither a link nor coordinates. "Without location" is a filter in the menu only.
 - **Zoom** (`zoom.ts`, for loupe and Develop): the picture is laid out once at the size that fits, then moved only by a

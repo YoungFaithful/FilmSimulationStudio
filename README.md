@@ -51,7 +51,6 @@ What gets copied:
 | `R` | Keep RAW, or take it back |
 | `S` | Select or deselect the photo |
 | `T` | Correct capture time |
-| `U` | Clear mark |
 | `⌘ Z` / `⌘ ⇧ Z` | Undo / redo |
 | `←` `→` | Previous / next photo |
 | `↑` `↓` | Row up / down (grid) |
@@ -65,7 +64,8 @@ What gets copied:
 | `+` `-` `0` | Zoom in, zoom out, fit (single photo, photo lab) |
 | `I` | Capture data (single photo) |
 | `D` | Open in the photo lab |
-| `R`, `↑` `↓` | Recipes or Adjust, step through recipes (photo lab) |
+| `⌘ 3`, `⌘ 4` | Recipes, Adjust (photo lab) |
+| `↑` `↓` | Step through recipes (photo lab) |
 | `L` | Recipe library |
 | `B` (hold) | Before / after (photo lab) |
 | `⌘ Enter` | Back up and clear |
@@ -73,7 +73,7 @@ What gets copied:
 
 On Linux and Windows, use `Ctrl` instead of `⌘`. The menu bar lists every function with its shortcut, also those of steps you have hidden. The single keys of hidden steps do nothing.
 
-`X`, `P`, `U` and `F` mean the photo with the frame. If it is part of your selection, they mean the whole selection. The buttons in the grid always mean the selection. A message says what was marked, with an Undo button.
+In the grid, `⌫` and `R` mean the photo with the frame. If it is part of your selection, they mean the whole selection. The buttons in the grid always mean the selection. In the single photo, keys and buttons always mean the photo you see. A message says what was marked, with an Undo button.
 
 ## What happens to your card, and when
 
@@ -89,15 +89,17 @@ To rule out any change at all, slide the card's write-protect switch to "Lock". 
 
 ## If the camera clock was wrong
 
-Click "Capture time" and shift it for one photo, a selection, a group, a day or all photos. The app sorts them by the corrected time at once. When you finish, the new time is written **into the copies**. The files on the card and the 30-day safety copies keep the original time. Copies you made earlier are not changed.
+Click the small clock next to a date, or the time in the single photo, and shift it for one photo, a selection, a group, a day or all photos. The app sorts them by the corrected time at once. When you finish, the new time is written **into the copies**. The files on the card and the 30-day safety copies keep the original time. Copies you made earlier are not changed.
 
 ## Where a photo was taken
 
-Open "Info" in the single photo, or use the menu "Photo > Location". You can type coordinates, paste a link from Google Maps or Apple Maps, or copy the location of one photo and paste it to a selection. "Remove" takes the location out, also the names of city and country if the photo has them. The files on the card and the 30-day safety copies stay as they are: the change is written **into the copies** for backup, upload and dragging, and into newly developed pictures. Copies you made earlier are not changed.
+![Capture data of a photo with a location that was typed in](docs/screenshots/location.jpg)
 
-To share photos without their location, switch on "Without location" in the options for dragging or for the upload folder.
+Open "Info" in the single photo. You can type coordinates or paste a link from Google Maps or Apple Maps. To give several photos the same location, copy it from one photo and select the others: the bar at the bottom then offers "Paste location to 3 photos". The right mouse button and the menu "Photo > Location" work for a selection too. "Remove" takes the location out, also the names of city and country if the photo has them. The files on the card and the 30-day safety copies stay as they are: the change is written **into the copies** for backup, upload and dragging, and into newly developed pictures. Copies you made earlier are not changed.
 
-On a Mac you can also search for a place, click on a map and see place names. This comes from Apple over the internet, so the app asks you first, see [Privacy](#privacy).
+To share photos without their location, switch on "Without location". For dragging, click the field "Drag out pictures"; for the upload folder, it is in the summary of "Back up and clear…".
+
+On a Mac you can also use a map. Searching for a place only moves the map there; you set the pin with a click. Place names are shown for orientation and are not written into your photos. Maps, search and names come from Apple over the internet, so the app asks you first, see [Privacy](#privacy).
 
 ## Google Photos
 
@@ -105,7 +107,7 @@ FilmSimulationStudio does not upload anything itself. There are two ways:
 
 **Drag the pictures over.** Select photos, then drag the field "Drag out pictures" into the browser window with Google Photos. Of each photo the newest developed picture is taken, otherwise the HIF or JPEG. RAW files come along only if you tick "with RAW".
 
-What you drag are verified copies, so nothing can happen to the photos on the card, and a corrected capture time is included. The app makes them as soon as you select photos and shows the progress on the field. They need free space on your computer, up to 8 GB at a time, and are removed when you quit. The small button next to the field has the option **"Drag originals directly"**: faster and without copies, but if you drop the files in the Finder on the same card or in the Trash, they are **moved** off their place without this app asking. It is off at first.
+What you drag are verified copies, so nothing can happen to the photos on the card, and a corrected capture time or location is included. The app makes them as soon as you select photos and shows the progress on the field. They need free space on your computer, up to 8 GB at a time, and are removed when you quit. Click the field instead of dragging it to find the option **"Drag originals directly"**: faster and without copies, but if you drop the files in the Finder on the same card or in the Trash, they are **moved** off their place without this app asking. It is off at first.
 
 **Or let your browser watch a folder:**
 
@@ -195,7 +197,7 @@ These limits are known:
 
 ## Privacy
 
-FilmSimulationStudio works offline and collects no usage data. Your photos stay on your computer. The one exception needs your permission: if you switch on maps and place names (macOS only), Apple receives the piece of the map you are looking at, the coordinates of the photo whose capture data you have open, and the words you search for. Photos, file names and capture times are never sent. You can switch this off under Settings. The "Open Google Photos" button only opens the website in your browser.
+FilmSimulationStudio works offline and collects no usage data. Your photos stay on your computer. The one exception needs your permission: if you switch on maps and place names (macOS only), Apple receives the piece of the map you are looking at, the coordinates of the photo whose location you have on the screen, and the words you search for. Photos, file names and capture times are never sent. Map pictures and place names from Apple are kept only until you quit the app. You can switch this off under Settings. The "Open Google Photos" button only opens the website in your browser.
 
 ## Build from source
 
@@ -235,7 +237,7 @@ FilmSimulationStudio hilft beim Sichten und Importieren von Fotos einer Fujifilm
 - **RAW-Dateien behaltener Fotos werden nur kopiert, wenn Sie sie mit „RAW behalten“ markieren.** Sonst bleiben sie auf der Karte.
 - **Eigene bearbeitete Bilder** wie `DSCF1234_edit.JPG` sind eigene Fotos mit eigenen Markierungen. Zum Original gehören nur Bilder, die die App selbst entwickelt hat.
 - **Google Fotos:** Ausgewählte Bilder lassen sich direkt ins Browserfenster ziehen. Gezogen werden geprüfte Kopien, die Fotos auf der Karte bleiben, wo sie sind. Wer „Originale direkt ziehen“ einschaltet, sollte die Dateien nicht im Finder auf derselben Karte oder im Papierkorb ablegen: Dann werden sie verschoben. Oder die App füllt einen Ordner. Diesen einmal auf photos.google.com in Chrome oder Edge unter „Ordner sichern“ auswählen.
-- **Aufnahmeort:** Unter „Info“ oder im Menü „Foto > Aufnahmeort“ festlegen, ändern, kopieren oder entfernen, auch für mehrere Fotos. Das steht nur in den Kopien, nie auf der Karte. Karten, Ortssuche und Ortsnamen kommen von Apple (nur Mac) und werden erst nach Ihrer Zustimmung geladen.
+- **Aufnahmeort:** Unter „Info“ oder im Menü „Foto > Aufnahmeort“ festlegen, ändern, kopieren oder entfernen, auch für mehrere Fotos. Die Ortssuche bewegt nur die Karte, den Punkt setzen Sie mit einem Klick. Der Ort steht nur in den Kopien, nie auf der Speicherkarte. Karten, Ortssuche und Ortsnamen kommen von Apple (nur Mac) und werden erst nach Ihrer Zustimmung geladen.
 - **Fotolabor (experimentell, nur Mac):** Eine per USB angeschlossene X-T5 entwickelt ihre RAF-Dateien neu. Bisher an einer einzigen Kamera mit Firmware 4.31 erprobt, dort ohne Fehler, auch mit allen 26 Rezepten der Bibliothek als Vorschau. Nur mit der X-T5, inoffiziell und auf eigene Gefahr.
 - **Erster Start auf dem Mac:** macOS blockiert die App zunächst, weil sie nicht von Apple beglaubigt ist. Unter Systemeinstellungen → Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken und danach den Zugriff auf die Speicherkarte erlauben.
 
