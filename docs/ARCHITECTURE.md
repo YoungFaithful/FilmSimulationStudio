@@ -43,9 +43,10 @@ with the camera, drag pictures into other programs, and, after one confirmation 
    written only into files the app itself is making: copies for backup, upload and dragging, and new developed pictures before
    they get their name. Existing files, on the card or not, are never rewritten.
 6. **No photo ever leaves the machine, and nothing at all unless the user agreed.** No telemetry. The one exception are maps,
-   place names and place search from Apple (macOS only, `onlineMaps`, missing until asked): then the shown piece of the map,
-   the coordinates of the photo whose location is on the screen, and search words go to Apple. `maps.ts` checks the setting before
-   each request. Coordinates never appear in logs, error messages, file names or addresses.
+   place names and place search from two services of OpenStreetMap, the tile server and Nominatim (`openStreetMap`, missing until
+   asked): then the shown piece of the map, the coordinates of the photo whose location is on the screen (rounded to about 100 m),
+   and search words go there. `request()` in `maps.ts` is the only function that uses the network (a test looks for others) and checks
+   the setting before each request. Coordinates and search words never appear in logs, error messages, file names or `ft://` addresses.
    Develop sends a RAF to the user's own camera by cable, nowhere else.
 7. **The app sends only what `guard.swift` allows**: a fixed list of commands, two properties to write, and deletion
    only of a result that appeared after our own trigger. Opening and closing the session and reading the content
@@ -62,7 +63,7 @@ src/shared/     types used on both sides: data shapes and the IPC contract
 src/core/       pure Node.js, no Electron imports, fully unit-tested (node --test)
 src/main/       Electron main process: window, IPC, custom protocol, dialogs, preview helper
 src/renderer/   UI (plain HTML/CSS/ES modules, no framework)
-native/macos/helper/    filmsimulationstudio-helper (Swift): full-resolution decode and fallback previews (ImageIO); with --maps, maps (MapKit)
+native/macos/   filmsimulationstudio-helper (Swift, ImageIO): full-resolution decode and fallback previews
 native/macos/develop/   filmsimulationstudio-develop (Swift, ImageCaptureCore): RAW development in the camera
 ```
 
@@ -102,6 +103,7 @@ the packaged app use `out/`; nothing in there is edited or committed.
 | `volumes.ts` | Find memory cards (folders containing `DCIM`), eject |
 | `look.mts` | The look model shared with the renderer: films, settings, allowed values, dependencies, fitting a look to a photo |
 | `location.mts` | Where a photo was taken, shared with the renderer: reading typed coordinates and map links (without opening them), the photographer's edit, showing it, the arithmetic of the map |
+| `osm.ts` | Addresses of the map services, what they are asked, reading their answers. Uses no network itself |
 | `looks.ts` | Saved looks (`looks.json`), export and import; entries it cannot read stay in the field `unreadable` |
 | `recipe-library.json` | The bundled recipes, validated by a test |
 | `develop-queue.ts` | One camera job at a time: exports first, of previews only the newest; stands still after a camera error until `reset()`; `raf`, `photo`, `refused`, `time` and `location` concern one photo only, `save` the waiting exports but no preview |
@@ -300,18 +302,23 @@ fails between two files can still leave half a photo. Cancelling takes effect be
 
 ### Maps
 
-- `maps.ts` asks `filmsimulationstudio-helper --maps` (JSON lines, see `maps.swift`), a process of its own that starts with the
-  first request after the user agreed. It uses MKMapSnapshotter, MKLocalSearch and MKReverseGeocodingRequest (CLGeocoder before
-  macOS 26). Elsewhere, and without the helper, `hasMaps` is false and coordinates are all there is.
-- Apple limits requests: names are asked one at a time, at least 1.5 s apart, only for the photo on the screen while its
-  Location group is in view. Nothing is repeated by itself. After "too many" names and search pause for a minute.
-- Apple's terms allow only temporary storage: at most 60 map pictures lie in `maps` in the user-data folder, emptied at start, on
-  quitting and when the user switches maps off. Names (at most 300, in `maps.ts`) are only in memory until quitting or switching
-  maps off; search results only in the open dialog. Neither gets into the store or into a photo.
-- **A search result never becomes a location.** It moves the map and shows a ghost pin; "Apply" stays off until the
-  photographer clicks the map, types or pastes (`Choice` in `location-state.ts`). `locations.json` holds coordinates only (`cleanEdit`).
-- Pictures from MKMapSnapshotter carry no notice, so the page shows "Apple Maps" and the link "Legal" on every map, and a name from
-  Apple only together with its map.
+- `maps.ts` asks two services, on all systems and only after the user agreed: `tile.openstreetmap.org` for squares of the map and
+  `nominatim.openstreetmap.org` for search and names. Addresses and the reading of answers are in `core/osm.ts`, the arithmetic of the
+  map in `core/location.mts`. The page never uses the network: it asks for a square with `ft.mapTile()` and shows `ft://map/<token>`, which
+  only reads the cache. The Content-Security-Policy knows no other origin.
+- **The rules of the [tile policy](https://operations.osmfoundation.org/policies/tiles/) and the
+  [Nominatim policy](https://operations.osmfoundation.org/policies/nominatim/)** are requirements (read on 2026-12-28):
+  every request carries `FilmSimulationStudio/<version> (+project address)` and no referrer, as native apps must; "© OpenStreetMap contributors"
+  with a link to the licence is on every map, never hidden; only squares in view are loaded, two at a time, nothing in advance and no
+  offline maps; squares are kept as long as the server says, else 7 days, then asked for with `If-None-Match`/`If-Modified-Since`; no
+  `no-cache`. Nominatim gets at most one request per 1.1 s, search and names together, only after the search button or Enter
+  (never while typing) and for the photo on the screen while its Location group is in view.
+- After 429 or 503 a service is left alone for a minute or as long as it says, after 403 for ten minutes. Nothing is repeated by itself.
+- **Kept on disk:** the answers, in `maps` in the user-data folder: squares, and search results and names for 30 days. Files are named
+  after a hash of the address. At most 2000 files, unused ones go after 60 days (checked at the start). Switching the map off deletes the
+  folder. Names are only shown: neither `locations.json` nor a photo gets them. A chosen search result is stored like any other location.
+- **Another provider** without an update: `map-services.json` in the user-data folder, `{ "tiles": "https://…/{z}/{x}/{y}.png", "places": "https://…" }`
+  (a Nominatim server). `MAP_SERVICES` in `core/osm.ts` has the usual ones. The credit on the map has to fit the provider.
 
 ### Develop
 
@@ -340,7 +347,7 @@ The types are no protection at run time: `ipc.ts` in the main process still chec
 
 | Call | Returns |
 |---|---|
-| `ft.init()` | `{ settings, locale, platform, version, openOnStart, fullscreen, simulatedCamera, hasMaps }` |
+| `ft.init()` | `{ settings, locale, platform, version, openOnStart, fullscreen, simulatedCamera }` |
 | `ft.listSources()` | `[{ path, name, isCard }]` |
 | `ft.chooseFolder(title, defaultPath?)` | `path \| null` |
 | `ft.scan(path)` | `{ root, name, card: path \| null, scan, photos: PhotoLite[], marks, history }`; rejects when a newer scan started |
@@ -348,10 +355,10 @@ The types are no protection at run time: `ipc.ts` in the main process still chec
 | `ft.setMarks([{ key, mark }])` | `void` (a `null` mark clears it) |
 | `ft.setTimeShift(ids, minutes)` | all photos as `PhotoLite[]`, newest first (`minutes` is the total correction, 0 removes it) |
 | `ft.setLocation(ids, edit \| null)` | these photos as `PhotoLite[]`; `null` forgets the edit |
-| `ft.mapPicture('details' \| 'picker', { latitude, longitude, zoom }, width, height)` | `{ token }` or `{ problem }`; a new one for the same slot cancels the one before. **Asks Apple** |
-| `ft.findPlaces(text)`, `ft.placeName(location)` | `{ places: [{ name, detail, location }] }`, `{ name: [string] }` or `{ problem }`. **Ask Apple** |
-| `ft.openMapsLegal()` | `void`; opens Apple's page about the sources of its maps in the browser |
-| `ft.setSettings(patch)` | new settings; among them `flow: { cull, develop, share, backup }` (`null` until asked), `developPlace: 'folder' \| 'original'`, `recipePanel` (recipes or controls at the side of the photo lab), `labGroups` (open groups there), `detailOpen` (large 100 % window), `seenHints`, `tourDone`, `dragOriginals`, `dragOriginalsWarned`, `dragWithoutLocation`, `onlineMaps` (missing until asked) |
+| `ft.mapTile('details' \| 'picker', turn, { zoom, x, y })` | `{ token }` or `{ problem }`; another `turn` for the same slot cancels what still waits. **Asks OpenStreetMap** |
+| `ft.findPlaces(text)`, `ft.placeName(location)` | `{ places: [{ name, detail, location }] }`, `{ name: [string] }` or `{ problem }`. **Ask OpenStreetMap** |
+| `ft.openMapCopyright()` | `void`; opens the page about the sources and the licence of the map in the browser |
+| `ft.setSettings(patch)` | new settings; among them `flow: { cull, develop, share, backup }` (`null` until asked), `developPlace: 'folder' \| 'original'`, `recipePanel` (recipes or controls at the side of the photo lab), `labGroups` (open groups there), `detailOpen` (large 100 % window), `seenHints`, `tourDone`, `dragOriginals`, `dragOriginalsWarned`, `dragWithoutLocation`, `openStreetMap` (missing until asked) |
 | `ft.previewPlan(options)` | plan summary (counts, bytes, free space, warnings) plus `blocked: bool` |
 | `ft.runPlan(options)` | `{ status: 'done' \| 'cancelled' \| 'changed', result?, saveError? }`; `result` as from `transfer.ts`, `saveError` when history and marks could not be saved at the end; emits progress events |
 | `ft.cancelRun()` | `void` |
@@ -422,9 +429,9 @@ Metadata for all photos is read in the background after a scan and pushed in bat
   any other change, so stepping through quickly asks the camera only for the last one. After developing, the stage shows the
   saved file itself. Pictures that could be saved nowhere are listed in `state.unsaved`, apart from the photos, and offered in the
   app bar (`unsaved.ts`) in every area, whatever happens to the look or the source. The filmstrip is limited to the chosen photos when the lab was opened with several of them.
-- **Location** (`location*.ts`, `location.css`): the group in the capture data, the dialog, the map and the question about Apple.
+- **Location** (`location*.ts`, `location.css`): the group in the capture data, the dialog, the map and the question about OpenStreetMap.
   Buttons are there only where they do something. For a selection the actions are in the context menu and in "Photo > Location". A
-  map is a picture; while it is moved the old picture moves along until the next one arrives. Text goes to the search only when it
+  map consists of squares; while it is moved or zoomed the old ones move along until the new ones arrive. Text goes to the search only when it
   has words and is neither a link nor coordinates. "Without location" is a filter in the menu only.
 - **Zoom** (`zoom.ts`, for loupe and Develop): the picture is laid out once at the size that fits, then moved only by a
   transform, at most once per frame. While it moves, the class `moving` (`will-change`) keeps the browser from drawing it

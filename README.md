@@ -99,7 +99,7 @@ Open "Info" in the single photo. You can type coordinates or paste a link from G
 
 To share photos without their location, switch on "Without location". For dragging, click the field "Drag out pictures"; for the upload folder, it is in the summary of "Back up and clear…".
 
-On a Mac you can also use a map. Searching for a place only moves the map there; you set the pin with a click. Place names are shown for orientation and are not written into your photos. Maps, search and names come from Apple over the internet, so the app asks you first, see [Privacy](#privacy).
+You can also search for a place or click on a map, and see the name of the place next to a photo. Map, search and names come from [OpenStreetMap](https://www.openstreetmap.org/copyright) over the internet, so the app asks you first, see [Privacy](#privacy). Without it, coordinates and links still work. Place names are only shown, not written into your photos.
 
 ## Google Photos
 
@@ -197,7 +197,7 @@ These limits are known:
 
 ## Privacy
 
-FilmSimulationStudio works offline and collects no usage data. Your photos stay on your computer. The one exception needs your permission: if you switch on maps and place names (macOS only), Apple receives the piece of the map you are looking at, the coordinates of the photo whose location you have on the screen, and the words you search for. Photos, file names and capture times are never sent. Map pictures and place names from Apple are kept only until you quit the app. You can switch this off under Settings. The "Open Google Photos" button only opens the website in your browser.
+FilmSimulationStudio works offline and collects no usage data. Your photos stay on your computer. The one exception needs your permission: if you switch on the map and place search, servers of OpenStreetMap receive the piece of the map you are looking at, the words you search for, and the coordinates of the photo whose location you have on the screen, rounded to about 100 metres. They also see your IP address, as with any internet connection. Photos, file names and capture times are never sent. The app keeps the squares of the map, search results and place names on your computer, so that it does not ask twice. Switching the map off under Settings deletes them. The "Open Google Photos" button only opens the website in your browser.
 
 ## Build from source
 
@@ -226,6 +226,8 @@ The film canister artwork and the app icon were generated with an AI image model
 
 This is an independent project. It is not affiliated with, endorsed by or supported by FUJIFILM Corporation or Google. Their product names are trademarks of their owners.
 
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License. Maps and place names come from the servers of the OpenStreetMap Foundation, which are paid for by donations. If something on the map is wrong, you can [report it](https://www.openstreetmap.org/fixthemap).
+
 ## Kurz auf Deutsch
 
 FilmSimulationStudio hilft beim Sichten und Importieren von Fotos einer Fujifilm-X-Kamera. Karte einlegen, die neuesten Fotos zuerst ansehen, unerwünschte Fotos verwerfen, im Fotolabor entwickeln, in Google Fotos ziehen oder mit „Sichern und aufräumen…“ auf den Computer kopieren. Alles geht mit der Maus.
@@ -237,7 +239,7 @@ FilmSimulationStudio hilft beim Sichten und Importieren von Fotos einer Fujifilm
 - **RAW-Dateien behaltener Fotos werden nur kopiert, wenn Sie sie mit „RAW behalten“ markieren.** Sonst bleiben sie auf der Karte.
 - **Eigene bearbeitete Bilder** wie `DSCF1234_edit.JPG` sind eigene Fotos mit eigenen Markierungen. Zum Original gehören nur Bilder, die die App selbst entwickelt hat.
 - **Google Fotos:** Ausgewählte Bilder lassen sich direkt ins Browserfenster ziehen. Gezogen werden geprüfte Kopien, die Fotos auf der Karte bleiben, wo sie sind. Wer „Originale direkt ziehen“ einschaltet, sollte die Dateien nicht im Finder auf derselben Karte oder im Papierkorb ablegen: Dann werden sie verschoben. Oder die App füllt einen Ordner. Diesen einmal auf photos.google.com in Chrome oder Edge unter „Ordner sichern“ auswählen.
-- **Aufnahmeort:** Unter „Info“ oder im Menü „Foto > Aufnahmeort“ festlegen, ändern, kopieren oder entfernen, auch für mehrere Fotos. Die Ortssuche bewegt nur die Karte, den Punkt setzen Sie mit einem Klick. Der Ort steht nur in den Kopien, nie auf der Speicherkarte. Karten, Ortssuche und Ortsnamen kommen von Apple (nur Mac) und werden erst nach Ihrer Zustimmung geladen.
+- **Aufnahmeort:** Unter „Info“ oder im Menü „Foto > Aufnahmeort“ festlegen, ändern, kopieren oder entfernen, auch für mehrere Fotos. Der Ort steht nur in den Kopien, nie auf der Speicherkarte. Karte, Ortssuche und Ortsnamen kommen von OpenStreetMap und werden erst nach Ihrer Zustimmung geladen.
 - **Fotolabor (experimentell, nur Mac):** Eine per USB angeschlossene X-T5 entwickelt ihre RAF-Dateien neu. Bisher an einer einzigen Kamera mit Firmware 4.31 erprobt, dort ohne Fehler, auch mit allen 26 Rezepten der Bibliothek als Vorschau. Nur mit der X-T5, inoffiziell und auf eigene Gefahr.
 - **Erster Start auf dem Mac:** macOS blockiert die App zunächst, weil sie nicht von Apple beglaubigt ist. Unter Systemeinstellungen → Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken und danach den Zugriff auf die Speicherkarte erlauben.
 
