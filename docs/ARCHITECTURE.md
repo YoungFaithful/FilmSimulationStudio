@@ -41,11 +41,13 @@ with the camera, drag pictures into other programs, and, after one confirmation 
 4. **The renderer never touches the file system.** It sends photo ids and options; the main process decides.
 5. **Location edits never touch the card.** Setting, changing or removing where a photo was taken is stored in the app and
    written only into files the app itself is making: copies for backup, upload and dragging, and new developed pictures before
-   they get their name. Existing files, on the card or not, are never rewritten.
-6. **No photo ever leaves the machine, and nothing at all unless the user agreed.** No telemetry. The one exception are maps,
-   place names and place search from two services of OpenStreetMap, the tile server and Nominatim (`openStreetMap`, missing until
-   asked): then the shown piece of the map, the coordinates of the photo whose location is on the screen (rounded to about 100 m),
-   and search words go there. `request()` in `maps.ts` is the only function that uses the network (a test looks for others) and checks
+   they get their name. Existing files, on the card or not, are never rewritten; only an earlier copy in the upload folder that nobody has changed
+   is replaced by a new one, when the user asks for it.
+6. **No photo ever leaves the machine, and nothing at all unless the user agreed.** No telemetry. The one exception are maps
+   and place search from two services of OpenStreetMap, the tile server and Nominatim (`openStreetMap`, missing until
+   asked): then the shown piece of the map and search words go there. The coordinates of the photo on the screen (rounded to about 100 m)
+   only go there for its place name, which is a permission of its own (`placeNames`, off). While maps are on, the settings file of the project
+   is also fetched from GitHub, which gets nothing but the request. `request()` in `maps.ts` is the only function that uses the network (a test looks for others) and checks
    the setting before each request. Coordinates and search words never appear in logs, error messages, file names or `ft://` addresses.
    Develop sends a RAF to the user's own camera by cable, nowhere else.
 7. **The app sends only what `guard.swift` allows**: a fixed list of commands, two properties to write, and deletion
@@ -103,7 +105,7 @@ the packaged app use `out/`; nothing in there is edited or committed.
 | `volumes.ts` | Find memory cards (folders containing `DCIM`), eject |
 | `look.mts` | The look model shared with the renderer: films, settings, allowed values, dependencies, fitting a look to a photo |
 | `location.mts` | Where a photo was taken, shared with the renderer: reading typed coordinates and map links (without opening them), the photographer's edit, showing it, the arithmetic of the map |
-| `osm.ts` | Addresses of the map services, what they are asked, reading their answers. Uses no network itself |
+| `osm.ts` | Addresses of the map services, what they are asked, reading their answers and the settings files about them. Uses no network itself |
 | `looks.ts` | Saved looks (`looks.json`), export and import; entries it cannot read stay in the field `unreadable` |
 | `recipe-library.json` | The bundled recipes, validated by a test |
 | `develop-queue.ts` | One camera job at a time: exports first, of previews only the newest; stands still after a camera error until `reset()`; `raf`, `photo`, `refused`, `time` and `location` concern one photo only, `save` the waiting exports but no preview |
@@ -314,8 +316,8 @@ fails between two files can still leave half a photo. Cancelling takes effect be
 
 ### Maps
 
-- `maps.ts` asks two services, on all systems and only after the user agreed: `tile.openstreetmap.org` for squares of the map and
-  `nominatim.openstreetmap.org` for search and names. Addresses and the reading of answers are in `core/osm.ts`, the arithmetic of the
+- `maps.ts` (`createMaps()` ties it to the settings) asks two services, on all systems and only after the user agreed: `tile.openstreetmap.org` for squares of the map and
+  `nominatim.openstreetmap.org` for search and, with `placeNames`, for names. Addresses and the reading of answers are in `core/osm.ts`, the arithmetic of the
   map in `core/location.mts`. The page never uses the network: it asks for a square with `ft.mapTile()` and shows `ft://map/<token>`, which
   only reads the cache. The Content-Security-Policy knows no other origin.
 - **The rules of the [tile policy](https://operations.osmfoundation.org/policies/tiles/) and the
@@ -323,14 +325,21 @@ fails between two files can still leave half a photo. Cancelling takes effect be
   every request carries `FilmSimulationStudio/<version> (+project address)` and no referrer, as native apps must; "© OpenStreetMap contributors"
   with a link to the licence is on every map, never hidden; only squares in view are loaded, two at a time, nothing in advance and no
   offline maps; squares are kept as long as the server says, else 7 days, then asked for with `If-None-Match`/`If-Modified-Since`; no
-  `no-cache`. Nominatim gets at most one request per 1.1 s, search and names together, only after the search button or Enter
-  (never while typing) and for the photo on the screen while its Location group is in view.
+  `no-cache`. Nominatim gets at most one request per 1.1 s by the monotonic clock, search and names together, only after the search button or Enter
+  (never while typing) and, if names are switched on, for the photo on the screen while its Location group is in view.
+- **Limits:** 2 MB and 15 s per answer, 64 KB and 5 s for the settings file, counted while reading.
 - After 429 or 503 a service is left alone for a minute or as long as it says, after 403 for ten minutes. Nothing is repeated by itself.
 - **Kept on disk:** the answers, in `maps` in the user-data folder: squares, and search results and names for 30 days. Files are named
-  after a hash of the address. At most 2000 files, unused ones go after 60 days (checked at the start). Switching the map off deletes the
-  folder. Names are only shown: neither `locations.json` nor a photo gets them. A chosen search result is stored like any other location.
-- **Another provider** without an update: `map-services.json` in the user-data folder, `{ "tiles": "https://…/{z}/{x}/{y}.png", "places": "https://…" }`
-  (a Nominatim server). `MAP_SERVICES` in `core/osm.ts` has the usual ones. The credit on the map has to fit the provider.
+  after a hash of the address. At most 2000 files, unused ones go after 60 days (checked at the start). Switching the map or the names off ends
+  what is under way and deletes the folder. Names are only shown: neither `locations.json` nor a photo gets them. A chosen search result is stored like any other location.
+- **Remote switch** (`map-services.ts`): the Nominatim policy wants an app to change its provider without an update. `map-services.json` at the root
+  of this repository (`main`) says for `tiles`, `search` and `reverse` the `url` and whether it is `enabled`, for `tiles` the `attribution`, and optionally a
+  `message` `{ en, de }` for users. It is asked for through `request()` only when something is about to be asked or shown, at most once in 24 h, also after a
+  failure. The last good one is kept as `map-services-project.json` in the user-data folder; without one, `MAP_SERVICES` counts. `readRemoteServices()` believes a file only
+  as a whole: version 1, no unknown field, and every address equal to one of the list compiled into `core/osm.ts`. So it can switch services off or among
+  these servers, but never send anybody elsewhere. A service that is off gets no request, and its cached answers are not shown either.
+- **Own servers:** `map-services.json` in the user-data folder, `{ "tiles": "https://…/{z}/{x}/{y}.png", "places": "https://…" }` (a Nominatim server), read at the
+  start. Only https and no password in the address. Their hosts are named in the question, in the settings and in the credit on the map. The remote switch has no say in them, and with both set it is not asked for.
 
 ### Develop
 
@@ -359,7 +368,7 @@ The types are no protection at run time: `ipc.ts` in the main process still chec
 
 | Call | Returns |
 |---|---|
-| `ft.init()` | `{ settings, locale, platform, version, openOnStart, fullscreen, simulatedCamera }` |
+| `ft.init()` | `{ settings, locale, platform, version, openOnStart, fullscreen, simulatedCamera, mapHosts: { tiles, places } }` (hosts of own servers, else `null`) |
 | `ft.listSources()` | `[{ path, name, isCard }]` |
 | `ft.chooseFolder(title, defaultPath?)` | `path \| null` |
 | `ft.scan(path)` | `{ root, name, card: path \| null, scan, photos: PhotoLite[], marks, history }`; rejects when a newer scan started |
@@ -367,10 +376,10 @@ The types are no protection at run time: `ipc.ts` in the main process still chec
 | `ft.setMarks([{ key, mark }])` | `void` (a `null` mark clears it) |
 | `ft.setTimeShift(ids, minutes)` | all photos as `PhotoLite[]`, newest first (`minutes` is the total correction, 0 removes it) |
 | `ft.setLocations([{ id, edit \| null }])` | these photos as `PhotoLite[]`, all changed or none; `null` forgets the edit |
-| `ft.mapTile('details' \| 'picker', turn, { zoom, x, y })` | `{ token }` or `{ problem }`; another `turn` for the same slot cancels what still waits. **Asks OpenStreetMap** |
-| `ft.findPlaces(text)`, `ft.placeName(location)` | `{ places: [{ name, detail, location }] }`, `{ name: [string] }` or `{ problem }`. **Ask OpenStreetMap** |
+| `ft.mapTile('details' \| 'picker', turn, { zoom, x, y })` | `{ token, credit? }` or `{ problem, message? }`; another `turn` for the same slot cancels what still waits. **Asks OpenStreetMap** |
+| `ft.findPlaces(text)`, `ft.placeName(location)` | `{ places: [{ name, detail, location }] }`, `{ name: [string] }` or `{ problem, message? }`. **Ask OpenStreetMap**, names only with `placeNames` |
 | `ft.openMapCopyright()` | `void`; opens the page about the sources and the licence of the map in the browser |
-| `ft.setSettings(patch)` | new settings; among them `flow: { cull, develop, share, backup }` (`null` until asked), `developPlace: 'folder' \| 'original'`, `recipePanel` (recipes or controls at the side of the photo lab), `labGroups` (open groups there), `detailOpen` (large 100 % window), `seenHints`, `tourDone`, `dragOriginals`, `dragOriginalsWarned`, `dragWithoutLocation`, `openStreetMap` (missing until asked) |
+| `ft.setSettings(patch)` | new settings; among them `flow: { cull, develop, share, backup }` (`null` until asked), `developPlace: 'folder' \| 'original'`, `recipePanel` (recipes or controls at the side of the photo lab), `labGroups` (open groups there), `detailOpen` (large 100 % window), `seenHints`, `tourDone`, `dragOriginals`, `dragOriginalsWarned`, `dragWithoutLocation`, `openStreetMap` (missing until asked), `placeNames` (`false` together with `openStreetMap`) |
 | `ft.previewPlan(options)` | plan summary (counts, bytes, free space, warnings) plus `blocked: bool` |
 | `ft.runPlan(options)` | `{ status: 'done' \| 'cancelled' \| 'changed', result?, saveError? }`; `result` as from `transfer.ts`, `saveError` when history and marks could not be saved at the end; emits progress events |
 | `ft.cancelRun()` | `void` |

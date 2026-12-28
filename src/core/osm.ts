@@ -3,48 +3,101 @@
  * Policies: https://operations.osmfoundation.org/policies/tiles/ and https://operations.osmfoundation.org/policies/nominatim/
  */
 import { cleanLocation, type Location, type MapTile } from './location.mjs';
-import type { FoundPlace } from '../shared/types.js';
+import type { FoundPlace, MapHosts } from '../shared/types.js';
 
-/** Where maps and places come from. The only place in the code that names them. */
+export interface MapService { url: string; /** Switched off by the project otherwise: nothing is sent. */ enabled: boolean }
+/** Where maps and places come from. */
 export interface MapServices {
-  /** With {z}, {x} and {y}. */
-  tiles: string;
-  /** Base address of a Nominatim server. */
-  places: string;
+  /** The address has {z}, {x} and {y}. */
+  tiles: MapService & { attribution: string };
+  search: MapService;
+  /** Names of places. */
+  reverse: MapService;
+  /** From the project, for people who use a service that is switched off. */
+  message?: { en: string; de: string } | undefined;
 }
-export const MAP_SERVICES: MapServices = { tiles: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', places: 'https://nominatim.openstreetmap.org' };
+/** What the app was built with, and the only place in the code that names servers. The settings file of the project can choose among these and no others. */
+const TILE_SERVERS = ['tile', 'a.tile', 'b.tile', 'c.tile'].map((name) => `https://${name}.openstreetmap.org/{z}/{x}/{y}.png`);
+const PLACE_SERVERS = ['https://nominatim.openstreetmap.org'];
+export const MAP_SERVICES: MapServices = {
+  tiles: { url: TILE_SERVERS[0]!, attribution: '© OpenStreetMap contributors', enabled: true },
+  search: { url: `${PLACE_SERVERS[0]!}/search`, enabled: true },
+  reverse: { url: `${PLACE_SERVERS[0]!}/reverse`, enabled: true },
+};
 export const COPYRIGHT_URL = 'https://www.openstreetmap.org/copyright';
+/** The settings file of the project: map-services.json at the root of the repository. */
+export const REMOTE_SERVICES_URL = 'https://raw.githubusercontent.com/YoungFaithful/FilmSimulationStudio/main/map-services.json';
+const REMOTE_VERSION = 1;
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const hasOnly = (value: Record<string, unknown>, names: string[]) => Object.keys(value).every((name) => names.includes(name));
+const isPlainText = (value: unknown, length: number): value is string => typeof value === 'string' && value.trim() !== '' && value.length <= length && !/[\p{C}\p{Zl}\p{Zp}]/u.test(value);
 
 /**
- * Nominatim asks that an app can change to another server without an update: `map-services.json` in the user-data folder can name
- * others. Anything that is not a sensible https address is ignored.
+ * Reads the settings file of the project. It is only believed as a whole: anything unknown or wrong in it and it counts as none.
+ * Addresses are compared as text with the servers above, so there is no way to write one that leads elsewhere.
  */
-export function readServices(json: string | null): MapServices {
-  let own: Partial<Record<keyof MapServices, unknown>> = {};
-  try {
-    own = Object(JSON.parse(json ?? '{}')) as typeof own;
-  } catch { /* the usual ones */ }
-  const isHttps = (value: unknown): value is string => typeof value === 'string' && URL.canParse(value) && new URL(value).protocol === 'https:';
+export function readRemoteServices(json: string | undefined): MapServices | null {
+  const file = parsed(json ?? '');
+  if (!isObject(file) || !hasOnly(file, ['version', 'tiles', 'search', 'reverse', 'message']) || file.version !== REMOTE_VERSION) return null;
+  const service = (value: unknown, addresses: string[], more: string[] = []): value is MapService & Record<string, unknown> =>
+    isObject(value) && hasOnly(value, ['url', 'enabled', ...more]) && addresses.includes(value.url as string) && typeof value.enabled === 'boolean';
+  const { tiles, search, reverse, message } = file;
+  if (!service(tiles, TILE_SERVERS, ['attribution']) || !isPlainText(tiles.attribution, 100) || !tiles.attribution.includes('OpenStreetMap')) return null;
+  if (!service(search, PLACE_SERVERS.map((server) => `${server}/search`)) || !service(reverse, PLACE_SERVERS.map((server) => `${server}/reverse`))) return null;
+  if (message !== undefined && !(isObject(message) && hasOnly(message, ['en', 'de']) && isPlainText(message.en, 300) && isPlainText(message.de, 300))) return null;
+  return file as unknown as MapServices;
+}
+
+/** Servers the user chose. */
+export interface OwnServices { tiles?: string; /** Base address of a Nominatim server. */ places?: string }
+
+/**
+ * Whoever runs servers of their own can name them in `map-services.json` in the user-data folder. Anything that is not a sensible https
+ * address is ignored, also one with a name and password.
+ */
+export function readOwnServices(json: string | null): OwnServices {
+  const file = Object(parsed(json ?? '')) as Record<string, unknown>;
+  const isAddress = (value: unknown): value is string => {
+    if (typeof value !== 'string' || !URL.canParse(value)) return false;
+    const { protocol, username, password, host } = new URL(value);
+    return protocol === 'https:' && !username && !password && !/[{}%]/.test(host);
+  };
   return {
-    tiles: isHttps(own.tiles) && ['{z}', '{x}', '{y}'].every((part) => (own.tiles as string).includes(part)) ? own.tiles : MAP_SERVICES.tiles,
-    places: isHttps(own.places) ? own.places.replace(/\/+$/, '') : MAP_SERVICES.places,
+    ...(isAddress(file.tiles) && ['{z}', '{x}', '{y}'].every((part) => (file.tiles as string).includes(part)) && { tiles: file.tiles }),
+    ...(isAddress(file.places) && !/[?#]/.test(file.places) && { places: file.places.replace(/\/+$/, '') }),
   };
 }
+
+/** Own servers count more than what the project says, which counts more than what the app was built with. */
+export function servicesOf(own: OwnServices, remote: MapServices | null): MapServices {
+  const { tiles, search, reverse, message } = remote ?? MAP_SERVICES;
+  return {
+    tiles: own.tiles ? { ...MAP_SERVICES.tiles, url: own.tiles } : tiles,
+    search: own.places ? { url: `${own.places}/search`, enabled: true } : search,
+    reverse: own.places ? { url: `${own.places}/reverse`, enabled: true } : reverse,
+    message,
+  };
+}
+
+const hostOf = (address: string | undefined) => (address ? new URL(address).host : null);
+/** To say by name who gets something; null: OpenStreetMap. */
+export const ownHosts = ({ tiles, places }: OwnServices): MapHosts => ({ tiles: hostOf(tiles), places: hostOf(places) });
 
 /** Both policies want to know which app is asking. No personal contact. */
 export const userAgent = (version: string) => `FilmSimulationStudio/${version} (+https://github.com/YoungFaithful/FilmSimulationStudio)`;
 
-export const tileUrl = ({ tiles }: MapServices, { zoom, x, y }: MapTile) => tiles.replace('{z}', String(zoom)).replace('{x}', String(x)).replace('{y}', String(y));
+export const tileUrl = ({ tiles }: MapServices, { zoom, x, y }: MapTile) => tiles.url.replace('{z}', String(zoom)).replace('{x}', String(x)).replace('{y}', String(y));
 
 const MAX_PLACES = 6;
-export const searchUrl = ({ places }: MapServices, text: string, language: string) =>
-  `${places}/search?${new URLSearchParams({ q: text, format: 'jsonv2', limit: String(MAX_PLACES), 'accept-language': language })}`;
+export const searchUrl = ({ search }: MapServices, text: string, language: string) =>
+  `${search.url}?${new URLSearchParams({ q: text, format: 'jsonv2', limit: String(MAX_PLACES), 'accept-language': language })}`;
 
 /** About 100 m: enough for the district, and it does not tell the server the exact spot. */
 const NAME_DECIMALS = 3;
 const NAME_ZOOM = '14'; // Nominatim's level for districts and villages
-export const nameUrl = ({ places }: MapServices, { latitude, longitude }: Location, language: string) =>
-  `${places}/reverse?${new URLSearchParams({ lat: latitude.toFixed(NAME_DECIMALS), lon: longitude.toFixed(NAME_DECIMALS), zoom: NAME_ZOOM, format: 'jsonv2', 'accept-language': language })}`;
+export const nameUrl = ({ reverse }: MapServices, { latitude, longitude }: Location, language: string) =>
+  `${reverse.url}?${new URLSearchParams({ lat: latitude.toFixed(NAME_DECIMALS), lon: longitude.toFixed(NAME_DECIMALS), zoom: NAME_ZOOM, format: 'jsonv2', 'accept-language': language })}`;
 
 const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
 function parsed(body: string): unknown {

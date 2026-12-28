@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "tiles": {
+    "url": "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+    "attribution": "© OpenStreetMap contributors",
+    "enabled": true
+  },
+  "search": { "url": "https://nominatim.openstreetmap.org/search", "enabled": true },
+  "reverse": { "url": "https://nominatim.openstreetmap.org/reverse", "enabled": true }
+}

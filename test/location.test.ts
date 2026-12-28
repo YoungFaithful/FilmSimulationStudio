@@ -48,8 +48,10 @@ test('what cannot be understood says why', () => {
   const wrong: Record<Exclude<ParseProblem, never>, string[]> = {
     empty: ['', '   '],
     format: ['Berlin', '52.5163', '52.5163, ', '52.5163 N, 13.3777', '52.5163 N, 13.3777 N', '1 2 3', '52.5.1, 13', '-52 S, 13 E', '1e5, 3', 'NaN, NaN', '52.5 30 N, 13 E', 'x'.repeat(5000)],
+    comma: ['52,5', '52,5163', '-33,151', ' 48,11 ', '52,5°'],
+    otherLink: ['https://example.com/', 'https://example.com/@52.5163,13.3777,15z', 'https://google.com.example.com/maps/@52.5163,13.3777,15z', 'https://notgoogle.com/maps/@52.5163,13.3777,15z', 'https://openstreetmap.org.example/#map=15/52.5163/13.3777', 'maps.example.com/@52.5163,13.3777', 'https://google.com@example.com/@52.5163,13.3777'],
     range: ['91, 0', '0, 181', '-90.5, 10', '52° 60\' N, 13° E', '52 10 75 N 13 0 0 E', 'https://maps.google.com/?q=152,13'],
-    link: ['https://www.google.com/maps/place/Berlin/', 'https://example.com/', 'https://maps.apple.com/?q=Berlin', 'https://%', 'https://www.google.com/maps/%E0%A4%A'],
+    link: ['https://www.google.com/maps/place/Berlin/', 'https://maps.apple.com/?q=Berlin', 'https://%', 'https://www.google.com/maps/%E0%A4%A'],
     shortLink: ['https://maps.app.goo.gl/AbCdEf', 'maps.app.goo.gl/AbCdEf', 'https://goo.gl/maps/AbCdEf', 'https://maps.apple/p/AbCdEf'],
   };
   for (const [problem, texts] of Object.entries(wrong)) for (const text of texts) assert.deepEqual(parseLocation(text), { problem }, text.slice(0, 80));

@@ -73,7 +73,7 @@ export function openSettings() {
       hasStep('share') && h('h3', null, t('dragTitle')),
       hasStep('share') && dragLocationChoice(draw),
       hasStep('share') && originalsChoice(h('input', { type: 'checkbox', checked: state.settings.dragOriginals, onchange: (e) => setDragOriginals(e.target.checked).then(draw) })),
-      ...(onlineChoice(draw) || []),
+      ...onlineChoice(draw),
       h('h3', null, t('destinations')), folder('developDir'), folder('backupDir'), folder('uploadDir'), folder('rejectsDir'),
     ].filter(Boolean) as HTMLElement[]);
     body.scrollTop = top;

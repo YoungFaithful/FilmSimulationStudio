@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { carryOverStores } from '../core/legacy.js';
 import { createMetaReader } from '../core/meta.js';
-import { readServices, userAgent } from '../core/osm.js';
+import { userAgent } from '../core/osm.js';
 import type { Plan } from '../core/plan.js';
 import { readSettings, type SettingsDefaults } from '../core/settings.js';
 import { createStore } from '../core/store.js';
@@ -14,7 +14,7 @@ import { Develop } from './develop.js';
 import { DragCopies } from './drag-copies.js';
 import { ImageHelper } from './helper.js';
 import { registerIpc } from './ipc.js';
-import { Maps } from './maps.js';
+import { createMaps } from './maps.js';
 import { createMenus } from './menu.js';
 import { Previews } from './previews.js';
 import { handleScheme, registerScheme } from './protocol.js';
@@ -109,12 +109,8 @@ async function start() {
   await develop.prepare();
   // A session of its own that keeps nothing: no cookies, no traces of places in Chromium's cache.
   const mapsSession = electronSession.fromPartition('maps', { cache: false });
-  const appName = userAgent(app.getVersion());
-  mapsSession.setUserAgent(appName);
-  const maps = new Maps({
-    folder: path.join(userData, 'maps'), isAllowed: () => getSettings().openStreetMap === true, language: locale.startsWith('de') ? 'de' : 'en', userAgent: appName,
-    services: readServices(await fs.readFile(path.join(userData, 'map-services.json'), 'utf8').catch(() => null)), fetch: (url, init) => mapsSession.fetch(url, init),
-  });
+  mapsSession.setUserAgent(userAgent(app.getVersion()));
+  const maps = await createMaps({ userData, getSettings, language: locale.startsWith('de') ? 'de' : 'en', version: app.getVersion(), fetch: (url, init) => mapsSession.fetch(url, init) });
   await maps.prepare();
   const dragCopies = new DragCopies({ folder: path.join(userData, 'drag'), metaReader, withoutLocation: () => getSettings().dragWithoutLocation === true, originalLocation: session.originalLocation, onState: (state) => send('drag', state) });
   await dragCopies.reset();
@@ -123,7 +119,7 @@ async function start() {
     window, page: PAGE, session, develop, previews, dragCopies, maps, menus: createMenus({ window, strings, send, flow: getSettings().flow }), store, getSettings, strings,
     playbackDir,
     allowedPaths: new Set([openOnStart].filter(Boolean) as string[]),
-    info: () => ({ locale, platform: process.platform, version: app.getVersion(), openOnStart, fullscreen: window!.isFullScreen(), simulatedCamera: isSimulated }),
+    info: () => ({ locale, platform: process.platform, version: app.getVersion(), openOnStart, fullscreen: window!.isFullScreen(), simulatedCamera: isSimulated, mapHosts: maps.hosts }),
   });
   window.on('enter-full-screen', () => send('fullscreen', true));
   window.on('leave-full-screen', () => send('fullscreen', false));

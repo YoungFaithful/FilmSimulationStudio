@@ -1,9 +1,11 @@
 // A piece of the map of OpenStreetMap with a pin. It consists of squares; moving and zooming ask for the missing ones, and meanwhile the old ones move along.
 import { locationAt, MAX_ZOOM, MIN_ZOOM, pointOf, tileBox, tilesOf, type Location, type MapTile, type MapView } from '../core/location.mjs';
-import type { MapSlot, MapsProblem } from '../shared/types.js';
+import type { MapSlot } from '../shared/types.js';
 import { h, onDrag } from './dom.js';
 import { t } from './i18n.js';
 import { icon } from './icons.js';
+import { problemText, type Problem } from './location-online.js';
+import { state } from './state.js';
 
 const { ft } = window;
 const CLICK_PX = 4;
@@ -21,8 +23,9 @@ export function createMap({ slot, width, height, delayMs, onPick }: { slot: MapS
   const squares = h('div.map-squares');
   const pinMark = h('div.map-pin', { hidden: true }, icon('marker'));
   const message = h('div.map-message', { hidden: true });
+  const { tiles: host } = state.env.mapHosts;
   // The licence asks for it on every map, always readable.
-  const credit = h('button.link.map-credit', { type: 'button', onclick: () => ft.openMapCopyright() }, t('mapCredit'));
+  const credit = h('button.link.map-credit', { type: 'button', onclick: () => ft.openMapCopyright() }, [t('mapCredit'), host].filter(Boolean).join(' · '));
   const surface = h('div.map-surface', onPick ? { title: t('mapHint') } : null, squares, pinMark);
   const element = h('div.map', null, surface, message,
     onPick && h('div.map-zoom', null,
@@ -78,19 +81,22 @@ export function createMap({ slot, width, height, delayMs, onPick }: { slot: MapS
     const wanted = tilesOf(view, width, height);
     const problems = await Promise.all(wanted.filter((tile) => !shown.some((other) => isSameTile(tile, other.tile))).map((tile) => loadTile(tile, own)));
     if (own !== request) return;
-    keep(wanted);
     const problem = problems.find(Boolean);
-    if (problem && !shown.length) say(t('mapProblems')[problem], true);
+    const isDisabled = problem?.problem === 'tilesDisabled';
+    keep(isDisabled ? [] : wanted);
+    if (problem && !shown.length) say(problemText(problem), !isDisabled);
   }
 
-  async function loadTile(tile: MapTile, own: number): Promise<MapsProblem | null> {
-    const { token, problem } = await ft.mapTile(slot, own, tile).catch(() => ({ problem: 'failed' as const, token: undefined }));
+  async function loadTile(tile: MapTile, own: number): Promise<Problem | null> {
+    const answer = await ft.mapTile(slot, own, tile).catch(() => ({ problem: 'failed' as const }));
     if (own !== request) return null;
-    if (problem) return problem;
+    if (answer.problem) return answer;
+    const { token, credit: other } = answer;
+    if (other) credit.textContent = other;
     const image = h('img', { src: `ft://map/${token}`, alt: '', draggable: false });
     const isLoaded = await image.decode().then(() => true, () => false);
     if (own !== request) return null;
-    if (!isLoaded) return 'failed';
+    if (!isLoaded) return { problem: 'failed' };
     shown.push({ tile, image });
     draw();
     squares.append(image);

@@ -9,7 +9,7 @@ import { icon } from './icons.js';
 import { rowList, type Row } from './info.js';
 import { askLocation } from './location-dialog.js';
 import { createMap, type LocationMap } from './location-map.js';
-import { askOnline, isOnline } from './location-online.js';
+import { areNamesOn, askOnline, isOnline, problemText } from './location-online.js';
 import { canPasteTo, changeLocations, copiedLocation, copyLocation, filePlace, locationOf, mayHaveLocation, outdatedVersions, removalFor, showLocation } from './location-state.js';
 import { on, setFilter, state, targetPhotos, type PagePhoto } from './state.js';
 import type { Status } from './thumb.js';
@@ -61,7 +61,7 @@ export function initLocation(toast: Toast) {
   document.getElementById('grid')!.before(line);
   for (const event of ['photos', 'view'] as const) on(event, () => { line.hidden = !isFiltered(); });
   on('settings', () => {
-    if (!isOnline()) named = null; // a name from OpenStreetMap goes with the permission
+    if (!areNamesOn()) named = null; // a name from OpenStreetMap goes with the permission
     drawGroup();
   });
   on('copied', drawGroup);
@@ -85,7 +85,7 @@ export function locationStatus(photo: PagePhoto): Status | false {
 const group = h('section.location-group');
 let map: LocationMap | null = null;
 let photoShown: PagePhoto | null = null;
-let named: { key: string; name: string } | null = null;
+let named: { key: string; name: string; /** Why there is none, when the project has switched names off. */ note?: string } | null = null;
 let timer: ReturnType<typeof setTimeout> | 0 = 0;
 let isSeen = false; // OpenStreetMap is only asked while the group is on the screen, not further down in the panel
 
@@ -120,6 +120,7 @@ function drawGroup() {
     photo.location && h('p.dim', null, t(photo.location.removed ? 'locationRemoved' : 'locationEdited'), ' ', button('.link', 'locationReset', t('locationReset'), t('locationResetHint'))),
     outdated.original && h('p.note.location-outdated', null, t('locationOldBeside')),
     outdated.folder && h('p.note.location-outdated', null, t('locationOldInFolder')),
+    !file && named?.key === key && named.note && h('p.note', null, named.note),
     online && map!.element,
     location && state.settings.openStreetMap === undefined && h('button.link', { onclick: askOnline }, t('onlineShow')),
     h('div.location-actions', null,
@@ -131,7 +132,7 @@ function drawGroup() {
   if (!online) return;
   if (!isSeen) return map!.stop();
   map!.show({ latitude: location!.latitude, longitude: location!.longitude, zoom: DETAILS_ZOOM }, location!);
-  if (!file) askName(photo, location!);
+  if (!file && areNamesOn()) askName(photo, location!);
 }
 
 const keyOf = ({ latitude, longitude }: Location) => `${latitude},${longitude}`;
@@ -140,9 +141,9 @@ function askName(photo: PagePhoto, location: Location) {
   const key = keyOf(location);
   if (named?.key === key) return;
   timer = setTimeout(async () => {
-    const { name } = await window.ft.placeName(location).catch(() => ({ name: undefined }));
-    if (!name || photoShown !== photo) return;
-    named = { key, name: name.join(', ') };
+    const { name, problem, message } = await window.ft.placeName(location).catch(() => ({ name: undefined, problem: 'failed' as const, message: undefined }));
+    if ((!name && problem !== 'reverseDisabled') || photoShown !== photo || !areNamesOn()) return;
+    named = name ? { key, name: name.join(', ') } : { key, name: '', note: problemText({ problem, ...(message && { message }) }) };
     drawGroup();
   }, NAME_DELAY_MS);
 }

@@ -6,7 +6,7 @@ import { h, openDialog } from './dom.js';
 import { t } from './i18n.js';
 import { icon } from './icons.js';
 import { createMap } from './location-map.js';
-import { askOnline, isOnline } from './location-online.js';
+import { askOnline, isOnline, problemText } from './location-online.js';
 import { locationOf, showLocation } from './location-state.js';
 import { state, type PagePhoto } from './state.js';
 
@@ -69,9 +69,9 @@ export async function askLocation(photos: PagePhoto[]): Promise<Location | null>
     const own = ++search;
     results.hidden = false;
     results.replaceChildren(h('p.dim', null, t('searching')));
-    const answer = await window.ft.findPlaces(field.value.trim()).catch(() => ({ problem: 'failed' as const, places: undefined }));
+    const answer = await window.ft.findPlaces(field.value.trim()).catch(() => ({ problem: 'failed' as const }));
     if (own !== search) return;
-    results.replaceChildren(...(answer.problem ? [h('p.dim', null, t('mapProblems')[answer.problem])] : answer.places.map(result)));
+    results.replaceChildren(...(answer.problem ? [h('p.dim', null, problemText(answer))] : answer.places.map(result)));
   }
 
   const result = (place: FoundPlace) => h('button.quiet', { type: 'button', onclick: () => {

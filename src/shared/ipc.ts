@@ -5,7 +5,7 @@
 import type { Location, LocationEdit, MapTile } from '../core/location.mjs';
 import type { Look } from '../core/look.mjs';
 import type {
-  Answer, CameraEvent, Dest, DevelopedPicture, DevelopError, DevelopFormat, DevelopProgress, DragState, ExportResult, FoundPlace, History, MapAnswer, MapSlot, MarkChange, Marks, Meta, OpenedPhoto, PhotoLite, PlanOptions,
+  Answer, CameraEvent, Dest, DevelopedPicture, DevelopError, DevelopFormat, DevelopProgress, DragState, ExportResult, FoundPlace, History, MapAnswer, MapHosts, MapSlot, MarkChange, Marks, Meta, OpenedPhoto, PhotoLite, PlanOptions,
   PlanPreview, Progress, Recipe, RenderSlot, RunOutcome, SavedLook, Settings, Source,
 } from './types.js';
 
@@ -19,7 +19,7 @@ export interface InitInfo {
   openOnStart: string | null;
   fullscreen: boolean;
   simulatedCamera: boolean;
-  /** Whether maps, search and place names are possible here at all; the user still has to agree. */
+  mapHosts: MapHosts;
 }
 
 export interface ScanResult {
@@ -49,10 +49,10 @@ export interface IpcCalls {
   /** Only in the app: the card is not touched, copies get it. All of them or none. @param changes edit `null`: what the camera wrote counts again @returns these photos */
   setLocations(changes: { id: number; edit: LocationEdit | null }[]): PhotoLite[];
   /** Asks OpenStreetMap for one square of the map, if the user agreed. The picture is ft://map/<token>. @param turn another number for each view */
-  mapTile(slot: MapSlot, turn: number, tile: MapTile): MapAnswer<{ token: string }>;
+  mapTile(slot: MapSlot, turn: number, tile: MapTile): MapAnswer<{ token: string; /** When it is not the usual one. */ credit?: string }>;
   /** Sends the words to OpenStreetMap, if the user agreed. */
   findPlaces(text: string): MapAnswer<{ places: FoundPlace[] }>;
-  /** Sends the coordinates, rounded to about 100 m, to OpenStreetMap, if the user agreed. */
+  /** Sends the coordinates, rounded to about 100 m, to OpenStreetMap, if the user switched on names as well. */
   placeName(location: Location): MapAnswer<{ name: string[] }>;
   /** Opens the page about the sources and the licence of the map in the browser. */
   openMapCopyright(): void;

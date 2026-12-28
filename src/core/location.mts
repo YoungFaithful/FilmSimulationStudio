@@ -52,13 +52,16 @@ export function isSameResult(a: string, b: string, original: Location | null | u
 // ---- Reading ------------------------------------------------------------------------------------------------------
 
 /** `shortLink`: only the server of the map service knows what it stands for, and that is not asked. */
-export type ParseProblem = 'empty' | 'format' | 'range' | 'link' | 'shortLink';
+export type ParseProblem = 'empty' | 'format' | 'range' | 'link' | 'shortLink' | /** To something else than the known map services. */ 'otherLink' | /** "52,5": one number or two? */ 'comma';
 export type Parsed = { location: Location; problem?: never } | { problem: ParseProblem; location?: never };
 
 /** Node.js and browsers both have it; the types of neither are available here. */
-declare const URL: new (url: string) => { pathname: string; hash: string; searchParams: { get(name: string): string | null; has(name: string): boolean } };
+declare const URL: new (url: string) => { hostname: string; pathname: string; hash: string; searchParams: { get(name: string): string | null; has(name: string): boolean } };
 const MAX_TEXT = 4096;
 const SHORT_LINK = /^(?:https?:\/\/)?(?:maps\.app\.goo\.gl|goo\.gl|g\.co|maps\.apple(?:\/|$))/i;
+
+/** The map services whose links are read. Google has one address per country. */
+const MAP_HOST = /^(?:(?:www\.|maps\.)?google\.(?:com|cat|[a-z]{2}|com?\.[a-z]{2})|maps\.apple\.com|(?:www\.)?(?:openstreetmap|osm)\.org)$/;
 
 /** Coordinates as decimals or degrees, minutes and seconds, or a link from Google Maps, Apple Maps or OpenStreetMap. */
 export function parseLocation(input: string): Parsed {
@@ -66,9 +69,16 @@ export function parseLocation(input: string): Parsed {
   if (!text) return { problem: 'empty' };
   if (text.length > MAX_TEXT) return { problem: 'format' };
   if (SHORT_LINK.test(text)) return { problem: 'shortLink' };
-  if (/^geo:/i.test(text)) return parseCoordinates(text.slice(4).split(/[;?]/)[0]!);
-  if (/^(?:https?:\/\/|(?:www\.)?google\.[a-z.]+\/|maps\.|(?:www\.)?openstreetmap\.org)/i.test(text)) return parseLink(/^https?:/i.test(text) ? text : `https://${text}`);
+  if (/^geo:/i.test(text)) return parseGeo(text);
+  if (/^(?:https?:\/\/|(?:www\.)?google\.[a-z.]+\/|maps\.|(?:www\.)?(?:openstreetmap|osm)\.org)/i.test(text)) return parseLink(/^https?:/i.test(text) ? text : `https://${text}`);
+  if (/^[^\d\p{L}]*\d+,\d+[^\d\p{L}]*$/u.test(text)) return { problem: 'comma' };
   return parseCoordinates(text);
+}
+
+/** geo:52.5163,13.3777 with an optional height and other parameters, which do not count. */
+function parseGeo(text: string): Parsed {
+  const [, latitude, longitude] = /^geo:(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:[,;?].*)?$/i.exec(text) ?? [];
+  return checked(Number(latitude), Number(longitude));
 }
 
 function parseLink(text: string): Parsed {
@@ -80,6 +90,7 @@ function parseLink(text: string): Parsed {
   } catch {
     return { problem: 'link' };
   }
+  if (!MAP_HOST.test(url.hostname)) return { problem: 'otherLink' };
   const pair = String.raw`(-?\d+(?:\.\d+)?)`;
   const query = url.searchParams;
   const parameter = (name: string) => new RegExp(`^(?:loc:)?${pair},\\s*${pair}$`).exec(query.get(name)?.trim() ?? '');

@@ -89,8 +89,12 @@ export interface VersionLite {
 }
 
 /** Why there is no map, place or name. `off`: the user has not agreed. `throttled`: asked too often, later again. `blocked`: the service refuses this app. */
-export type MapsProblem = 'off' | 'network' | 'throttled' | 'blocked' | 'notFound' | 'cancelled' | 'timeout' | 'failed';
-export type MapAnswer<Result> = (Result & { problem?: never }) | ({ [Key in keyof Result]?: never } & { problem: MapsProblem });
+export type MapsProblem = 'off' | 'network' | 'throttled' | 'blocked' | 'notFound' | 'cancelled' | 'timeout' | 'failed'
+  /** Switched off by the project, see map-services.json in the repository. */
+  | 'tilesDisabled' | 'searchDisabled' | 'reverseDisabled';
+export type MapAnswer<Result> = (Result & { problem?: never; message?: never }) | ({ [Key in keyof Result]?: never } & { problem: MapsProblem; /** From the project, why. */ message?: string });
+/** Own servers of the user instead of those of OpenStreetMap, which are `null`. */
+export interface MapHosts { tiles: string | null; places: string | null }
 /** Where in the page a map is shown. */
 export type MapSlot = 'details' | 'picker';
 export interface FoundPlace { name: string; /** Address. */ detail: string; location: Location }
@@ -166,8 +170,10 @@ export interface Settings extends DestFolders {
   dragOriginalsWarned?: boolean;
   /** Copies for dragging carry no location. Excludes `dragOriginals`. */
   dragWithoutLocation?: boolean;
-  /** Maps, place names and search from OpenStreetMap. Missing until the user was asked; nothing is sent then. */
+  /** Maps and place search from OpenStreetMap. Missing until the user was asked; nothing is sent then. */
   openStreetMap?: boolean;
+  /** Also names for the locations of photos, which sends their coordinates. Off unless switched on. */
+  placeNames?: boolean;
   tourDone?: boolean;
   /** `null` until the user was asked. */
   flow: Flow | null;

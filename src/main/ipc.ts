@@ -145,7 +145,7 @@ function registerIpc({ window, page, session, develop, previews, dragCopies, map
       return { id, edit: clean };
     }));
   });
-  // These three send something to OpenStreetMap. `maps` refuses unless the user agreed.
+  // These three send something to OpenStreetMap. `maps` refuses unless the user agreed, to names separately.
   handle('mapTile', (slot, turn, tile) => {
     check(slot === 'details' || slot === 'picker', 'slot');
     check(Number.isInteger(turn), 'turn');
@@ -176,7 +176,7 @@ function registerIpc({ window, page, session, develop, previews, dragCopies, map
       else if (key === 'developPlace') check(DEVELOP_PLACES.includes(value as DevelopPlace), key);
       else if (key === 'labGroups') check(isListOf(LAB_GROUPS, value), key);
       else if (key === 'seenHints') check(isListOf(HINTS, value), key);
-      else if (['recipePanel', 'detailOpen', 'tourDone', 'dragOriginals', 'dragOriginalsWarned', 'dragWithoutLocation', 'openStreetMap'].includes(key)) check(typeof value === 'boolean', key);
+      else if (['recipePanel', 'detailOpen', 'tourDone', 'dragOriginals', 'dragOriginalsWarned', 'dragWithoutLocation', 'openStreetMap', 'placeNames'].includes(key)) check(typeof value === 'boolean', key);
       else if (key === 'flow') check(cleanFlow(value), key);
       else check(key === 'finishOptions', key);
       clean[key] = key === 'finishOptions' ? planOptions(value) : key === 'flow' ? cleanFlow(value) : value;
@@ -184,8 +184,9 @@ function registerIpc({ window, page, session, develop, previews, dragCopies, map
     // The originals cannot be handed out without their location, so whoever chooses one gives up the other.
     if (clean.dragOriginals) clean.dragWithoutLocation = false;
     else if (clean.dragWithoutLocation) clean.dragOriginals = false;
+    if (clean.openStreetMap === false) clean.placeNames = false; // asked again when the map comes back
     store.setSettings(clean as Partial<Settings>);
-    if (clean.openStreetMap === false) await maps.stop();
+    if (clean.openStreetMap === false || clean.placeNames === false) await maps.forget();
     if (clean.flow) menus.setFlow(getSettings().flow);
     return getSettings();
   });
