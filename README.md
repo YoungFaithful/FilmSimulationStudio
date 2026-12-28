@@ -183,7 +183,7 @@ FilmSimulationStudio makes no network connections and collects no usage data. Yo
 
 ## Build from source
 
-You need Node.js 22 or later. On macOS you also need the Xcode command line tools (`xcode-select --install`) for the small helper that decodes HIF files.
+You need Node.js 22.18 or later. On macOS you also need the Xcode command line tools (`xcode-select --install`) for the small helper that decodes HIF files.
 
 ```sh
 git clone https://github.com/YoungFaithful/FilmSimulationStudio.git

@@ -24,5 +24,7 @@ jobs:
           cache: npm
       - run: npm ci
       - if: runner.os == 'macOS'
-        run: node scripts/build-helper.mjs
+        run: node scripts/build-helper.mts
+      - run: npm run typecheck
+      - run: npm run build
       - run: npm test

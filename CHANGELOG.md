@@ -21,6 +21,10 @@ Changed:
 - The message about programs that hold the camera says that they have to be quit completely.
 - The app's own connection has now run on a real X-T5 with firmware 4.31: one camera, several sessions, 270 commands, no error. It stays experimental and unofficial, for the X-T5 only and at your own risk. Firmware 4.32 is accepted based on reports from other owners.
 
+Under the hood:
+
+- The code base is now TypeScript; no change in behaviour.
+
 Also new since 0.2.0:
 
 - **Smooth zoom** in Develop and in the single-photo view: pinch on the trackpad or `⌘` + scroll zooms at the pointer (up to 400 %), two fingers or dragging move the picture, `+`, `-` and `0` zoom by keyboard. In Develop a double-click switches between the whole photo and 100 %, and the zoom stays while you change the look.

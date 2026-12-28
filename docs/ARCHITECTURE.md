@@ -9,7 +9,7 @@ with the camera, drag pictures into other programs, and, after one confirmation 
 1. **Nothing that exists on the card is changed, renamed, replaced or deleted before the user confirms the pop-up.**
    Scanning, previews, metadata, marks and dragging never write to the source. Marks, caches and history live in the
    app's user-data folder. There is exactly one other way to write to a source: when the user chose "next to the original"
-   (`developPlace`, off by default) and has a photo developed, `save-beside.js` **adds one new file** to the folder of that
+   (`developPlace`, off by default) and has a photo developed, `save-beside.ts` **adds one new file** to the folder of that
    photo's own original. It
    - writes only to a temporary file with a random name that it creates itself (`wx`), syncs it, reads it back and compares
      the hash;
@@ -37,39 +37,56 @@ with the camera, drag pictures into other programs, and, after one confirmation 
 ## Layers
 
 ```
+src/shared/     types used on both sides: data shapes and the IPC contract
 src/core/       pure Node.js, no Electron imports, fully unit-tested (node --test)
 src/main/       Electron main process: window, IPC, custom protocol, dialogs, preview helper
-src/renderer/   UI (plain HTML/CSS/ES modules, no build step, no framework)
+src/renderer/   UI (plain HTML/CSS/ES modules, no framework)
 native/macos/   filmsimulationstudio-helper (Swift, ImageIO): full-resolution decode and fallback previews
 native/macos/develop/   filmsimulationstudio-develop (Swift, ImageCaptureCore): RAW development in the camera
 ```
 
-Plain JavaScript (CommonJS in core/main, ES modules in the renderer) with JSDoc types. No bundler, no transpiler.
+TypeScript in strict mode (with `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`). No bundler.
+
+### Build
+
+`npm run build` runs the TypeScript compiler and writes one JavaScript file per source file to `out/`, with source maps, plus
+`index.html` and `style.css`. `npm start`, `npm test`, `npm run pack` and `npm run dist` build first. `package.json` → `main` and
+the packaged app use `out/`; nothing in there is edited or committed.
+
+- Every folder has its own `tsconfig.json` that says what it may use: core and main know Node.js and become CommonJS, the
+  renderer knows the DOM and stays ES modules, `src/shared` knows neither. The compiler therefore refuses a Node.js import in the page.
+- `look.mts` is the one module with code that both sides load. It compiles to an ES module, which Node.js can `require()`.
+- Imports name the compiled file (`./plan.js`), as ES modules need it.
+- `scripts/*.mts` run directly in Node.js, which skips the types. They may only use syntax that can be removed (no `enum`).
+- `npm run typecheck` is `tsc -b`: it checks all parts including tests and scripts. Referenced projects need each other's
+  declaration files, so it writes to `out/` as well; `--noEmit` does not work with them.
 
 ## Core modules (`src/core`)
 
 | Module | Responsibility |
 |---|---|
-| `scan.js` | Walk a source folder, ignore hidden/system entries, group files and developed versions into photos |
-| `versions.js` | Names of developed pictures (`DSCF2484_classic-chrome.HIF`): make, recognise, sort |
-| `save-beside.js` | Rule 1: add a developed picture next to its original. The only code that writes to a source |
-| `drag.js` | Which files of a photo are dragged into other programs |
-| `settings.js` | Stored settings with defaults; drops what earlier versions wrote and this one no longer knows |
-| `heif.js` | Find the JPEG thumbnail items embedded in Fujifilm HIF files and return their bytes + rotation |
-| `raf.js` | Read the RAF header and return the embedded JPEG preview bytes |
-| `meta.js` | Capture data via ExifTool (`exiftool-vendored`): time, lens, exposure, film simulation, rating |
-| `fuji.js` | Pure mapping from raw MakerNote values to display names (film simulation etc.) |
-| `store.js` | Small JSON stores in the user-data folder (settings, marks, history), atomic writes |
-| `legacy.js` | Names of version 0.1.0 and the one-time carry-over of its stores |
-| `plan.js` | Photos + marks + history + options -> plan (copy jobs, delete list, totals); reads destinations, changes nothing |
-| `transfer.js` | Execute a plan: copy to `.part`, hash, fsync, re-read and compare, rename; then delete |
-| `volumes.js` | Find memory cards (folders containing `DCIM`), eject |
-| `look.mjs` | The look model shared with the renderer: films, settings, allowed values, dependencies, fitting a look to a photo |
-| `looks.js` | Saved looks (`looks.json`), export and import; entries it cannot read stay in the field `unreadable` |
+| `scan.ts` | Walk a source folder, ignore hidden/system entries, group files and developed versions into photos |
+| `versions.ts` | Names of developed pictures (`DSCF2484_classic-chrome.HIF`): make, recognise, sort |
+| `save-beside.ts` | Rule 1: add a developed picture next to its original. The only code that writes to a source |
+| `drag.ts` | Which files of a photo are dragged into other programs |
+| `settings.ts` | Stored settings with defaults; drops what earlier versions wrote and this one no longer knows |
+| `heif.ts` | Find the JPEG thumbnail items embedded in Fujifilm HIF files and return their bytes + rotation |
+| `raf.ts` | Read the RAF header and return the embedded JPEG preview bytes |
+| `meta.ts` | Capture data via ExifTool (`exiftool-vendored`): time, lens, exposure, film simulation, rating |
+| `fuji.ts` | Pure mapping from raw MakerNote values to display names (film simulation etc.) |
+| `store.ts` | Small JSON stores in the user-data folder (settings, marks, history), atomic writes |
+| `legacy.ts` | Names of version 0.1.0 and the one-time carry-over of its stores |
+| `plan.ts` | Photos + marks + history + options -> plan (copy jobs, delete list, totals); reads destinations, changes nothing |
+| `transfer.ts` | Execute a plan: copy to `.part`, hash, fsync, re-read and compare, rename; then delete |
+| `volumes.ts` | Find memory cards (folders containing `DCIM`), eject |
+| `look.mts` | The look model shared with the renderer: films, settings, allowed values, dependencies, fitting a look to a photo |
+| `looks.ts` | Saved looks (`looks.json`), export and import; entries it cannot read stay in the field `unreadable` |
 | `recipe-library.json` | The bundled recipes, validated by a test |
-| `develop-queue.js` | One camera job at a time: exports first, of previews only the newest; stands still after a camera error until `reset()` |
+| `develop-queue.ts` | One camera job at a time: exports first, of previews only the newest; stands still after a camera error until `reset()` |
 
 ### Data shapes
+
+The exact types are in `src/shared/types.ts` (what the page sees) and next to the functions in `src/core`.
 
 ```js
 // A file on the source
@@ -161,7 +178,7 @@ plus the folders from settings (`backupDir`, `uploadDir`, `rejectsDir`).
 - A destination file with the same name and the same content (equal size, then SHA-256) counts as already there
   (skipped). Same name, different content: the new copy gets a ` (2)`, ` (3)` ... suffix. Nothing is ever overwritten.
   The session keeps the hashes (by path, size and modification time) for the next summary, until a source is scanned or
-  a run ends. `transfer.js` never uses them: it compares again.
+  a run ends. `transfer.ts` never uses them: it compares again.
 - **Copies made earlier.** Correcting the time changes the content of a file, so comparing would not recognise such a
   copy and create a ` (2)`. The store therefore records every finished copy (`copies.json`: destination, key and
   source file name -> path, size of the original, size of the copy, shift). The plan consults this first: if the
@@ -211,9 +228,9 @@ fails between two files can still leave half a photo. Cancelling takes effect be
   - `ft://video/<id>?s=<scan>` with HTTP range support
 
   `s` is the scan number from `ft.scan()`: ids are only valid within one scan, others give 404.
-  Thumb and preview of HIF files come from the embedded JPEGs (`heif.js`), rotated if needed. RAW-only photos, JPEGs,
+  Thumb and preview of HIF files come from the embedded JPEGs (`heif.ts`), rotated if needed. RAW-only photos, JPEGs,
   other HEIC files and `full` go through `filmsimulationstudio-helper` on macOS; elsewhere Electron scales the embedded JPEG.
-  `full` of a RAW-only photo is the JPEG inside the RAF (`raf.js`), that of a JPEG the file itself.
+  `full` of a RAW-only photo is the JPEG inside the RAF (`raf.ts`), that of a JPEG the file itself.
   Newest request first, with at most 8 reads, 4 renderings and 2 full decodes at a time (3 more full decodes may wait).
   Rendered images are cached as JPEG in the user-data folder (`previews`), trimmed to 3 GB at start and after every
   512 MB written.
@@ -221,11 +238,11 @@ fails between two files can still leave half a photo. Cancelling takes effect be
   in addition to the summary pop-up in the renderer. No IPC call can delete without it. A run has to match the summary
   requested last, once that is complete. The dialog names the RAW files of kept
   photos that `delUnmarkedRaw` removes.
-- **Menus** (`menu.js`): one table of commands feeds the menu bar and the context menus, which the main process builds and
+- **Menus** (`menu.ts`): one table of commands feeds the menu bar and the context menus, which the main process builds and
   shows. A choice goes to the page as the event `command`; the page reports which commands are possible and which are
   switched on (`setMenuState`). Only combinations with Cmd/Ctrl are real accelerators. Single keys are handled by the page, so
   that they never interfere with typing, and are only written behind the name.
-- **Dragging out**: the page sends photo ids; the main process picks the files (`drag.js`), checks that they are still there
+- **Dragging out**: the page sends photo ids; the main process picks the files (`drag.ts`), checks that they are still there
   and calls `webContents.startDrag`. It only reads. What the receiving program does with the files is up to it.
 - While photos are being developed, neither a run nor ejecting starts; while a run is going on, developed pictures go to the
   folder on the computer.
@@ -235,7 +252,7 @@ fails between two files can still leave half a photo. Cancelling takes effect be
 - **One helper process per RAF**, which is one camera session: it uploads the file once, renders as often as asked (JSON
   lines on stdin and stdout), and ends when the user moves to another photo. A second upload within one session has not been
   tried on a camera.
-- `camera-session.js` runs the helper, `develop.js` connects queue, sessions, temporary pictures (`ft://develop/<token>`) and
+- `camera-session.ts` runs the helper, `develop.ts` connects queue, sessions, temporary pictures (`ft://develop/<token>`) and
   the output: next to the original (rule 1), or a folder on this computer or an external drive that is never on a memory
   card or in the source. The helper
   itself writes only to the app's temporary folder and refuses `/Volumes`. `develop.log` in the user-data folder records
@@ -249,7 +266,11 @@ fails between two files can still leave half a photo. Cancelling takes effect be
   mode, empty object list, value ranges, and every result before it is deleted from the camera.
 - `filmsimulationstudio-develop --selftest` tests it against a simulated camera; `--sample-raf FILE SEED` writes a synthetic RAF.
 
-### IPC contract (`window.ft` in the renderer, exposed by `preload.js`)
+### IPC contract (`window.ft` in the renderer, exposed by `preload.ts`)
+
+`src/shared/ipc.ts` is the contract: `IpcCalls` maps every call to its arguments and answer, `IpcEvents` every event to what it
+carries. Main process, preload and page are checked against it, so a call that one side does not know fails the type check.
+The types are no protection at run time: `ipc.ts` in the main process still checks every argument. This table explains the calls.
 
 | Call | Returns |
 |---|---|
@@ -262,7 +283,7 @@ fails between two files can still leave half a photo. Cancelling takes effect be
 | `ft.setTimeShift(ids, minutes)` | all photos as `PhotoLite[]`, newest first (`minutes` is the total correction, 0 removes it) |
 | `ft.setSettings(patch)` | new settings; among them `flow: { cull, develop, share, backup }` (`null` until asked), `developPlace: 'folder' \| 'original'`, `recipePanel`, `tourDone` |
 | `ft.previewPlan(options)` | plan summary (counts, bytes, free space, warnings) plus `blocked: bool` |
-| `ft.runPlan(options)` | `{ status: 'done' \| 'cancelled' \| 'changed', result?, saveError? }`; `result` as from `transfer.js`, `saveError` when history and marks could not be saved at the end; emits progress events |
+| `ft.runPlan(options)` | `{ status: 'done' \| 'cancelled' \| 'changed', result?, saveError? }`; `result` as from `transfer.ts`, `saveError` when history and marks could not be saved at the end; emits progress events |
 | `ft.cancelRun()` | `void` |
 | `ft.openVideo(id)` | `void`; opens a copy in the default player |
 | `ft.reveal(target)`, `ft.openGooglePhotos()`, `ft.openProjectPage()`, `ft.eject()` | `void` |
@@ -275,7 +296,7 @@ fails between two files can still leave half a photo. Cancelling takes effect be
 | `ft.developExport(ids, look, 'heif' \| 'jpeg', name)` | `{ done: [{ id, file, version, place, fallback?, notes, warnings }], failed, cancelled, error? }`; `name` of the look applied unchanged, else `''`; `place` is `'original'` or `'folder'`, `fallback` why it is not next to the original (`name`, `outside`, `changed`, `readOnly`, `space`, `failed`, `busy`); emits `developProgress` |
 | `ft.developCancel()`, `ft.developClose()`, `ft.developReset()` | `void`; `Reset` only after the user restarted the camera |
 | `ft.getLibrary()` | `{ recipes, looks, art }` |
-| `ft.saveLook(name, look)`, `ft.renameLook(id, name)`, `ft.deleteLook(id)`, `ft.exportLooks()`, `ft.importLooks()` | see `looks.js` |
+| `ft.saveLook(name, look)`, `ft.renameLook(id, name)`, `ft.deleteLook(id)`, `ft.exportLooks()`, `ft.importLooks()` | see `looks.ts` |
 | `ft.on('progress' \| 'meta' \| 'sources' \| 'fullscreen' \| 'command' \| 'versions', cb)` | unsubscribe function; `fullscreen` carries a bool, `command` is `{ name, popup }`; `versions` a `PhotoLite` that was developed |
 
 `PhotoLite = { id, key, name, time, shiftMin, size, image: ext \| null, raw: bool, video: bool, files: [{ name, size, kind }],
@@ -289,14 +310,14 @@ Metadata for all photos is read in the background after a scan and pushed in bat
 
 - **Two areas**, always visible as tabs in the app bar: *Select* (overview and single photo) and *Photo lab* (developing and
   the recipe library). The selection stays when changing between them.
-- **Nothing is for the keyboard only.** `commands.js` holds every action once, with what makes it possible; buttons, menu bar,
+- **Nothing is for the keyboard only.** `commands.ts` holds every action once, with what makes it possible; buttons, menu bar,
   context menus and keys run the same commands.
-- **Action bar** (`actionbar.js`) below overview and single photo: selection, Keep and Reject, the drag field
-  (`drag-tray.js`), back up, and at the right the next step.
-- **Selection** (`state.js`): the circle on a photo, Cmd/Ctrl-click and Shift-click work alike in the overview and in both
+- **Action bar** (`actionbar.ts`) below overview and single photo: selection, Keep and Reject, the drag field
+  (`drag-tray.ts`), back up, and at the right the next step.
+- **Selection** (`state.ts`): the circle on a photo, Cmd/Ctrl-click and Shift-click work alike in the overview and in both
   filmstrips. Clicks and arrow keys keep the selection; Esc and "Clear" end it. In the overview commands act on the selection,
   in the single photo on the photo shown. Keep and Reject end the selection.
-- **Steps** (`setup.js`, `hasStep()`): what the user does not need is hidden. The menu still offers it.
+- **Steps** (`setup.ts`, `hasStep()`): what the user does not need is hidden. The menu still offers it.
 - **Versions**: the newest developed picture stands for a photo until another one is chosen in the single photo.
 - **Grid**: virtualised, day headings, within a day groups split where the gap between shots exceeds a setting
   (default 30 min). Newest first.
@@ -305,26 +326,26 @@ Metadata for all photos is read in the background after a scan and pushed in bat
 - **Keys**: arrows browse, Home/End newest and oldest photo, `S` select, `X`/Delete reject and advance, `P` keep and advance, `U` clear, `F` RAW flag,
   Space/`Z` zoom, `+`/`-`/`0` zoom in, out and fit, Enter/Esc switch grid and loupe, `I` info, `T` adjust capture time, Cmd/Ctrl+`Z` undo, Cmd/Ctrl+Shift+`Z` redo, `?` help.
   While a folder is being scanned, keys, time correction and Finish are blocked.
-- **Photo lab** (`develop.js`, controls in `develop-panel.js`, recipes in `recipe-list.js`): embedded preview at once, small camera preview after a change,
+- **Photo lab** (`develop.ts`, controls in `develop-panel.ts`, recipes in `recipe-list.ts`): embedded preview at once, small camera preview after a change,
   full-size render for the 100 % window once that has settled. Edits live in memory until the source changes. A recipe from the list takes the same way as
   any other change, so stepping through quickly asks the camera only for the last one. After developing, the stage shows the
   saved file itself.
-- **Zoom** (`zoom.js`, for loupe and Develop): the picture is laid out once at the size that fits, then moved only by a
+- **Zoom** (`zoom.ts`, for loupe and Develop): the picture is laid out once at the size that fits, then moved only by a
   transform, at most once per frame. While it moves, the class `moving` (`will-change`) keeps the browser from drawing it
   again; at rest it is drawn sharply. Scale 1 is one picture pixel per screen pixel. In Develop the full-size render for the
   100 % window also goes on top of the main preview when that has too few pixels, so zooming never asks the camera for
   anything. A press that moves less than 4 px is a click (chooses the 100 % spot), more is panning; while the whole photo
   is visible, dragging moves the spot. The zoom is kept for new previews of the same photo and reset for another one.
-- **Recipe library** (`library.js`): canisters are drawn in `films.js`; `assets/films/<film-id>.webp` replaces a drawing.
-  `send-to-camera.js` is an empty interface behind a flag that is off. It needs its own safety review.
+- **Recipe library** (`library.ts`): canisters are drawn in `films.ts`; `assets/films/<film-id>.webp` replaces a drawing.
+  `send-to-camera.ts` is an empty interface behind a flag that is off. It needs its own safety review.
 - **Finish dialog**: the full summary of what will be copied where and what will be deleted, including photos
   hidden by the current filter. Cancel is the default.
-- UI strings in German and English (`i18n.js`), chosen from the system locale.
+- UI strings in German and English (`i18n.ts`), chosen from the system locale.
 - File names and metadata are inserted with `textContent`, never `innerHTML`.
 
 ## Carry-over from version 0.1.0
 
-The app had another name then. On the first start under the new name, `legacy.js` copies `settings`, `marks`, `history`,
+The app had another name then. On the first start under the new name, `legacy.ts` copies `settings`, `marks`, `history`,
 `shifts` and `copies` from the old user-data folder next to the new one; caches are rebuilt. The old folder is not
 changed. "First start" means that the new folder holds no store yet. Destination folders the user had chosen stay as
 they are; the defaults, which are never stored, are now below `Pictures/FilmSimulationStudio`.
@@ -341,27 +362,27 @@ they are; the defaults, which are never stored, are now below `Pictures/FilmSimu
 ## Core API (what `src/main` calls)
 
 ```js
-// scan.js
+// scan.ts
 scanSource(root)                         // -> Promise<{ root, photos: Photo[] }>   sorted newest first, ids assigned
 applyCaptureTimes(photos, metaByKey, shiftsByKey)
                                          // -> photos, in place: sets `time` and `shiftMin`, sorts, re-assigns ids; keys stay
 setCaptureTime(photo, meta, shiftMin)    // the same for one photo, without changing order and ids
 
-// save-beside.js
+// save-beside.ts
 saveBeside({ from, root, original, suffix, extension })
                                          // -> Promise<File>; throws SaveError with a code, then nothing was left behind
 
-// heif.js   (never throws on unknown layouts: returns null so the caller can fall back)
+// heif.ts   (never throws on unknown layouts: returns null so the caller can fall back)
 readEmbeddedJpeg(path, minLongEdge)      // -> Promise<{ data: Buffer, width, height, rotation /* 0|90|180|270 cw */ } | null>
                                          //    smallest embedded JPEG whose long edge >= minLongEdge, else the largest
-// raf.js
+// raf.ts
 readRafPreview(path)                     // -> Promise<Buffer | null>   the embedded JPEG (has its own EXIF orientation)
 
-// meta.js
+// meta.ts
 createMetaReader()                       // -> { read(photo): Promise<Meta>, readMany(photos): Promise<Meta[]>,
                                          //      shiftDates(path, minutes): Promise<void>, close(): Promise<void> }
 
-// store.js
+// store.ts
 createStore(dir)                         // -> { getSettings(), setSettings(patch), getMarks(root), setMarks(root, [{key, mark}]),
                                          //      getHistory(), addHistory(dest, key, fileNames),
                                          //      addCopy(job) /* history + record */, getCopies(), getShifts(root),
@@ -371,7 +392,7 @@ createStore(dir)                         // -> { getSettings(), setSettings(patc
                                          //      getMetaCache(), putMeta(key, meta), flush() }
                                          //    history shape: { upload: { [key]: [fileName] }, backup: {...} }
 
-// plan.js
+// plan.ts
 buildPlan({ root, photos, marks, history, copies, shifts, settings, options, isRawWanted, hashes /* Map, reused between plans */ })
                                          // -> Promise<Plan>  { jobs: [{ dest: 'backup'|'upload'|'rejects', key, src, name, dst, size, mtimeMs, kind, verifyOnly?,
                                          //                              shiftMin?, correctedTime? }],
@@ -379,12 +400,12 @@ buildPlan({ root, photos, marks, history, copies, shifts, settings, options, isR
                                          //                     blocked: [code],
                                          //                     summary: { backup, upload, rejects: { files, images, raws, videos, bytes, skipped, freeBytes, dir },
                                          //                                del: { photos, files, bytes }, shifted: { photos, files, outdated }, keptDeveloped, warnings: [string] } }
-// transfer.js
+// transfer.ts
 runPlan(plan, { root, allowDelete, onProgress, signal, onCopied, beforeDelete, shiftDates })
                                          // -> Promise<{ copied, skipped, failed: [{ path, error }], deleted, deleteSkipped: [{ path, reason }],
                                          //              deletedKeys: [key] /* rejected photos completely gone */, aborted: bool }>
 purgeOldRejects(rejectsDir, now?)        // -> Promise<[folder]>
-// volumes.js
+// volumes.ts
 listSources()                            // -> Promise<[{ path, name, isCard }]>
 eject(path)                              // -> Promise<void>
 ```
