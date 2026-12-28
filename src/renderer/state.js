@@ -15,7 +15,7 @@ export const state = {
   selection: new Set(), // photo ids, only for explicit multi-selection in the grid
   marks: new Map(), // photo key -> mark
   meta: new Map(), // photo id -> meta
-  history: { upload: {}, backup: {}, edit: {} },
+  history: { upload: {}, backup: {} },
   filter: 'all',
   film: '',
   mode: 'welcome',
@@ -33,7 +33,6 @@ export const FILTERS = {
   open: (p) => !markOf(p).reject && !markOf(p).keep,
   rejected: (p) => markOf(p).reject,
   raw: (p) => markOf(p).raw,
-  edit: (p) => markOf(p).edit,
   video: (p) => p.video,
   new: (p) => !isBackedUp(p),
 };

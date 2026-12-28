@@ -16,7 +16,7 @@ import { renderWelcome } from './welcome.js';
 
 const { ft } = window;
 const FILTER_LABELS = {
-  all: 'filterAll', open: 'filterOpen', rejected: 'filterRejected', raw: 'filterRaw', edit: 'filterEdit', video: 'filterVideo', new: 'filterNew',
+  all: 'filterAll', open: 'filterOpen', rejected: 'filterRejected', raw: 'filterRaw', video: 'filterVideo', new: 'filterNew',
 };
 const GAP_CHOICES = [5, 15, 30, 60, 120, 240];
 
@@ -192,20 +192,17 @@ function clearMarks() {
   announce(photos, t('cleared'));
 }
 
-function toggleFlag(name) {
+function toggleRaw() {
   const all = targets();
-  const photos = all.filter((p) => (name === 'raw' ? p.raw && p.image : !p.video || p.raw || p.image));
-  if (!photos.length) {
-    if (name === 'edit') return toast(t('noEditVideo'));
-    return toast(t(all[0].raw ? 'rawAnyway' : 'noRaw'));
-  }
-  const enable = !photos.every((p) => markOf(p)[name]);
+  const photos = all.filter((p) => p.raw && p.image);
+  if (!photos.length) return toast(t(all[0].raw ? 'rawAnyway' : 'noRaw'));
+  const enable = !photos.every((p) => markOf(p).raw);
   changeMarks(photos, (mark) => {
-    if (enable) mark[name] = true;
-    else delete mark[name];
+    if (enable) mark.raw = true;
+    else delete mark.raw;
     return mark;
   });
-  announce(photos, t(name === 'raw' ? (enable ? 'rawTaken' : 'rawOff') : enable ? 'edit' : 'editOff'), enable ? name : '');
+  announce(photos, t(enable ? 'rawTaken' : 'rawOff'), enable ? 'raw' : '');
 }
 
 // ---- Keyboard ----------------------------------------------------------------------------------------------------
@@ -255,8 +252,7 @@ const MARK_KEYS = {
   Backspace: () => decide('reject'),
   p: () => decide('keep'),
   u: clearMarks,
-  f: () => toggleFlag('raw'),
-  e: () => toggleFlag('edit'),
+  f: toggleRaw,
 };
 
 async function onKey(event) {

@@ -11,7 +11,6 @@
   --white: #f4f4f4;
   --red: #e5484d;
   --amber: #e8a33d;
-  --blue: #5aa2f5;
   --green: #79b88a;
   font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, 'Noto Sans', sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -130,7 +129,6 @@ input[type='range']::-webkit-slider-thumb { appearance: none; width: 12px; heigh
 .chip-reject { background: var(--red); color: #fff; }
 .chip-keep { background: var(--green); }
 .chip-raw { background: var(--amber); }
-.chip-edit { background: var(--blue); }
 .chip-quiet { background: rgb(0 0 0 / 55%); color: #b9c9be; font-weight: 500; }
 .chip-quiet .icon { stroke-width: 1.4; }
 
@@ -167,7 +165,7 @@ input[type='range']::-webkit-slider-thumb { appearance: none; width: 12px; heigh
 .strip .marks { left: 3px; bottom: 3px; gap: 2px; }
 .strip .chip { height: 13px; padding: 0 3px; font-size: 8px; border-radius: 3px; }
 .strip .chip .icon { width: 9px; height: 9px; }
-.strip :is(.chip-raw, .chip-edit) { width: 9px; height: 9px; padding: 0; margin-top: 2px; border-radius: 50%; font-size: 0; }
+.strip .chip-raw { width: 9px; height: 9px; padding: 0; margin-top: 2px; border-radius: 50%; font-size: 0; }
 .strip .play { width: 20px; height: 20px; }
 
 /* Info panel */
@@ -185,7 +183,6 @@ input[type='range']::-webkit-slider-thumb { appearance: none; width: 12px; heigh
 #toast.reject { color: #ff8a8d; }
 #toast.keep { color: #9fd4ae; }
 #toast.raw { color: var(--amber); }
-#toast.edit { color: #8dbff9; }
 
 /* Dialogs */
 dialog { border: 0; padding: 0; color: var(--text); }

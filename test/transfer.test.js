@@ -10,15 +10,15 @@ const { runPlan, purgeOldRejects } = require('../src/core/transfer');
 const { linkFile, linkFolder, noFolderPermissions, tempDir, writeFile, tree, DEFAULT_TIME } = require('./helpers/files');
 
 const NOW = new Date(2026, 11, 27, 12);
-const ALL = { backup: true, upload: true, edit: true, del: true, keepRejects: true };
+const ALL = { backup: true, upload: true, del: true, keepRejects: true };
 const CARD = ['DCIM/BAD.HIF', 'DCIM/BAD.RAF', 'DCIM/GOOD.HIF', 'DCIM/GOOD.RAF'];
 
 /** Card with a rejected and a kept photo, plus a runner that records every unlink below the card. */
-async function setup(t, options = ALL, marksByName = { BAD: { reject: true }, GOOD: { raw: true, edit: true } }) {
+async function setup(t, options = ALL, marksByName = { BAD: { reject: true }, GOOD: { raw: true } }) {
   const base = await tempDir(t);
   const root = path.join(base, 'card');
   for (const f of CARD) await writeFile(path.join(root, f), `content of ${f}`);
-  const settings = Object.fromEntries(['backup', 'upload', 'edit', 'rejects'].map((d) => [`${d}Dir`, path.join(base, d)]));
+  const settings = Object.fromEntries(['backup', 'upload', 'rejects'].map((d) => [`${d}Dir`, path.join(base, d)]));
   const { photos } = await scanSource(root);
   const marks = Object.fromEntries(photos.map((p) => [p.key, marksByName[p.name]]));
   const plan = await buildPlan({ root, photos, marks, settings, options });
@@ -58,25 +58,25 @@ test('copies, verifies, keeps the time stamp, then deletes the rejected photo', 
   const progress = [];
   const result = await run({ onCopied: (j) => copiedJobs.push(`${j.dest}:${j.name}`), onProgress: (p) => progress.push(p) });
   assert.deepEqual(result, {
-    copied: 7, skipped: 0, failed: [], deleted: 2, deleteSkipped: [],
+    copied: 6, skipped: 0, failed: [], deleted: 2, deleteSkipped: [],
     deletedKeys: [photos.find((p) => p.name === 'BAD').key], aborted: false,
   });
   assert.deepEqual(unlinked.sort(), ['DCIM/BAD.HIF', 'DCIM/BAD.RAF']);
   assert.deepEqual(await tree(base), [
     'backup/2026/2026-12-24/GOOD.HIF', 'backup/2026/2026-12-24/GOOD.RAF',
-    'card/DCIM/GOOD.HIF', 'card/DCIM/GOOD.RAF', 'edit/GOOD.RAF',
+    'card/DCIM/GOOD.HIF', 'card/DCIM/GOOD.RAF',
     'rejects/2026-12-24/.filmsimulationstudio-rejects', 'rejects/2026-12-24/BAD.HIF', 'rejects/2026-12-24/BAD.RAF',
     'upload/GOOD.HIF', 'upload/GOOD.RAF',
   ]);
   const copy = path.join(base, 'backup/2026/2026-12-24/GOOD.HIF');
   assert.equal(await fs.readFile(copy, 'utf8'), 'content of DCIM/GOOD.HIF');
   assert.equal((await fs.stat(copy)).mtimeMs, DEFAULT_TIME.getTime());
-  assert.equal(copiedJobs.length, 7);
+  assert.equal(copiedJobs.length, 6);
   assert.equal((await tree(root)).length, 2);
 
   const copying = progress.filter((p) => p.phase === 'copy').at(-1);
   assert.equal(copying.bytesDone, copying.bytesTotal);
-  assert.equal(copying.filesDone, 7);
+  assert.equal(copying.filesDone, 6);
   assert.equal(progress.at(-1).phase, 'delete');
   assert.ok(progress.every((p, i) => !i || p.phase !== progress[i - 1].phase || p.bytesDone >= progress[i - 1].bytesDone));
 });
@@ -113,7 +113,7 @@ for (const [name, sabotage] of Object.entries(failures)) {
   test(`${name}: reported, no leftovers, nothing deleted`, async (t) => {
     const { base, run, assertCardUntouched } = await setup(t);
     const result = await run({ io: { open: openWith(sabotage) } });
-    assert.equal(result.failed.length, 7);
+    assert.equal(result.failed.length, 6);
     assert.equal(result.copied, 0);
     assert.equal(result.deleted, 0);
     await assertCardUntouched();
@@ -122,10 +122,10 @@ for (const [name, sabotage] of Object.entries(failures)) {
 
   test(`${name} of a single file is enough to delete nothing`, async (t) => {
     const { run, assertCardUntouched } = await setup(t);
-    const onlyEdit = (handle, file) => { if (file.includes(`${path.sep}edit${path.sep}`)) sabotage(handle); };
-    const result = await run({ io: { open: openWith(onlyEdit) } });
+    const onlyOne = (handle, file) => { if (file.includes(path.join('upload', 'GOOD.RAF'))) sabotage(handle); };
+    const result = await run({ io: { open: openWith(onlyOne) } });
     assert.equal(result.failed.length, 1);
-    assert.equal(result.copied, 6);
+    assert.equal(result.copied, 5);
     assert.equal(result.deleted, 0);
     await assertCardUntouched();
   });
@@ -138,7 +138,7 @@ test('partial writes are completed', async (t) => {
     handle.write = (buf, off) => write(buf, off, 1);
   };
   const result = await run({ io: { open: openWith(oneByte) } });
-  assert.deepEqual([result.copied, result.failed.length], [7, 0]);
+  assert.deepEqual([result.copied, result.failed.length], [6, 0]);
 });
 
 test('source that disappeared or changed since the scan fails the run', async (t) => {
@@ -164,7 +164,7 @@ test('history that cannot be written prevents deletion', async (t) => {
 });
 
 test('abort before, during and after copying: nothing deleted', async (t) => {
-  for (const abortAfter of [0, 1, 7]) {
+  for (const abortAfter of [0, 1, 6]) {
     const { run, assertCardUntouched } = await setup(t);
     const controller = new AbortController();
     let count = 0;
@@ -183,7 +183,7 @@ test('abort after the last copy is reported even when nothing was to be deleted'
   const controller = new AbortController();
   let left = plan.jobs.length;
   const result = await run({ allowDelete: false, signal: controller.signal, onCopied: () => { if (!--left) controller.abort(); } });
-  assert.equal(result.copied, 7);
+  assert.equal(result.copied, 6);
   assert.equal(result.aborted, true);
 });
 
@@ -233,7 +233,7 @@ test('never overwrites a file that appeared after planning', async (t) => {
 for (const hardLinks of [true, false]) {
   test(`never overwrites a file that appears during the copy (hard links: ${hardLinks})`, async (t) => {
     const { base, run, assertCardUntouched } = await setup(t);
-    const theirs = path.join(base, 'edit/GOOD.RAF');
+    const theirs = path.join(base, 'upload/GOOD.RAF');
     const appear = (handle, file) => {
       if (file !== `${theirs}.part`) return;
       const sync = handle.sync.bind(handle);
@@ -251,7 +251,7 @@ for (const hardLinks of [true, false]) {
 test('works on file systems without hard links', async (t) => {
   const { run, base } = await setup(t);
   const result = await run({ io: { link: async () => { throw fail('ENOTSUP'); } } });
-  assert.deepEqual([result.copied, result.deleted, result.failed.length], [7, 2, 0]);
+  assert.deepEqual([result.copied, result.deleted, result.failed.length], [6, 2, 0]);
   assert.ok(!(await tree(base)).some((f) => f.endsWith('.part')));
 });
 
@@ -259,7 +259,7 @@ test('an identical file that is already there is verified and skipped', async (t
   const { base, run } = await setup(t);
   await writeFile(path.join(base, 'upload/GOOD.HIF'), 'content of DCIM/GOOD.HIF');
   const result = await run();
-  assert.deepEqual([result.copied, result.skipped, result.failed.length, result.deleted], [6, 1, 0, 2]);
+  assert.deepEqual([result.copied, result.skipped, result.failed.length, result.deleted], [5, 1, 0, 2]);
 });
 
 test('stale .part files are replaced, other files next to them stay', async (t) => {
@@ -267,7 +267,7 @@ test('stale .part files are replaced, other files next to them stay', async (t) 
   await writeFile(path.join(base, 'upload/GOOD.HIF.part'), 'half');
   await writeFile(path.join(base, 'upload/OTHER.HIF.part'), 'not part of this run');
   const result = await run();
-  assert.deepEqual([result.copied, result.failed.length, result.deleted], [7, 0, 2]);
+  assert.deepEqual([result.copied, result.failed.length, result.deleted], [6, 0, 2]);
   assert.deepEqual(await tree(path.join(base, 'upload')), ['GOOD.HIF', 'GOOD.RAF', 'OTHER.HIF.part']);
 });
 
@@ -618,7 +618,7 @@ test('beforeDelete runs once, after all copies, and only when something may be d
   assert.equal(calls.includes('flush'), false);
   calls.length = 0;
   const result = await run(params);
-  assert.deepEqual([calls.indexOf('flush'), calls.length], [7, 8]);
+  assert.deepEqual([calls.indexOf('flush'), calls.length], [6, 7]);
   assert.deepEqual([result.failed, result.deleted], [[{ path: '', error: 'disk full' }], 0]);
   await assertCardUntouched();
 });

@@ -3,7 +3,7 @@
  * Decides what a run would copy and delete. Reads the destinations (stat/statfs, contents only to compare),
  * changes nothing.
  *
- * @typedef {'backup'|'upload'|'edit'|'rejects'} Dest
+ * @typedef {'backup'|'upload'|'rejects'} Dest
  * @typedef {{ dest: Dest, key: string, src: string, name: string, dst: string, size: number, mtimeMs: number,
  *             kind: 'image'|'raw'|'video', verifyOnly?: true, shiftMin?: number, correctedTime?: number }} Job
  *   `name` is the file name on the source: this is what belongs into the history.
@@ -24,7 +24,7 @@ const { createHash } = require('node:crypto');
 const { totalSize } = require('./scan');
 const { shiftTime } = require('./wall-clock');
 
-const DESTS = ['backup', 'upload', 'edit', 'rejects'];
+const DESTS = ['backup', 'upload', 'rejects'];
 const CHUNK_BYTES = 4 * 1024 * 1024;
 
 /**
@@ -103,6 +103,7 @@ function listDeletes(photos, marks, options, isRawWanted) {
     const mark = marks[photo.key];
     if (isRejected(mark)) {
       for (const file of photo.files) add(photo, file, 'reject');
+    // `edit` was set by versions before 0.3.0 and still protects the RAW.
     } else if (options.delUnmarkedRaw && photo.raw && photo.image && !mark?.raw && !mark?.edit && !isRawWanted(photo.key)) {
       add(photo, photo.raw, 'unmarkedRaw');
     }
@@ -112,7 +113,7 @@ function listDeletes(photos, marks, options, isRawWanted) {
 
 /** Which files go to which destination, before looking at what is already there. */
 function listCopies({ photos, marks, history, options, deletes }) {
-  const copies = { backup: [], upload: [], edit: [], rejects: [] };
+  const copies = { backup: [], upload: [], rejects: [] };
   const toBeDeleted = new Set(deletes.filter((d) => d.needsCopy).map((d) => d.path));
   for (const photo of photos) {
     const mark = marks[photo.key];
@@ -129,9 +130,6 @@ function listCopies({ photos, marks, history, options, deletes }) {
     for (const file of withVideo(options.uploadVideos)) {
       if (!uploaded.includes(file.name)) copies.upload.push({ photo, file });
     }
-
-    const forEditing = photo.raw || photo.image;
-    if (mark?.edit && forEditing) copies.edit.push({ photo, file: forEditing });
   }
   return copies;
 }

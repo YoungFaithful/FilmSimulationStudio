@@ -70,7 +70,6 @@ export function markChips(mark) {
     mark.reject && h('span.chip.chip-reject', { title: t('rejected') }, icon('reject')),
     mark.keep && h('span.chip.chip-keep', { title: t('kept') }, icon('keep')),
     mark.raw && h('span.chip.chip-raw', { title: t('rawTaken') }, 'RAW'),
-    mark.edit && h('span.chip.chip-edit', { title: t('edit') }, t('edit')),
   ].filter(Boolean);
 }
 

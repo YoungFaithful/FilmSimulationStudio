@@ -14,7 +14,7 @@ async function setup(t, files = ['P1.HIF', 'P1.RAF', 'P2.HIF', 'P2.RAF', 'R1.RAF
   const base = await tempDir(t);
   const root = path.join(base, 'card');
   for (const f of files) await writeFile(path.join(root, 'DCIM', f));
-  const settings = Object.fromEntries(['backup', 'upload', 'edit', 'rejects'].map((d) => [`${d}Dir`, path.join(base, d)]));
+  const settings = Object.fromEntries(['backup', 'upload', 'rejects'].map((d) => [`${d}Dir`, path.join(base, d)]));
   const { photos } = await scanSource(root);
   const plan = async (options, marksByName = {}, extra = {}) => {
     const marks = {};
@@ -69,7 +69,7 @@ test('videos are included per destination', async (t) => {
 
 test('rejected photos are not copied anywhere; keep wins over a contradictory reject', async (t) => {
   const { plan } = await setup(t, ['P1.HIF', 'P1.RAF', 'P2.HIF']);
-  const all = { backup: true, upload: true, edit: true, del: true };
+  const all = { backup: true, upload: true, del: true };
   const p = await plan(all, { P1: { reject: true, raw: true, edit: true }, P2: { reject: true, keep: true } });
   assert.deepEqual([...new Set(p.jobs.map((j) => path.basename(j.src)))], ['P2.HIF']);
   assert.deepEqual(deleted(p), ['P1.HIF', 'P1.RAF']);
@@ -95,10 +95,11 @@ test('uploadAsHeic renames HIF only', async (t) => {
   assert.deepEqual(targets(await plan({ upload: true }), 'upload'), ['A.HIF', 'B.JPG', 'C.RAF']);
 });
 
-test('edit: the RAW, else the image, never a video', async (t) => {
-  const { plan } = await setup(t, ['A.HIF', 'A.RAF', 'B.HIF', 'V.MOV', 'C.HIF']);
-  const p = await plan({ edit: true }, { A: { edit: true }, B: { edit: true }, V: { edit: true } });
-  assert.deepEqual(sources(p, 'edit'), ['A.RAF', 'B.HIF']);
+test('the hand-off to X RAW Studio is gone: old marks and options copy nothing more', async (t) => {
+  const { plan, settings } = await setup(t, ['A.HIF', 'A.RAF']);
+  const old = { settings: { ...settings, editDir: path.join(settings.backupDir, 'edit') } };
+  const p = await plan({ backup: true, edit: true }, { A: { edit: true } }, old);
+  assert.deepEqual([p.blocked, p.jobs.map((j) => [j.dest, j.name])], [[], [['backup', 'A.HIF']]]);
 });
 
 test('nothing is deleted without `del`, whatever else is set', async (t) => {
@@ -116,7 +117,7 @@ test('del: all files of rejected photos and nothing else', async (t) => {
   assert.ok(p.deletes.every((d) => d.reason === 'reject' && d.size && d.mtimeMs));
 });
 
-test('delUnmarkedRaw spares marked RAWs, RAWs for editing and RAW-only photos', async (t) => {
+test('delUnmarkedRaw spares marked RAWs, RAWs once flagged for editing and RAW-only photos', async (t) => {
   const { plan } = await setup(t, ['A.HIF', 'A.RAF', 'B.HIF', 'B.RAF', 'C.HIF', 'C.RAF', 'D.HIF', 'D.RAF', 'R.RAF']);
   const p = await plan({ del: true, delUnmarkedRaw: true }, { B: { raw: true }, C: { edit: true }, D: { reject: true } });
   assert.deepEqual(deleted(p), ['A.RAF', 'D.HIF', 'D.RAF']);
@@ -168,9 +169,10 @@ test('an existing kept reject is still scheduled for verification', async (t) =>
   assert.equal(p.summary.rejects.skipped, 1);
 });
 
-test('upload and edit into the same folder copy a file once', async (t) => {
+test('upload and backup into the same folder copy a file once', async (t) => {
   const { plan, settings } = await setup(t, ['R.RAF']);
-  const p = await plan({ upload: true, edit: true }, { R: { edit: true } }, { settings: { ...settings, editDir: settings.uploadDir } });
+  const day = path.join(settings.backupDir, '2026', '2026-12-24');
+  const p = await plan({ upload: true, backup: true }, {}, { settings: { ...settings, uploadDir: day } });
   assert.equal(p.jobs.length, 1);
 });
 
@@ -203,9 +205,9 @@ test('warns when the disk is too small', async (t) => {
 test('planning is deterministic and changes nothing', async (t) => {
   const { base, plan } = await setup(t);
   const before = await tree(base);
-  const run = () => plan({ backup: true, upload: true, edit: true, del: true, keepRejects: true }, { P1: { reject: true }, P2: { edit: true } });
+  const run = () => plan({ backup: true, upload: true, del: true, keepRejects: true }, { P1: { reject: true }, P2: { raw: true } });
   const [a, b] = [await run(), await run()];
-  for (const p of [a, b]) for (const d of ['backup', 'upload', 'edit', 'rejects']) p.summary[d].freeBytes = 0;
+  for (const p of [a, b]) for (const d of ['backup', 'upload', 'rejects']) p.summary[d].freeBytes = 0;
   assert.deepEqual(a, b);
   assert.deepEqual(await tree(base), before);
   assert.deepEqual((await fs.readdir(base)).sort(), ['card']);

@@ -1,21 +1,17 @@
 'use strict';
 
 const { dialog, ipcMain, powerSaveBlocker, shell } = require('electron');
-const { execFile } = require('node:child_process');
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');
-const { promisify } = require('node:util');
 const library = require('../core/recipe-library.json');
 const { listSources } = require('../core/volumes');
 
 const GOOGLE_PHOTOS_URL = 'https://photos.google.com/';
-const RAW_STUDIO = 'FUJIFILM X RAW STUDIO';
-const FOLDER_SETTINGS = ['backupDir', 'uploadDir', 'editDir', 'rejectsDir', 'developDir'];
+const FOLDER_SETTINGS = ['backupDir', 'uploadDir', 'rejectsDir', 'developDir'];
 const FILM_ART = path.join(__dirname, '../../assets/films');
 const PLAN_OPTIONS = [
-  'backup', 'upload', 'edit', 'del', 'delUnmarkedRaw', 'keepRejects', 'uploadVideos', 'backupVideos', 'uploadAsHeic',
+  'backup', 'upload', 'del', 'delUnmarkedRaw', 'keepRejects', 'uploadVideos', 'backupVideos', 'uploadAsHeic',
 ];
 const LOOK_FILES = [{ name: 'JSON', extensions: ['json'] }];
 const MAX_TEXT = 4096;
@@ -53,7 +49,7 @@ function registerIpc({ window, page, session, develop, store, getSettings, info,
     return fn(...args);
   });
 
-  handle('init', () => ({ ...info(), settings: getSettings(), rawStudio: Boolean(findRawStudio()) }));
+  handle('init', () => ({ ...info(), settings: getSettings() }));
 
   handle('listSources', listSources);
 
@@ -133,11 +129,6 @@ function registerIpc({ window, page, session, develop, store, getSettings, info,
   });
 
   handle('openGooglePhotos', () => shell.openExternal(GOOGLE_PHOTOS_URL));
-
-  handle('openRawStudio', async () => {
-    if (!findRawStudio()) throw new Error('not installed');
-    await promisify(execFile)('/usr/bin/open', ['-a', RAW_STUDIO]);
-  });
 
   // Nothing is sent to a camera before the user has read and accepted the notice.
   const develops = (name, fn) => handle(name, (...args) => {
@@ -222,13 +213,6 @@ function nearestFolder(dir) {
   if (!dir || !path.isAbsolute(dir)) return undefined;
   while (!fs.existsSync(dir) && path.dirname(dir) !== dir) dir = path.dirname(dir);
   return dir;
-}
-
-function findRawStudio() {
-  if (process.platform !== 'darwin') return null;
-  return ['/Applications', path.join(os.homedir(), 'Applications')]
-    .map((dir) => path.join(dir, `${RAW_STUDIO}.app`))
-    .find((app) => fs.existsSync(app));
 }
 
 module.exports = { registerIpc };

@@ -29,7 +29,7 @@ export function initFinish(finished) {
 export function openFinish() {
   if (!state.source || !state.photos.length || dialog.open) return;
   options = {
-    backup: true, upload: true, edit: true, backupVideos: true, uploadVideos: true, uploadAsHeic: true, keepRejects: true,
+    backup: true, upload: true, backupVideos: true, uploadVideos: true, uploadAsHeic: true, keepRejects: true,
     ...state.settings.finishOptions,
     // What gets deleted is decided anew every time and never remembered.
     del: state.photos.some((p) => markOf(p).reject),
@@ -137,7 +137,7 @@ function deleteStep() {
 
 function renderSummary(note = '') {
   const focused = document.activeElement?.dataset?.option;
-  const jobs = summary ? ['backup', 'upload', 'edit', 'rejects'].reduce((n, k) => n + (summary[k].files), 0) : 0;
+  const jobs = summary ? ['backup', 'upload', 'rejects'].reduce((n, k) => n + (summary[k].files), 0) : 0;
   const deletes = (options.del && summary?.del.files) || 0;
   const hasVideo = state.photos.some((p) => p.video);
   const cancel = h('button.primary', { onclick: () => dialog.close() }, t('cancel'));
@@ -151,7 +151,6 @@ function renderSummary(note = '') {
       summary?.shifted.outdated > 0 && h('p.shift-line', null, icon('clock'), t('shiftOutdated', summary.shifted.outdated)),
       copyStep('backup', t('stepBackup'), 'backupDir', [hasVideo && check('backupVideos', t('includeVideos'))]),
       copyStep('upload', t('stepUpload'), 'uploadDir', [hasVideo && check('uploadVideos', t('includeVideos')), check('uploadAsHeic', t('asHeic'))]),
-      copyStep('edit', t('stepEdit'), 'editDir'),
       deleteStep(),
       summary?.warnings.map((w) => warning(problemText(w)))),
     h('footer', null, h('p.note', null, summary ? t('hiddenNote') : note ? '' : t('calculating')), goButton, cancel));
@@ -244,7 +243,6 @@ function renderResult({ result, error, saveError }) {
       h('div.actions', null,
         uploaded && action(t('showUpload'), () => window.ft.reveal('upload')),
         uploaded && action(t('openGoogle'), () => window.ft.openGooglePhotos()),
-        options.edit && summary.edit.files > 0 && state.env.rawStudio && action(t('openStudio'), () => window.ft.openRawStudio()),
         state.source.card && eject)),
     h('footer', null, status, done));
   done.focus();

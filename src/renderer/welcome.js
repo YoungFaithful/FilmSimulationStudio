@@ -4,7 +4,7 @@ import { t } from './i18n.js';
 import { setMode, state } from './state.js';
 
 const root = document.getElementById('welcome');
-const DESTINATIONS = ['backupDir', 'uploadDir', 'editDir', 'developDir'];
+const DESTINATIONS = ['backupDir', 'uploadDir', 'developDir'];
 
 /**
  * @param {{ sources: object[], status: string, openSource: (path: string) => void, pickFolder: () => void }} view

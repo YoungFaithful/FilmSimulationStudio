@@ -3,7 +3,7 @@
 // Texts of native dialogs, menus and folder names. The interface itself has its own list in src/renderer/i18n.js.
 const STRINGS = {
   en: {
-    folders: { backupDir: 'Backup', uploadDir: 'For Google Photos', editDir: 'To develop', rejectsDir: 'Rejected', developDir: 'Developed' },
+    folders: { backupDir: 'Backup', uploadDir: 'For Google Photos', rejectsDir: 'Rejected', developDir: 'Developed' },
     deleteTitle: (files) => `Permanently delete ${files} ${files === 1 ? 'file' : 'files'} from the source?`,
     deleteDetail: ({ photos, size, source, copies, kept, raws }) =>
       `${photos} ${photos === 1 ? 'photo' : 'photos'}, ${size}, from “${source}”.\n\n` +
@@ -24,7 +24,7 @@ const STRINGS = {
     openFolder: 'Open folder…', shiftTime: 'Adjust capture time…', finish: 'Finish…', shortcuts: 'Keyboard shortcuts',
   },
   de: {
-    folders: { backupDir: 'Backup', uploadDir: 'Für Google Fotos', editDir: 'Zu entwickeln', rejectsDir: 'Verworfen', developDir: 'Entwickelt' },
+    folders: { backupDir: 'Backup', uploadDir: 'Für Google Fotos', rejectsDir: 'Verworfen', developDir: 'Entwickelt' },
     deleteTitle: (files) => `${files} ${files === 1 ? 'Datei' : 'Dateien'} endgültig von der Quelle löschen?`,
     deleteDetail: ({ photos, size, source, copies, kept, raws }) =>
       `${photos} ${photos === 1 ? 'Foto' : 'Fotos'}, ${size}, aus „${source}“.\n\n` +

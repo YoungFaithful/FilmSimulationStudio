@@ -21,7 +21,7 @@ export function toggleHelp() {
     h('header', null, h('h2', null, t('helpTitle'))),
     h('div.sheet-body.columns', null,
       table(t('helpMark'), [
-        [['X', key.delete], t('kReject')], [['P'], t('kKeep')], [['F'], t('kRaw')], [['E'], t('kEdit')], [['T'], t('kShift')],
+        [['X', key.delete], t('kReject')], [['P'], t('kKeep')], [['F'], t('kRaw')], [['T'], t('kShift')],
         [['U'], t('kClear')], [[`${mod} Z`], t('kUndo')], [[`${mod} ${key.shift} Z`], t('kRedo')]]),
       h('div', null,
         table(t('helpBrowse'), [

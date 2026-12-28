@@ -5,7 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const EVENTS = new Set(['progress', 'meta', 'sources', 'fullscreen', 'command', 'develop', 'developProgress']);
 const CALLS = [
   'init', 'listSources', 'chooseFolder', 'scan', 'getMeta', 'setMarks', 'setTimeShift', 'setSettings', 'previewPlan', 'runPlan',
-  'cancelRun', 'reveal', 'openGooglePhotos', 'openRawStudio', 'openVideo', 'eject',
+  'cancelRun', 'reveal', 'openGooglePhotos', 'openVideo', 'eject',
   'developOpen', 'developRender', 'developExport', 'developCancel', 'developClose', 'developReset',
   'getLibrary', 'saveLook', 'renameLook', 'deleteLook', 'exportLooks', 'importLooks',
 ];

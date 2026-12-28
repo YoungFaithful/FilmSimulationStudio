@@ -20,7 +20,7 @@ test('everything survives a restart', async (t) => {
   const again = createStore(dir);
   assert.deepEqual(again.getSettings(), { backupDir: '/a', gap: 30 });
   assert.deepEqual(again.getMarks('/card'), { k1: { reject: true }, k2: { raw: true, edit: true } });
-  assert.deepEqual(again.getHistory(), { upload: { k1: ['A.HIF', 'A.RAF'] }, backup: {}, edit: {} });
+  assert.deepEqual(again.getHistory(), { upload: { k1: ['A.HIF', 'A.RAF'] }, backup: {} });
   assert.deepEqual(again.getMetaCache(), { k1: { iso: 400 } });
 });
 

@@ -9,7 +9,7 @@ const { createLooks } = require('./looks');
 const { wallClockToTime } = require('./wall-clock');
 
 const WRITE_DELAY_MS = 200;
-const MARK_FLAGS = ['reject', 'keep', 'raw', 'edit'];
+const MARK_FLAGS = ['reject', 'keep', 'raw', 'edit']; // 'edit' is no longer set (until 0.2.0: hand-off to X RAW Studio), but still protects the RAW
 
 function createStore(dir) {
   fs.mkdirSync(dir, { recursive: true });
@@ -45,8 +45,8 @@ function createStore(dir) {
       return (key) => keys.has(withoutFolder(key));
     },
 
-    /** { upload: { [key]: [fileName] }, backup: {...}, edit: {...} } with the file names as on the source */
-    getHistory: () => ({ upload: {}, backup: {}, edit: {}, ...structuredClone(history.data) }),
+    /** { upload: { [key]: [fileName] }, backup: {...} } with the file names as on the source */
+    getHistory: () => ({ upload: {}, backup: {}, ...structuredClone(history.data) }),
     addHistory(dest, key, fileNames) {
       const byKey = (history.data[dest] ??= {});
       byKey[key] = [...new Set([...(byKey[key] || []), ...fileNames])];
