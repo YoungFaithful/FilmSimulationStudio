@@ -6,8 +6,10 @@
 import fs, { type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { constants } from 'node:fs';
+import { hasFinderMarks } from './finder-marks.js';
 import { OLD_REJECTS_LIST } from './legacy.js';
 import { isInside, dayName, hashFile, unlessMissing, DESTS } from './plan.js';
+import type { LocationEdit } from './location.mjs';
 import { totalSize } from './scan.js';
 import type { Stats } from 'node:fs';
 import type { Progress, RunResult, SkipReason } from '../shared/types.js';
@@ -20,8 +22,8 @@ const REJECTS_LIST = '.filmsimulationstudio-rejects';
 const KEEP_REJECTS_DAYS = 30;
 const DAY = /^\d{4}-\d\d-\d\d$/;
 
-/** A finished copy. `shiftMin` is only set if the correction really is in the copy. */
-export type CopiedJob = Job & { copySize: number };
+/** A finished copy. `shiftMin` and `location` are only set if the correction really is in the copy. */
+export type CopiedJob = Job & { copySize: number; /** Missing when the file existed before. */ copyMtimeMs?: number; /** SHA-256 of the copy, missing likewise. */ copyHash?: string };
 
 export interface RunParams {
   /** The scanned source folder; nothing outside of it is ever deleted. */
@@ -37,12 +39,15 @@ export interface RunParams {
   beforeDelete?: () => unknown;
   /** Corrects the dates inside a file (see meta.ts); required as soon as the plan holds a job with `shiftMin`. */
   shiftDates?: ShiftDates;
+  /** Changes or removes the location inside a file (see meta.ts); required as soon as the plan holds a job with `location`. */
+  writeLocation?: WriteLocation;
   /** The day from which kept rejects are counted. */
   now?: Date;
   /** Replaces functions of node:fs/promises, for fault injection in tests. */
   io?: Partial<Fsp>;
 }
 type ShiftDates = (file: string, minutes: number) => Promise<void>;
+type WriteLocation = (file: string, edit: LocationEdit) => Promise<void>;
 
 /** What the functions below share during one run. */
 interface Run {
@@ -51,6 +56,7 @@ interface Run {
   signal: AbortSignal | undefined;
   onCopied: RunParams['onCopied'] | undefined;
   shiftDates: ShiftDates | undefined;
+  writeLocation: WriteLocation | undefined;
   today: string;
   progress: (p: Progress) => void;
   verifiedRejects: Set<string>;
@@ -61,7 +67,7 @@ interface KeptReject { since: string; size?: number | undefined; mtimeMs?: numbe
 
 /** @param plan from buildPlan() */
 async function runPlan(
-  plan: Plan, { root, allowDelete, onProgress, signal, onCopied, beforeDelete, shiftDates, now = new Date(), io = {} }: RunParams,
+  plan: Plan, { root, allowDelete, onProgress, signal, onCopied, beforeDelete, shiftDates, writeLocation, now = new Date(), io = {} }: RunParams,
 ): Promise<RunResult> {
   const run: Run = {
     fsp: { ...fs, ...io },
@@ -69,6 +75,7 @@ async function runPlan(
     signal,
     onCopied,
     shiftDates,
+    writeLocation,
     today: dayName(now),
     // A failing display must neither stop a copy nor influence deletion.
     progress: (p) => { try { onProgress?.(p); } catch { /* ignored on purpose */ } },
@@ -89,6 +96,7 @@ async function runPlan(
   if (!shiftDates && plan.jobs.some((j) => j.shiftMin)) {
     return fail('', 'shiftUnavailable'); // rather nothing than copies with the wrong time
   }
+  if (!writeLocation && plan.jobs.some((j) => j.location)) return fail('', 'locationUnavailable');
   for (const dest of DESTS) result.skipped += plan.summary?.[dest]?.skipped || 0;
 
   try {
@@ -118,6 +126,8 @@ function shouldStop({ signal, result }: Run) {
 // ---------------------------------------------------------------- copying
 
 const partOf = (job: Job) => `${job.dst}.part`;
+/** Whether the metadata of the copy will differ from those of the original. */
+const isEdited = (job: Job) => Boolean(job.shiftMin || job.location);
 /** ExifTool writes the corrected file under this name before it replaces the .part file. */
 const exiftoolTempOf = (job: Job) => `${partOf(job)}_exiftool_tmp`;
 
@@ -147,7 +157,7 @@ async function copyAll(jobs: Job[], run: Run) {
       const outcome = await copyVerified(job, run, (bytes) => report(index, bytes));
       if (job.dest === 'rejects') run.verifiedRejects.add(job.src);
       await run.onCopied?.(await describeCopy(job, outcome, run.fsp));
-      if (outcome === 'copied') result.copied += 1;
+      if (outcome.hash) result.copied += 1;
       else if (!job.verifyOnly) result.skipped += 1; // verifyOnly jobs are already in the plan's skipped count
     } catch (err) {
       result.failed.push({ path: job.src, error: (err as Error).message });
@@ -158,22 +168,27 @@ async function copyAll(jobs: Job[], run: Run) {
   shouldStop(run); // aborting during the last copy must still prevent the deletion
 }
 
-async function describeCopy(job: Job, outcome: 'copied' | 'existed', fsp: Fsp): Promise<CopiedJob> {
-  const { shiftMin, ...rest } = job;
-  const copy = { ...rest, copySize: (await fsp.lstat(job.dst)).size };
-  // A file that existed was found identical to the original, so it holds the uncorrected time.
-  return shiftMin && outcome === 'copied' ? { ...copy, shiftMin } : copy;
+async function describeCopy(job: Job, { hash }: Outcome, fsp: Fsp): Promise<CopiedJob> {
+  const { shiftMin, location, ...rest } = job;
+  const { size, mtimeMs } = await fsp.lstat(job.dst);
+  const copy = { ...rest, copySize: size };
+  // A file that existed was found identical to the original, so it holds the uncorrected time and location.
+  return hash ? { ...copy, copyMtimeMs: mtimeMs, copyHash: hash, ...(shiftMin && { shiftMin }), ...(location && { location }) } : copy;
 }
+
+/** `hash`: SHA-256 of the finished copy. Without one the file existed before. */
+interface Outcome { hash?: string }
 
 /** Copies one file so that the final name only ever appears with complete, verified content. @param onBytes can stop the copy by throwing */
 async function copyVerified(
-  job: Job, { fsp, root, today, shiftDates }: Pick<Run, 'fsp' | 'root' | 'today' | 'shiftDates'>, onBytes: (bytes: number) => void,
-): Promise<'copied' | 'existed'> {
+  job: Job, { fsp, root, today, shiftDates, writeLocation }: Pick<Run, 'fsp' | 'root' | 'today' | 'shiftDates'> & Partial<Pick<Run, 'writeLocation'>>, onBytes: (bytes: number) => void,
+): Promise<Outcome> {
   const folder = path.dirname(job.dst);
   await fsp.mkdir(folder, { recursive: true });
   if (isInside(await fsp.realpath(root), await fsp.realpath(folder))) throw new Error(`Destination lies on the source: ${folder}`);
 
-  if (await unlessMissing(fsp.lstat(job.dst))) {
+  if (job.replaces) await checkReplaced(job, fsp);
+  else if (await unlessMissing(fsp.lstat(job.dst))) {
     if (await isSameFile(job.src, job.dst, fsp)) throw new Error(`The destination is the original itself: ${job.dst}`);
     const [source, existing] = [await hashFile(job.src, fsp), await hashFile(job.dst, fsp)];
     if (source !== existing) throw new Error(`A different file already exists: ${job.dst}`);
@@ -183,41 +198,64 @@ async function copyVerified(
       const entry = (await readRejectsList(folder)).get(path.basename(job.dst));
       if (entry && isUnchanged(entry, await fsp.lstat(job.dst))) await listReject(job.dst, today, fsp);
     }
-    return 'existed';
+    return {};
   }
 
   const part = partOf(job);
   const target = await fsp.open(part, 'wx');
+  let hash: string;
   try {
-    let expected: string;
     try {
-      expected = await copyInto(target, job, fsp, onBytes);
+      hash = await copyInto(target, job, fsp, onBytes);
       await target.utimes(new Date(), new Date(job.mtimeMs));
       await target.sync();
     } finally {
       await target.close();
     }
-    if ((await hashFile(part, fsp)) !== expected) throw new Error('The copy differs from the original');
-    if (job.shiftMin) await correctTime(part, job, fsp, shiftDates!);
-    await publish(part, job.dst, fsp);
+    if ((await hashFile(part, fsp)) !== hash) throw new Error('The copy differs from the original');
+    if (isEdited(job)) {
+      await editCopy(part, job, fsp, shiftDates, writeLocation);
+      hash = await hashFile(part, fsp);
+    }
+    if (job.replaces) {
+      await checkReplaced(job, fsp); // editing a video can take minutes
+      await fsp.rename(part, job.dst);
+    } else await publish(part, job.dst, fsp);
   } catch (err) {
     // `part` was created by this very call: 'wx' refuses existing files.
     await fsp.unlink(part).catch(() => {});
-    if (job.shiftMin) await fsp.unlink(exiftoolTempOf(job)).catch(() => {});
+    if (isEdited(job)) await fsp.unlink(exiftoolTempOf(job)).catch(() => {});
     throw err;
   }
   // Only files on this list are ever purged. A crash before this line leaves one file too many, never one too few.
   if (job.dest === 'rejects') await listReject(job.dst, today, fsp);
   await syncFolder(folder, fsp);
-  return 'copied';
+  return { hash };
 }
 
-/** Changes the verified copy, never the original. shiftDates checks its own result. */
-async function correctTime(part: string, job: Job, fsp: Fsp, shiftDates: ShiftDates) {
-  await shiftDates(part, job.shiftMin!);
+/**
+ * An earlier copy is replaced only while it is still exactly the file this app wrote: what somebody changed, tagged or put there stays.
+ * Size and time alone do not tell, because editors can keep both.
+ */
+async function checkReplaced(job: Job, fsp: Fsp) {
+  const { size, mtimeMs, hash } = job.replaces!;
+  const changed = () => new Error(`The earlier copy was changed or is gone: ${job.dst}`);
+  const before = await unlessMissing(fsp.lstat(job.dst));
+  if (!before?.isFile() || before.size !== size || before.mtimeMs !== mtimeMs || (await isSameFile(job.src, job.dst, fsp)) || (await hasFinderMarks(job.dst))) throw changed();
+  // Last, so that nothing but the rename follows. The change time also tells of a tag that was given while the file was read.
+  if ((await hashFile(job.dst, fsp, undefined, (st) => { if (st.ctimeMs !== before.ctimeMs) throw changed(); })) !== hash) throw changed();
+}
+
+/** Changes the verified copy, never the original. Both functions check their own result. */
+async function editCopy(part: string, job: Job, fsp: Fsp, shiftDates?: ShiftDates, writeLocation?: WriteLocation) {
+  if (job.shiftMin) await shiftDates!(part, job.shiftMin);
+  if (job.location) {
+    if (!writeLocation) throw new Error('locationUnavailable');
+    await writeLocation(part, job.location);
+  }
   const handle = await fsp.open(part, 'r+'); // the file was replaced, so it has to be synced again
   try {
-    await handle.utimes(new Date(), new Date(job.correctedTime!));
+    await handle.utimes(new Date(), new Date(job.shiftMin ? job.correctedTime! : job.mtimeMs));
     await handle.sync();
   } finally {
     await handle.close();

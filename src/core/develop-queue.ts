@@ -13,7 +13,7 @@ const KINDS: Kind[] = ['file', 'preview', 'detail']; // in the order they are ca
 const SUPERSEDED = { superseded: true } as const;
 export type Superseded = typeof SUPERSEDED;
 /** Errors that concern one photo only: the next photo may be tried. */
-const PHOTO_ERRORS = new Set<DevelopErrorCode>(['raf', 'photo', 'refused', 'time']);
+const PHOTO_ERRORS = new Set<DevelopErrorCode>(['raf', 'photo', 'refused', 'time', 'location']);
 
 class CameraError extends Error {
   code!: DevelopErrorCode;

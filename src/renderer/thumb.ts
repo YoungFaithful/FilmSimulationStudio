@@ -6,6 +6,7 @@ import { h, type Child } from './dom.js';
 import { formatShift } from './format.js';
 import { t } from './i18n.js';
 import { icon, type IconName } from './icons.js';
+import { locationStatus } from './location.js';
 import { aspectOf, hasStep, imageUrl, isBackedUp, isSelected, isStaged, markOf, state, typeLabel, type PagePhoto } from './state.js';
 import { rawIsUsual, rawNote } from './visible.js';
 import { lookLabel } from './versions.js';
@@ -28,6 +29,7 @@ export type Status = [icon: IconName, text: string, count?: number];
 export const statusOf = (photo: PagePhoto) => [
   photo.versions.length > 0 && ['lab', `${t('chipDone')}: ${photo.versions.map((v) => lookLabel(v.look)).join(', ')}`, photo.versions.length],
   photo.shiftMin && ['clock', t('shifted', formatShift(photo.shiftMin))],
+  locationStatus(photo),
   isBackedUp(photo) && ['backUp', t('backedUp')],
   isStaged(photo) && ['cloud', t('staged')],
 ].filter(Boolean) as Status[];

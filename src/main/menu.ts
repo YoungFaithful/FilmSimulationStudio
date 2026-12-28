@@ -35,15 +35,22 @@ const COMMANDS: Record<CommandName, { accelerator?: string; key?: string; checkb
   developPhoto: { accelerator: 'CmdOrCtrl+E' },
   developSelection: { accelerator: 'CmdOrCtrl+Shift+E' },
   shift: { key: 'T' },
+  locationSet: {},
+  locationCopy: {},
+  locationPaste: {},
+  locationRemove: {},
+  locationReset: {},
+  noLocation: { checkbox: true },
   share: {},
   reveal: { accelerator: 'CmdOrCtrl+Shift+R' },
   areaSelect: { accelerator: 'CmdOrCtrl+1', checkbox: true },
   areaLab: { accelerator: 'CmdOrCtrl+2', checkbox: true },
-  areaCamera: { accelerator: 'CmdOrCtrl+3', checkbox: true },
+  areaCamera: { accelerator: 'CmdOrCtrl+5', checkbox: true },
   grid: { key: 'Esc' },
   single: { key: '↩' },
   info: { key: 'I', checkbox: true },
-  recipes: { key: 'R', checkbox: true },
+  recipes: { accelerator: 'CmdOrCtrl+3', checkbox: true },
+  adjust: { accelerator: 'CmdOrCtrl+4', checkbox: true },
   library: { key: 'L', step: 'develop' },
   previous: { key: '←' },
   next: { key: '→' },
@@ -81,6 +88,11 @@ function createMenus({ window, strings, send, flow }: { window: BrowserWindow; s
   }
   const items = (...names: MenuEntry[]) => names.map((name) => item(name));
 
+  const LOCATION: MenuEntry[] = ['locationSet', 'locationCopy', 'locationPaste', 'locationRemove', 'locationReset'];
+  /** Together in one submenu, wherever they are offered. A context menu has only what is possible for its photos. */
+  const locationMenu = (popup = false): MenuItemConstructorOptions[] =>
+    [{ label: strings.location, submenu: LOCATION.filter((name) => !popup || state.enabled.has(name as CommandName)).map((name) => item(name, popup)) }];
+
   function build() {
     bar = Menu.buildFromTemplate([
       ...(process.platform === 'darwin' ? [{ role: 'appMenu' } as const] : []),
@@ -98,11 +110,11 @@ function createMenus({ window, strings, send, flow }: { window: BrowserWindow; s
           ...items('-', 'selectAll', 'selectNone', 'toggleSelect', '-', 'copyLook', 'pasteLook', 'saveLook', 'resetLook'),
         ],
       },
-      { label: strings.photo, submenu: items('drop', 'keepRaw', '-', 'develop', 'developPhoto', 'developSelection', '-', 'shift', 'share', 'reveal') },
+      { label: strings.photo, submenu: items('drop', 'keepRaw', '-', 'develop', 'developPhoto', 'developSelection', '-', 'shift').concat(locationMenu(), items('share', 'reveal')) },
       {
         label: strings.view,
         submenu: [
-          ...items('areaSelect', 'areaLab', 'areaCamera', '-', 'grid', 'single', 'info', '-', 'recipes', 'library', 'before', '-', 'previous', 'next', 'newest', 'oldest', '-',
+          ...items('areaSelect', 'areaLab', 'areaCamera', '-', 'grid', 'single', 'info', '-', 'recipes', 'adjust', 'library', 'before', 'noLocation', '-', 'previous', 'next', 'newest', 'oldest', '-',
             'zoomIn', 'zoomOut', 'zoomFit', 'zoomFull', '-'),
           { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as const]),
         ],
@@ -132,7 +144,7 @@ function createMenus({ window, strings, send, flow }: { window: BrowserWindow; s
     },
     /** A context menu at the pointer. */
     popup(names: MenuEntry[]) {
-      Menu.buildFromTemplate(names.map((name) => item(name, true))).popup({ window });
+      Menu.buildFromTemplate(names.flatMap((name) => (name === 'locationSet' ? locationMenu(true) : item(name, true)))).popup({ window });
     },
   };
 }

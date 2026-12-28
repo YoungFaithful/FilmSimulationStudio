@@ -4,6 +4,8 @@ import type { DragState } from '../shared/types.js';
 import { h, openDialog } from './dom.js';
 import { t } from './i18n.js';
 import { icon } from './icons.js';
+import { dragLocationChoice } from './location-online.js';
+import { mayHaveLocation } from './location-state.js';
 import { emit, state, type PagePhoto } from './state.js';
 
 const { ft } = window;
@@ -89,7 +91,7 @@ export function createTray(photosOf: () => PagePhoto[], isChosen: () => boolean 
   const line = h('span.tray-state');
   const dragged = () => photosOf().filter((photo) => hasPicture(photo) || (raw.checked && photo.raw));
   /** Changes with everything that leads to other copies. */
-  const keyOf = (photos: PagePhoto[]) => JSON.stringify([state.source?.scan, raw.checked, photos.map((p) => [p.id, p.versions[0]?.id, p.shiftMin])]);
+  const keyOf = (photos: PagePhoto[]) => JSON.stringify([state.source?.scan, raw.checked, state.settings.dragWithoutLocation, photos.map((p) => [p.id, p.versions[0]?.id, p.shiftMin, p.location])]);
   const explain = () => { if (!isExplained) openShare(photosOf()); };
   /** @param isNow the user is about to drag */
   const start = (isNow: boolean) => {
@@ -121,7 +123,7 @@ export function createTray(photosOf: () => PagePhoto[], isChosen: () => boolean 
       if (isPreparing) {
         start(true); // to hear how far it is
         notify(t(progress?.problem ? PROBLEM_TEXT[progress.problem][1] : 'trayWait'), progress?.problem ? 'reject' : '', 5000);
-      } else if (missing) notify(t('trayMissing', missing), 'reject', 5000);
+      } else if (missing) notify(t(state.settings.dragWithoutLocation ? 'trayNotCleaned' : 'trayMissing', missing), 'reject', 5000);
       else if (files) notify(t('trayDragging', files));
     },
   }, icon('dragOut'), h('span', null, title, line));
@@ -135,7 +137,7 @@ export function createTray(photosOf: () => PagePhoto[], isChosen: () => boolean 
     const count = list.length;
     const current = !usesOriginals() && count && wanted?.key === keyOf(list) && progress && progress.request === wanted.request ? progress : null;
     const isPreparing = Boolean(current && !current.problem && !isReady(current));
-    title.textContent = t('trayTitle', count);
+    title.textContent = count && !isExplained && state.mode !== 'grid' ? t('trayThis') : t('trayTitle', count); // elsewhere it is about the photo on the screen
     line.textContent = current?.problem ? t(PROBLEM_TEXT[current.problem][0]) : isPreparing ? t('trayPreparing', current!.done + current!.missing, current!.total)
       : count < photos.length ? t('trayLeftOut', photos.length - count) : '';
     line.hidden = !line.textContent;
@@ -164,17 +166,21 @@ export const originalsChoice = (box: HTMLInputElement) => h('label.choice', null
 /** How dragging works, with the handle itself: also the way there for someone who hid it. */
 export async function openShare(photos: PagePhoto[]) {
   const tray = createTray(() => photos, undefined, true);
-  const originals = h('input', { type: 'checkbox', checked: usesOriginals(), onchange: async () => {
-    await setDragOriginals(originals.checked);
-    originals.checked = usesOriginals();
+  const choices = h('div.choices');
+  /** One switches the other off. */
+  const drawChoices = () => {
+    choices.replaceChildren(...[
+      (state.settings.dragWithoutLocation || photos.some(mayHaveLocation)) && dragLocationChoice(drawChoices),
+      originalsChoice(h('input', { type: 'checkbox', checked: usesOriginals(), onchange: (e) => setDragOriginals(e.target.checked).then(drawChoices) })),
+    ].filter(Boolean) as HTMLElement[]);
     tray.update();
-  } });
+  };
   const dialog: HTMLDialogElement = h('dialog.sheet.explain', null,
     h('header', null, h('h2', null, t('shareTitle'))),
-    h('div.sheet-body', null, h('ol', null, t('shareSteps').map((step) => h('li', null, step))), tray.element, originalsChoice(originals), h('p.note', null, t('shareNote'))),
+    h('div.sheet-body', null, h('ol', null, t('shareSteps').map((step) => h('li', null, step))), tray.element, choices, h('p.note', null, t('shareNote'))),
     h('footer', null, h('button', { onclick: () => ft.openGooglePhotos() }, icon('cloud'), t('openGoogle')), h('button.primary', { onclick: () => dialog.close() }, t('gotIt'))));
   const closed = openDialog(dialog);
-  tray.update();
+  drawChoices();
   dialog.querySelector<HTMLElement>('footer .primary')!.focus();
   await closed;
   tray.dispose();

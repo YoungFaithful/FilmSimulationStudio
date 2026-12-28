@@ -15,6 +15,7 @@ import { formatShift } from './format.js';
 import { icon, type IconName } from './icons.js';
 import { belongsToControl } from './keys.js';
 import { setLocale, t } from './i18n.js';
+import { initLocation } from './location.js';
 import { closeLibrary, initLibrary, runExport, runImport } from './library.js';
 import { initLoupe, isInfoOpen, leaveZoom, toggleInfo, toggleZoom, zoomKey } from './loupe.js';
 import { askFlow, firstRun, openSettings } from './setup.js';
@@ -34,7 +35,7 @@ const FILTER_LABELS = {
   all: 'filterAll', rejected: 'filterRejected', raw: 'filterRaw', developed: 'filterDeveloped', video: 'filterVideo', new: 'filterNew',
 } as const;
 const LAB_MENU: MenuEntry[] = [
-  'developPhoto', 'developSelection', '-', 'copyLook', 'pasteLook', 'saveLook', 'resetLook', '-', 'toggleSelect', 'selectAll', 'selectNone', '-', 'recipes', 'before', 'reveal',
+  'developPhoto', 'developSelection', '-', 'copyLook', 'pasteLook', 'saveLook', 'resetLook', '-', 'toggleSelect', 'selectAll', 'selectNone', '-', 'recipes', 'adjust', 'before', 'reveal',
 ];
 
 let sources: Source[] = [];
@@ -107,7 +108,7 @@ function initAppBar() {
   };
   const select = tab('area-select', 'areaSelect', 'grid', t('areaSelect'), '⌘1');
   const lab = tab('area-lab', 'areaLab', 'lab', t('areaLab'), '⌘2');
-  const camera = tab('area-camera', 'areaCamera', 'camera', t('areaCamera'), '⌘3');
+  const camera = tab('area-camera', 'areaCamera', 'camera', t('areaCamera'), '⌘5');
   document.getElementById('appbar')!.append(
     h('div.appbar-left', null, sourceButton),
     h('nav.areas', null, select, lab, camera),
@@ -129,7 +130,7 @@ function initAppBar() {
 
 const toolbar = document.getElementById('toolbar')!;
 const sourceButton = h('button.quiet.source-button', { onclick: () => run('changeSource') });
-const chips = (Object.keys(FILTERS) as FilterName[]).map((name) => {
+const chips = (Object.keys(FILTER_LABELS) as (keyof typeof FILTER_LABELS)[]).map((name) => {
   const chip = h('button.filter', { onclick: () => setFilter(name) });
   chip.dataset.filter = name;
   return chip;
@@ -163,7 +164,7 @@ function drawToolbar() {
   const counts = Object.fromEntries((Object.keys(FILTERS) as FilterName[]).map((name) => [name, state.photos.filter(FILTERS[name]).length])) as Record<FilterName, number>;
   const shown = shownFilters(counts, state.filter, state.settings.flow);
   for (const chip of chips) {
-    const name = chip.dataset.filter as FilterName;
+    const name = chip.dataset.filter as keyof typeof FILTER_LABELS;
     chip.hidden = !shown.includes(name);
     chip.classList.toggle('active', state.filter === name);
     chip.ariaPressed = String(state.filter === name);
@@ -235,7 +236,7 @@ async function replayStep(action: () => Promise<boolean>, done: 'undone' | 'redo
   try {
     toast(t(await action() ? done : 'nothingToUndo'));
   } catch {
-    toast(t('shiftFailed'));
+    toast(t('undoFailed'));
   }
   drawToolbar();
 }
@@ -338,7 +339,7 @@ const COMMAND_KEYS: Record<string, CommandName> = {
   Backspace: 'drop', Delete: 'drop', r: 'keepRaw',
   x: 'drop', f: 'keepRaw', // the keys until 0.3.0
 };
-const LAB_KEYS: Record<string, CommandName> = { ArrowLeft: 'previous', ArrowRight: 'next', s: 'toggleSelect', l: 'library', r: 'recipes', z: 'zoomFull' };
+const LAB_KEYS: Record<string, CommandName> = { ArrowLeft: 'previous', ArrowRight: 'next', s: 'toggleSelect', l: 'library', z: 'zoomFull' };
 /** Single keys of a step the user has hidden do nothing. The menu still has these commands. */
 const COMMAND_STEPS: Partial<Record<CommandName, FlowStep>> = { drop: 'cull', keepRaw: 'cull', develop: 'develop', library: 'develop' };
 const isHidden = (name: CommandName) => !inLab() && Boolean(COMMAND_STEPS[name]) && !hasStep(COMMAND_STEPS[name]!);
@@ -352,7 +353,7 @@ function runKey(name: CommandName) {
 }
 
 /** Holding one of these down must not run through the card. */
-const ONCE: CommandName[] = ['drop', 'keepRaw', 'toggleSelect', 'recipes'];
+const ONCE: CommandName[] = ['drop', 'keepRaw', 'toggleSelect'];
 
 function onKey(event: KeyboardEvent) {
   if (document.querySelector('dialog[open]')) {
@@ -434,6 +435,7 @@ async function start() {
   initTimeShift((count, minutes) => {
     if (count) toast(minutes ? t('shiftDone', count, formatShift(minutes)) : t('shiftCleared'), '', UNDO_MS, { label: t('kUndo'), run: () => run('undo') });
   }, () => toast(t('shiftFailed')));
+  initLocation(toast);
   initFinish(({ ejected }) => (ejected ? showWelcome() : openSource(state.source!.root)));
   const drawActionBar = initActionBar();
   for (const event of ['photos', 'view', 'marks', 'versions', 'settings'] as const) on(event, drawToolbar);

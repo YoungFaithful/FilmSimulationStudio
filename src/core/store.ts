@@ -4,6 +4,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { cleanEdit, editKey, type LocationEdit } from './location.mjs';
 import { createLooks } from './looks.js';
 import { wallClockToTime } from './wall-clock.js';
 import type { Dest, History, Mark, MarkChange, Marks, Meta, SavedLook, Settings } from '../shared/types.js';
@@ -20,13 +21,22 @@ export interface CopyRecord {
   size: number;
   /** Minutes by which the dates inside the copy were corrected. */
   shiftMin: number;
+  /** The location that was written into it, as editKey(). Missing when it has that of the original. */
+  location?: string;
+  /** Modification time of the copy. Missing when the file was there before, so that it may not be ours, and up to 0.4.0. */
+  mtimeMs?: number;
+  /** SHA-256 of the finished copy, with everything that was written into it. Missing like `mtimeMs`. */
+  hash?: string;
 }
+/** A record that turned out to be older than the copy: the app stopped before it could note a replacement. */
+export interface CopyRepair { dest: Dest; key: string; name: string; was: CopyRecord; now: CopyRecord }
 /** [dest][key][file name on the source] */
 export type Copies = Partial<Record<Dest, Record<string, Record<string, CopyRecord>>>>;
 /** A picture developed from a photo and saved on this computer. */
-export interface DevelopedRecord { path: string; size: number; mtimeMs: number; look: string }
+export interface DevelopedRecord { path: string; size: number; mtimeMs: number; look: string; /** See PhotoFile. */ writtenLocation?: string | undefined }
 /** Name, size and time of a file; the folder does not matter, because a card can be mounted elsewhere. */
 type FileIdentity = Pick<PhotoFile, 'name' | 'size' | 'mtimeMs'>;
+type VersionRecord = FileIdentity & Pick<PhotoFile, 'writtenLocation'>;
 
 /** Values per source folder and photo. */
 type PerRoot<T> = Record<string, Record<string, T>>;
@@ -46,26 +56,30 @@ type Files = [
   metaCache: JsonFile<Record<string, Meta>>,
   looks: JsonFile<{ looks?: SavedLook[]; unreadable?: unknown[] | undefined }>,
   developed: JsonFile<Record<string, DevelopedRecord[]>>,
-  versions: JsonFile<Record<string, FileIdentity[]>>,
+  versions: JsonFile<Record<string, VersionRecord[]>>,
   leftovers: JsonFile<{ files?: Leftover[] }>,
+  locations: JsonFile<PerRoot<LocationEdit>>,
 ];
 export type Store = ReturnType<typeof createStore>;
 
 const WRITE_DELAY_MS = 200;
 const MARK_FLAGS: (keyof Mark)[] = ['reject', 'keep', 'raw', 'edit']; // 'edit' is no longer set (until 0.2.0: hand-off to X RAW Studio), but still protects the RAW
 
-type CopyToRecord = Pick<CopiedJob, 'dest' | 'key' | 'name' | 'dst' | 'size' | 'mtimeMs' | 'copySize' | 'shiftMin'>;
+type CopyToRecord = Pick<CopiedJob, 'dest' | 'key' | 'name' | 'dst' | 'size' | 'mtimeMs' | 'copySize' | 'copyMtimeMs' | 'copyHash' | 'shiftMin' | 'location'>;
 
 function createStore(dir: string) {
   fs.mkdirSync(dir, { recursive: true });
   const damaged: Record<string, string> = {};
   const open = (name: string) => jsonFile(path.join(dir, `${name}.json`), (keptAs) => { damaged[name] = keptAs; });
-  const files = ['settings', 'marks', 'history', 'shifts', 'copies', 'meta-cache', 'looks', 'developed', 'versions', 'leftovers'].map(open) as Files;
-  const [settings, marks, history, shifts, copies, metaCache, looks, developed, versions, leftovers] = files;
+  const files = ['settings', 'marks', 'history', 'shifts', 'copies', 'meta-cache', 'looks', 'developed', 'versions', 'leftovers', 'locations'].map(open) as Files;
+  const [settings, marks, history, shifts, copies, metaCache, looks, developed, versions, leftovers, locations] = files;
   refreshTimes(metaCache.data);
   dropFlatFormat(marks);
   dropFlatFormat(shifts);
+  dropFlatFormat(locations);
 
+  const versionRecord = (file: FileIdentity, raw: FileIdentity) => listOf(versions.data[identityOf(raw)])
+    .find((v) => v?.name === file.name && v.size === file.size && v.mtimeMs === file.mtimeMs);
   const store = {
     ...createLooks(looks),
 
@@ -103,10 +117,16 @@ function createStore(dir: string) {
      * original, so later plans cannot recognise it by its content and look it up here.
      * @param job as passed to onCopied by runPlan()
      */
-    addCopy({ dest, key, name, dst, size, mtimeMs, copySize, shiftMin = 0 }: CopyToRecord) {
+    addCopy({ dest, key, name, dst, size, mtimeMs, copySize, copyMtimeMs, copyHash, shiftMin = 0, location }: CopyToRecord) {
       store.addHistory(dest, key, [name]);
       const byKey = (copies.data[dest] ??= {});
-      (byKey[key] ??= {})[name] = { dst, sourceSize: size, sourceMtimeMs: mtimeMs, size: copySize, shiftMin };
+      (byKey[key] ??= {})[name] = { dst, sourceSize: size, sourceMtimeMs: mtimeMs, size: copySize, shiftMin, ...(location && { location: editKey(location) }), ...(copyMtimeMs !== undefined && { mtimeMs: copyMtimeMs }), ...(copyHash && { hash: copyHash }) };
+      copies.changed();
+    },
+    /** From buildPlan(). A record that changed since then is newer and stays. */
+    repairCopy({ dest, key, name, was, now }: CopyRepair) {
+      if (JSON.stringify(store.copyOf(dest, key, name)) !== JSON.stringify(was)) return;
+      copies.data[dest]![key]![name] = now;
       copies.changed();
     },
     getCopies: () => structuredClone(copies.data),
@@ -115,20 +135,21 @@ function createStore(dir: string) {
 
     /** What was developed from a photo and saved on this computer. */
     getDeveloped: (key: string) => listOf(developed.data[key]).filter(isDevelopedRecord),
-    addDeveloped(key: string, { path: file, size, mtimeMs, look }: DevelopedRecord) {
+    addDeveloped(key: string, { path: file, size, mtimeMs, look, writtenLocation }: DevelopedRecord) {
       const others = store.getDeveloped(key).filter((d) => d.path !== file);
-      developed.data[key] = [...others, { path: file, size, mtimeMs, look }];
+      developed.data[key] = [...others, { path: file, size, mtimeMs, look, ...(writtenLocation !== undefined && { writtenLocation }) }];
       developed.changed();
     },
 
     /** Notes that this app put `file` next to the RAW it was developed from. Nothing else makes a file a version of a photo. */
-    addVersion(raw: FileIdentity, { name, size, mtimeMs }: FileIdentity) {
+    addVersion(raw: FileIdentity, { name, size, mtimeMs, writtenLocation }: VersionRecord) {
       const id = identityOf(raw);
-      versions.data[id] = [...listOf(versions.data[id]).filter((v) => v?.name !== name), { name, size, mtimeMs }];
+      versions.data[id] = [...listOf(versions.data[id]).filter((v) => v?.name !== name), { name, size, mtimeMs, ...(writtenLocation !== undefined && { writtenLocation }) }];
       versions.changed();
     },
-    isOwnVersion: (file: FileIdentity, raw: FileIdentity) => listOf(versions.data[identityOf(raw)])
-      .some((v) => v?.name === file.name && v.size === file.size && v.mtimeMs === file.mtimeMs),
+    isOwnVersion: (file: FileIdentity, raw: FileIdentity) => Boolean(versionRecord(file, raw)),
+    /** The location that was written into a picture next to its RAW, see PhotoFile. */
+    writtenLocationOf: (file: FileIdentity, raw: FileIdentity) => textOf(versionRecord(file, raw)?.writtenLocation),
 
     /** Files that are being created on a source; see save-beside.ts. */
     journal: {
@@ -156,6 +177,23 @@ function createStore(dir: string) {
       patchRoot(shifts, root, changes.map(({ key, minutes }) => [key, minutes]));
     },
 
+    /** Changed and removed locations by photo key, in one source folder. */
+    getLocations: (root: string): Record<string, LocationEdit> => Object.fromEntries(Object.entries(locations.data[root] ?? {})
+      .flatMap(([key, value]) => { const edit = cleanEdit(value); return edit ? [[key, edit]] : []; })),
+    /** @param root source folder @param edit null clears */
+    setLocations(root: string, keys: string[], edit: LocationEdit | null) {
+      store.changeLocations(root, keys.map((key) => ({ key, edit })));
+    },
+    /** The same with an edit for each photo: all of them or, when one is no location, none. */
+    changeLocations(root: string, changes: { key: string; edit: LocationEdit | null }[]) {
+      const clean = changes.map(({ key, edit }): [string, LocationEdit | null] => {
+        const checked = cleanEdit(edit);
+        if (edit && !checked) throw new TypeError('Not a location');
+        return [key, checked];
+      });
+      patchRoot(locations, root, clean);
+    },
+
     /** By photo key. The live object, not a copy: treat as read-only. */
     getMetaCache: () => metaCache.data,
     putMeta(key: string, meta: Meta) {
@@ -181,6 +219,7 @@ function refreshTimes(cache: Record<string, Meta>) {
 
 // These stores decide what belongs to a photo and what may be removed, so nothing in them is taken for granted.
 const listOf = <T>(value: T[] | undefined): T[] => (Array.isArray(value) ? value : []);
+const textOf = (value: unknown) => (typeof value === 'string' ? value : undefined);
 const isDevelopedRecord = (r: DevelopedRecord) => typeof r?.path === 'string' && path.isAbsolute(r.path) && Number.isFinite(r.size) && Number.isFinite(r.mtimeMs);
 const isLeftover = (e: Leftover) => typeof e?.path === 'string' && !path.isAbsolute(e.path) && typeof e.root === 'string' && path.isAbsolute(e.root)
   && Number.isFinite(e.size) && Number.isFinite(e.since) && typeof e.original?.name === 'string' && path.basename(e.original.name) === e.original.name && Number.isFinite(e.original.size) && Number.isFinite(e.original.mtimeMs);

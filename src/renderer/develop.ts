@@ -10,7 +10,7 @@ import { h, onDrag, openDialog, type Child, type Props } from './dom.js';
 import { createTray, type Toast, type Tray } from './drag-tray.js';
 import { canister } from './films.js';
 import { changeFolder, shortPath } from './finish.js';
-import { exposureLine } from './format.js';
+import { exposureLine, hotkey } from './format.js';
 import { t } from './i18n.js';
 import { icon, type IconName } from './icons.js';
 import { lookSheet, settingName, type GroupName, type LibraryEntry } from './look-text.js';
@@ -151,8 +151,8 @@ export function initDevelop(options: { toast: Toast }) {
     title: t('beforeHint'), onpointerdown: () => showBefore(true), onpointerup: release, onpointerleave: release, onpointercancel: release,
   }, t('before'));
   const tab = (sign: IconName, label: string, hint: string, isRecipes: boolean) =>
-    h('button', { title: hint, onclick: () => { if (state.settings.recipePanel !== isRecipes) run('recipes'); } }, icon(sign), label);
-  recipesButton = tab('recipes', t('library'), `${t('recipesHint')} (R)`, true);
+    h('button', { title: `${hint} (${hotkey(isRecipes ? '⌘3' : '⌘4')})`, onclick: () => run(isRecipes ? 'recipes' : 'adjust') }, icon(sign), label);
+  recipesButton = tab('recipes', t('library'), t('recipesHint'), true);
   adjustButton = tab('adjust', t('adjust'), t('adjustHint'), false);
   lookButtons.append(h('button.quiet', { title: t('resetAllHint'), onclick: () => replaceLook({}) }, icon('reset'), t('resetAll')), h('button.quiet', { onclick: saveCurrentLook }, icon('save'), t('saveLook')));
   recipeList = createRecipeList({ onPick: (look, entry) => applyLook(look, entry, { quiet: true }), onLibrary: () => setMode('library') });
@@ -212,7 +212,8 @@ export function initDevelop(options: { toast: Toast }) {
   }, true);
   defineCommands({
     develop: { when: () => state.mode !== 'develop' && state.view.some((p) => p.raw), run: openLab },
-    recipes: { when: () => state.mode === 'develop', isOn: () => state.settings.recipePanel, run: toggleRecipes },
+    recipes: { when: () => state.mode === 'develop', isOn: () => state.settings.recipePanel, run: () => showRecipes(true) },
+    adjust: { when: () => state.mode === 'develop', isOn: () => !state.settings.recipePanel, run: () => showRecipes(false) },
     before: { when: () => state.mode === 'develop' && Boolean(photo), isOn: () => showsBefore, run: () => showBefore(!showsBefore) },
     developPhoto: { when: isReady, run: developCurrent },
     developSelection: { when: () => isReady() && selected().length > 0, run: openBatch },
@@ -242,10 +243,12 @@ async function loadLooks() {
   recipeList.setEntries(looks, recipes);
 }
 
-async function toggleRecipes() {
-  state.settings.recipePanel = !state.settings.recipePanel;
+/** The two sides of the panel. @param value false: the single settings */
+async function showRecipes(value: boolean) {
+  if (state.settings.recipePanel === value) return;
+  state.settings.recipePanel = value;
   drawRecipes();
-  await ft.setSettings({ recipePanel: state.settings.recipePanel });
+  await ft.setSettings({ recipePanel: value });
 }
 
 function toggleDetail() {
@@ -538,7 +541,7 @@ function drawResult() {
       h('button', { onclick: () => { result.isShown = false; drawResult(); drawPicture(); } }, t('continueEditing'))));
 }
 
-const keptText = ({ isTimeProblem }: UnsavedPicture) => t(isTimeProblem ? 'keptTimeText' : 'keptText');
+const keptText = ({ isTimeProblem, isLocationProblem }: UnsavedPicture) => t(isTimeProblem ? 'keptTimeText' : isLocationProblem ? 'keptLocationText' : 'keptText');
 
 /** Nothing is lost when neither the card nor the folder took the picture. */
 function drawKept(picture: UnsavedPicture) {
@@ -549,7 +552,7 @@ function drawKept(picture: UnsavedPicture) {
 
 /** @param then gets what became of the picture, '' when it still waits */
 function keptButtons(picture: UnsavedPicture, then: (outcome: string) => void = () => {}) {
-  const save = h('button.primary', { onclick: () => saveKept(picture).then(then) }, icon('save'), t(picture.isTimeProblem ? 'saveUncorrected' : 'saveAs'));
+  const save = h('button.primary', { onclick: () => saveKept(picture).then(then) }, icon('save'), t(picture.isTimeProblem || picture.isLocationProblem ? 'saveUncorrected' : 'saveAs'));
   let isSure = false;
   const discard: HTMLButtonElement = h('button', { onclick: async () => {
     if (!isSure) {
@@ -577,12 +580,13 @@ export function keptItem({ token, name }: UnsavedPicture) {
 
 /** @returns the message about the new file, '' when it was not saved */
 async function saveKept(picture: UnsavedPicture) {
-  const { token, isTimeProblem } = picture;
-  const answer = await ft.developSaveAs(token, isTimeProblem).catch((error: Error) => ({ error: { code: 'unknown', reason: error.message }, file: undefined }));
+  const { token, isTimeProblem, isLocationProblem } = picture;
+  const answer = await ft.developSaveAs(token, Boolean(isTimeProblem || isLocationProblem)).catch((error: Error) => ({ error: { code: 'unknown', reason: error.message }, file: undefined }));
   if (answer?.error) {
     toast(`${t('developFailed')}: ${problemTextOf(answer.error as DevelopError)}`, 'reject', 6000);
-    if (answer.error.code !== 'time') return '';
-    picture.isTimeProblem = true; // from now on without the correction
+    if (answer.error.code !== 'time' && answer.error.code !== 'location') return '';
+    picture.isTimeProblem = answer.error.code === 'time';
+    picture.isLocationProblem = answer.error.code === 'location'; // from now on without the correction
     emit('unsaved');
   }
   if (!answer?.file) return '';

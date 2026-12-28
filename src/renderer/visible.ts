@@ -19,7 +19,7 @@ export function shownFilters(counts: Record<FilterName, number>, active: FilterN
   return useful.length ? ['all', ...useful] : [];
 }
 
-export type BarAction = 'drop' | 'keepRaw' | 'drag' | 'finish' | 'develop';
+export type BarAction = 'drop' | 'keepRaw' | 'pasteLocation' | 'drag' | 'finish' | 'develop';
 export interface BarContent { /** In the order of the bar. */ actions: BarAction[]; /** The one filled button. */ primary: 'develop' | 'finish' | null }
 
 /**
@@ -29,8 +29,9 @@ export interface BarContent { /** In the order of the bar. */ actions: BarAction
  * @param photos what the actions would be about: the selection, or the photo on the screen; none in the overview without a selection
  * @param keepsPlace offers what needs a RAW file for a photo without one too: while walking through the photos the buttons must not move
  * @param canDevelop whether this computer can develop; elsewhere the lab only explains that it needs a Mac
+ * @param canPaste a location was copied that these photos do not have yet
  */
-export function barContent(photos: Pick<PhotoLite, 'image' | 'raw'>[], flow: Flow | null, keepsPlace = false, canDevelop = true): BarContent {
+export function barContent(photos: Pick<PhotoLite, 'image' | 'raw'>[], flow: Flow | null, keepsPlace = false, canDevelop = true, canPaste = false): BarContent {
   const isAbout = photos.length > 0;
   const hasRaw = photos.some((p) => p.raw);
   const develop: BarAction | false = isAbout && has(flow, 'develop') && (keepsPlace || hasRaw) && 'develop';
@@ -40,6 +41,7 @@ export function barContent(photos: Pick<PhotoLite, 'image' | 'raw'>[], flow: Flo
     isAbout && has(flow, 'cull') && 'drop',
     // The mark decides what is backed up. A photo that is only a RAW file is backed up anyway.
     isAbout && has(flow, 'cull') && has(flow, 'backup') && (keepsPlace || photos.some(hasExtraRaw)) && 'keepRaw',
+    isAbout && canPaste && 'pasteLocation',
     isAbout && has(flow, 'share') && 'drag',
     ...(canDevelop ? [finish, develop] : [develop, finish]),
   ];

@@ -50,6 +50,12 @@ test('with photos the bar offers what fits them, and one filled button', async (
   assert.deepEqual(barContent([both], null).actions, barContent([both], ALL).actions, 'not asked yet: everything');
 });
 
+test('a copied location can be pasted from the bar, with a selection only', async () => {
+  const { barContent } = await load();
+  assert.deepEqual(barContent([both], ALL, false, true, true).actions, ['drop', 'keepRaw', 'pasteLocation', 'drag', 'finish', 'develop']);
+  assert.deepEqual(barContent([], ALL, false, true, true).actions, ['finish']);
+});
+
 test('where the camera cannot develop, backing up is the next step', async () => {
   const { barContent } = await load();
   assert.deepEqual(barContent([both], ALL, false, false), { actions: ['drop', 'keepRaw', 'drag', 'develop', 'finish'], primary: 'finish' });

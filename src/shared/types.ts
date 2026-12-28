@@ -2,6 +2,7 @@
  * The words of this app as types: photos, marks, plans, settings, looks, camera events. Types only, so that the main process,
  * the preload script and the page can all use this file. What only the core knows (paths, for example) is in `src/core`.
  */
+import type { Location, LocationEdit } from '../core/location.mjs';
 import type { Look, SettingKey } from '../core/look.mjs';
 import type { SlotField } from '../core/slots.mjs';
 
@@ -67,6 +68,10 @@ export interface Meta {
   driveMode?: string;
   /** Position within a burst, 0 = no burst. */
   sequence?: number;
+  /** Where the photo was taken; `null`: the file does not say. Missing in what earlier versions read. */
+  location?: Location | null;
+  /** Name of the place, when the file itself carries one. */
+  place?: string;
 }
 
 /** Where a developed picture is: next to the original, or in the folder on this computer. */
@@ -80,7 +85,20 @@ export interface VersionLite {
   place: DevelopPlace;
   /** Whether the backup has exactly this picture. Always false for pictures on this computer, which are never part of a run. */
   isBackedUp: boolean;
+  /** The edit of the location that is in this file, as editKey(); '' when none was written into it. */
+  writtenLocation: string;
 }
+
+/** Why there is no map, place or name. `off`: the user has not agreed. `throttled`: asked too often, later again. `blocked`: the service refuses this app. */
+export type MapsProblem = 'off' | 'network' | 'throttled' | 'blocked' | 'notFound' | 'cancelled' | 'timeout' | 'failed'
+  /** Switched off by the project, see map-services.json in the repository. */
+  | 'tilesDisabled' | 'searchDisabled' | 'reverseDisabled';
+export type MapAnswer<Result> = (Result & { problem?: never; message?: never }) | ({ [Key in keyof Result]?: never } & { problem: MapsProblem; /** From the project, why. */ message?: string });
+/** Own servers of the user instead of those of OpenStreetMap, which are `null`. */
+export interface MapHosts { tiles: string | null; places: string | null }
+/** Where in the page a map is shown. */
+export type MapSlot = 'details' | 'picker';
+export interface FoundPlace { name: string; /** Address. */ detail: string; location: Location }
 
 /** A photo as the page sees it, see "Data shapes" in docs/ARCHITECTURE.md. */
 export interface PhotoLite {
@@ -93,6 +111,8 @@ export interface PhotoLite {
   time: number;
   /** Correction of the camera clock in minutes, 0 when none. */
   shiftMin: number;
+  /** What the photographer decided about the location; `null`: nothing. */
+  location: LocationEdit | null;
   size: number;
   /** Extension of the picture in upper case. */
   image: string | null;
@@ -151,6 +171,12 @@ export interface Settings extends DestFolders {
   dragOriginals: boolean;
   /** The warning about that was read. */
   dragOriginalsWarned?: boolean;
+  /** Copies for dragging carry no location. Excludes `dragOriginals`. */
+  dragWithoutLocation?: boolean;
+  /** Maps and place search from OpenStreetMap. Missing until the user was asked; nothing is sent then. */
+  openStreetMap?: boolean;
+  /** Also names for the locations of photos, which sends their coordinates. Off unless switched on. */
+  placeNames?: boolean;
   tourDone?: boolean;
   /** `null` until the user was asked. */
   flow: Flow | null;
@@ -175,7 +201,7 @@ export interface DragState {
 // ---- Plan and run ------------------------------------------------------------------------------------------------
 
 export type PlanOptionName =
-  'backup' | 'upload' | 'del' | 'delUnmarkedRaw' | 'keepRejects' | 'uploadVideos' | 'backupVideos' | 'uploadAsHeic';
+  'backup' | 'upload' | 'del' | 'delUnmarkedRaw' | 'keepRejects' | 'uploadVideos' | 'backupVideos' | 'uploadAsHeic' | 'uploadWithoutLocation' | 'refreshUploads';
 /** What the user ticked in the summary; missing means no. */
 export type PlanOptions = Partial<Record<PlanOptionName, boolean>>;
 
@@ -200,6 +226,16 @@ export interface PlanSummary extends Record<Dest, DestSummary> {
   del: { photos: number; files: number; bytes: number };
   /** Copies that this run corrects, and earlier ones made with another correction. */
   shifted: { photos: number; files: number; outdated: number };
+  /** The same for changed and removed locations. Copies are `outdated` also when they have a location and should have none. */
+  located: {
+    photos: number; files: number; outdated: number;
+    /** Uploaded before with another location, but the copy is still in the upload folder: `refreshUploads` replaces it. */
+    refreshable: number;
+    /** Of the outdated ones: those that have left the upload folder, so that only Google Photos can correct them. */
+    left: number;
+    /** Copies of developed pictures that get no location, because the original cannot be read and so nobody knows what it says today. */
+    lost: number;
+  };
   /** Photos that get a copy because they have developed pictures, although `keepRejects` is off. */
   keptDeveloped: number;
   warnings: PlanWarning[];
@@ -243,7 +279,7 @@ export type DevelopErrorCode =
   | 'apps' | 'busy' | 'noCamera' | 'severalCameras' | 'open' | 'model' | 'firmware' | 'mode' | 'raf' | 'photo' | 'disk' | 'refused' | 'timeout' | 'camera' | 'lost'
   | 'leftover' | 'rejected' | 'result'
   | 'slotChanged' | 'slotPointer' | 'slotRefused' | 'slotDiffers' | 'slotRestart'
-  | 'space' | 'folder' | 'save' | 'time' | 'helper' | 'platform' | 'screenshot';
+  | 'space' | 'folder' | 'save' | 'time' | 'location' | 'helper' | 'platform' | 'screenshot';
 
 /** Errors reach the page as data. Any other error of the system passes its own code on. */
 export interface DevelopError {

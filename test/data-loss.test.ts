@@ -38,7 +38,7 @@ async function setUp(t: TestContext, files: string[]) {
     const found = await scan();
     return buildPlan({ root, photos: found, settings, options, marks: store.getMarks(root), history: store.getHistory(), copies: store.getCopies(), shifts: store.getShifts(root) });
   };
-  const run = async (options: PlanOptions) => runPlan(await plan(options), { root, allowDelete: true, onCopied: (job) => store.addCopy(job), shiftDates: async (file) => fs.appendFile(file, ' shifted') });
+  const run = async (options: PlanOptions) => runPlan(await plan(options), { root, allowDelete: true, onCopied: (job) => store.addCopy(job), writeLocation: async () => {}, shiftDates: async (file) => fs.appendFile(file, ' shifted') });
   return { base, root, settings, store, photos, save, scan, plan, run };
 }
 

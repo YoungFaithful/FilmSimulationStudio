@@ -43,6 +43,7 @@ export function openFinish({ withUpload = false } = {}) {
     // What gets deleted is decided anew every time and never remembered.
     del: state.photos.some((p) => decisionOf(markOf(p)) === 'dropped'),
     delUnmarkedRaw: false,
+    refreshUploads: false,
     ...hidden(),
     ...(withUpload && { upload: true }),
   };
@@ -66,8 +67,8 @@ async function refresh(note = '') {
 
 function setOption(name: PlanOptionName, value: boolean) {
   options = { ...options, [name]: value };
-  if (name !== 'del' && name !== 'delUnmarkedRaw') {
-    const { del, delUnmarkedRaw, ...chosen } = options;
+  if (name !== 'del' && name !== 'delUnmarkedRaw' && name !== 'refreshUploads') {
+    const { del, delUnmarkedRaw, refreshUploads, ...chosen } = options;
     const remembered = { ...chosen, ...(!hasStep('share') && { upload: state.settings.finishOptions?.upload !== false }) };
     state.settings.finishOptions = remembered;
     window.ft.setSettings({ finishOptions: remembered });
@@ -168,8 +169,13 @@ function renderSummary(note = '') {
       note && warning(note),
       summary?.shifted.photos! > 0 && h('p.shift-line', null, icon('clock'), t('shiftSummary', summary!.shifted.photos)),
       summary?.shifted.outdated! > 0 && h('p.shift-line', null, icon('clock'), t('shiftOutdated', summary!.shifted.outdated)),
+      summary?.located.photos! > 0 && h('p.shift-line', null, icon('pin'), t('locationSummary', summary!.located.photos)),
+      summary?.located.outdated! > 0 && h('p.shift-line', null, icon('pin'), t('locationOutdated', summary!.located.outdated)),
+      summary?.located.lost! > 0 && h('p.shift-line', null, icon('warn'), t('locationLost', summary!.located.lost)),
+      summary?.located.left! > 0 && h('p.shift-line', null, icon('warn'), t('locationLeft', summary!.located.left)),
       copyStep('backup', t('stepBackup'), 'backupDir', [hasVideo && check('backupVideos', t('includeVideos')), rawsLeft() > 0 && h('p.note', null, t('rawsNotCopied', rawsLeft()))]),
-      hasUpload && copyStep('upload', t('stepUpload'), 'uploadDir', [hasVideo && check('uploadVideos', t('includeVideos')), check('uploadAsHeic', t('asHeic'), '', t('asHeicHint'))]),
+      hasUpload && copyStep('upload', t('stepUpload'), 'uploadDir', [hasVideo && check('uploadVideos', t('includeVideos')), check('uploadAsHeic', t('asHeic'), '', t('asHeicHint')), check('uploadWithoutLocation', t('uploadWithoutLocation')), h('p.note', null, t('videoTracks')),
+        summary?.located.refreshable! > 0 && check('refreshUploads', t('refreshUploads', summary!.located.refreshable), '', t('refreshUploadsHint'))]),
       deleteStep(),
       summary?.warnings.map((w) => warning(problemText(w)))),
     h('footer', null, h('p.note', null, summary ? (state.view.length < state.photos.length ? t('hiddenNote') : '') : note ? '' : t('calculating')), goButton, cancel));

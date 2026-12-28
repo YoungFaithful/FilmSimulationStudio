@@ -16,6 +16,7 @@ test('German and English have the same texts', async () => {
   for (const [file, { de, en }] of Object.entries({
     'i18n-develop.js': await import('../src/renderer/i18n-develop.js'), 'i18n-flow.js': await import('../src/renderer/i18n-flow.js'),
     'i18n-camera.js': await import('../src/renderer/i18n-camera.js'),
+    'i18n-location.js': await import('../src/renderer/i18n-location.js'),
   })) {
     assert.deepEqual(shape(de), shape(en), file);
   }
@@ -45,6 +46,17 @@ test('every text the page asks for exists, and every command has a name in the m
   }
 });
 
+test('one key or shortcut means one thing', () => {
+  const menu = readFileSync(path.join(SOURCES, 'main/menu.ts'), 'utf8');
+  const table = menu.slice(menu.indexOf('const COMMANDS'), menu.indexOf('const isCommand'));
+  const keys = [...table.matchAll(/(?:accelerator|key): '([^']+)'/g)].map((m) => m[1]!);
+  assert.ok(keys.length > 25);
+  assert.deepEqual(keys.filter((key, i) => keys.indexOf(key) !== i), []);
+  const page = readFileSync(path.join(SOURCES, 'renderer/app.ts'), 'utf8');
+  assert.match(page, /const COMMAND_KEYS[^;]+ r: 'keepRaw'/);
+  assert.doesNotMatch(/const LAB_KEYS.*/.exec(page)![0], / r: /, 'R is "Keep RAW", and means nothing else in the photo lab');
+});
+
 /** setLocale() also notes the language in the page, which does not exist here. */
 function setLocaleQuietly(setLocale: (tag: string) => void, locale: string) {
   globalThis.document = { documentElement: {} } as Document;
@@ -62,6 +74,6 @@ test('every setting, option, tag and stop code has a text', async () => {
   }
   const recipes = JSON.parse(readFileSync(path.join(SOURCES, 'core/recipe-library.json'), 'utf8'));
   for (const tag of ((recipes.recipes || recipes) as Recipe[]).flatMap((r) => r.tags)) assert.ok(de.tags[tag], `tag ${tag}`);
-  for (const code of ['apps', 'busy', 'noCamera', 'severalCameras', 'open', 'model', 'firmware', 'mode', 'raf', 'photo', 'disk', 'space', 'folder', 'save', 'time', 'refused', 'lost', 'helper', 'platform', 'screenshot'] as const)
+  for (const code of ['apps', 'busy', 'noCamera', 'severalCameras', 'open', 'model', 'firmware', 'mode', 'raf', 'photo', 'disk', 'space', 'folder', 'save', 'time', 'location', 'refused', 'lost', 'helper', 'platform', 'screenshot'] as const)
     assert.ok(de.problems[code], `problem ${code}`);
 });

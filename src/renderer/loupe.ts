@@ -5,6 +5,7 @@ import { exposureLine, filmLine, formatStamp } from './format.js';
 import { t } from './i18n.js';
 import { icon, type IconName } from './icons.js';
 import { infoPanel } from './info.js';
+import { leaveLocation, locationGroup } from './location.js';
 import { aspectOf, clickSelects, faceOf, hasStep, needsHint, imageUrl, isSelected, markOf, on, setCurrent, setMode, state, videoUrl, type PagePhoto } from './state.js';
 import { decisionOf } from './decision.js';
 import { createTile, fitFrame, markChips, tickBox, updateTile, type Tile } from './thumb.js';
@@ -112,11 +113,13 @@ export function initLoupe() {
   on('meta', active(() => {
     for (const tile of stripTiles.values()) fitFrame(tile);
     renderDetails();
+    renderMarks();
     layoutPhoto();
   }));
 }
 
 function leave() {
+  leaveLocation();
   clearTimeout(dwell);
   zoom.reset();
   full = null;
@@ -316,6 +319,7 @@ export const isInfoOpen = () => infoVisible;
 export function toggleInfo() {
   infoVisible = !infoVisible;
   panel.hidden = !infoVisible;
+  if (!infoVisible) leaveLocation();
   renderDetails();
 }
 
@@ -325,7 +329,7 @@ function renderDetails() {
   title.replaceChildren(h('span.name', null, shown.name), h(`button.link.time${shown.shiftMin ? '.is-shifted' : ''}`, { title: t('shiftButton'), onclick: () => { if (can('shift')) openTimeShift(); } }, formatStamp(shown.time)));
   film.replaceChildren(...filmLine(meta).map((part, i) => h(i ? 'span.film-detail' : 'span.film-name', null, part)));
   exposure.textContent = exposureLine(meta).join('  ·  ');
-  if (infoVisible) panel.replaceChildren(...infoPanel(shown, meta));
+  if (infoVisible) panel.replaceChildren(...infoPanel(shown, meta, locationGroup(shown)));
   if (meta || shown.metaRequested) return;
   // The background run may not have reached this photo yet.
   const photo = shown;

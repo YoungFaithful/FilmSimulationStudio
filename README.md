@@ -24,6 +24,14 @@ These screenshots use a simulated camera. The developed castle in them is an ear
 | **Photo lab** | **Recipe library** |
 | ![RAW development with film simulations, light and colour next to a large picture](docs/screenshots/develop.jpg) | ![Shelf of film canisters with recipes](docs/screenshots/library.jpg) |
 
+## Sponsors
+
+<a href="https://www.rizm.de/de/careers"><img src="docs/sponsors/rizm.svg" alt="RIZM" width="180"></a>
+
+**Premium sponsor: [RIZM](https://www.rizm.de/de/careers).** RIZM is looking for people who build. [See the open positions →](https://www.rizm.de/de/careers)
+
+The RIZM logo is a trademark of its owner and is not covered by this project's licence.
+
 ## How it works
 
 The first time, the app asks what you want to do and shows only that: sort out photos, develop with the camera, drag pictures into Google Photos, back up and clear the card. You can change this under Settings. Tabs at the top lead to the three areas, **Select**, **Photo lab** and **Camera**.
@@ -64,7 +72,9 @@ What gets copied:
 | `+` `-` `0` | Zoom in, zoom out, fit (single photo, photo lab) |
 | `I` | Capture data (single photo) |
 | `D` | Open in the photo lab |
-| `R`, `↑` `↓` | Recipes or Adjust, step through recipes (photo lab) |
+| `⌘ 3`, `⌘ 4` | Recipes, Adjust (photo lab) |
+| `⌘ 5` | Camera area |
+| `↑` `↓` | Step through recipes (photo lab) |
 | `L` | Recipe library |
 | `B` (hold) | Before / after (photo lab) |
 | `⌘ Enter` | Back up and clear |
@@ -72,7 +82,7 @@ What gets copied:
 
 On Linux and Windows, use `Ctrl` instead of `⌘`. The menu bar lists every function with its shortcut, also those of steps you have hidden. The single keys of hidden steps do nothing.
 
-`⌫` and `R` mean the photo with the frame. If it is part of your selection, they mean the whole selection, like the buttons in the bar. The buttons on a photo mean only that photo. While a button, a slider or a field has the focus, these keys do nothing. Marking a selection also ends it. A message says what was marked, with an Undo button. `X` and `F`, the keys for this up to version 0.3.0, still work.
+In the grid, `⌫` and `R` mean the photo with the frame. If it is part of your selection, they mean the whole selection, like the buttons in the bar. The buttons on a photo mean only that photo. In the single photo, keys and buttons always mean the photo you see. While a button, a slider or a field has the focus, these keys do nothing. Marking a selection also ends it. A message says what was marked, with an Undo button. `X` and `F`, the keys for this up to version 0.3.0, still work.
 
 ## What happens to your card, and when
 
@@ -90,13 +100,23 @@ To rule out any change at all, slide the card's write-protect switch to "Lock". 
 
 Click the small clock next to the date above the photos, or the time at the top of the single photo, and shift the capture time for one photo, a selection, a group, a day or all photos. The app sorts them by the corrected time at once. When you finish, the new time is written **into the copies**. The files on the card and the 30-day safety copies keep the original time. Copies you made earlier are not changed.
 
+## Where a photo was taken
+
+![Capture data of a photo with a location that was typed in](docs/screenshots/location.jpg)
+
+Open "Info" in the single photo. You can type coordinates or paste a link from Google Maps, Apple Maps or OpenStreetMap. To give several photos the same location, copy it from one photo and select the others: the bar at the bottom then offers "Paste location to 3 photos". The right mouse button and the menu "Photo > Location" work for a selection too. "Remove" takes the location out, also the names of city and country if the photo has them. The files on the card and the 30-day safety copies stay as they are, so originals and developed pictures on the card can still contain a location you changed or removed. The change is written **into the copies** for backup, upload and dragging, and into newly developed pictures. A new location also replaces the old altitude and the old names of city and country in the copies. Copies you made earlier are not changed, but the summary of "Back up and clear…" counts them, and copies in the upload folder that are still exactly as the app made them can be replaced there. Copies you edited, tagged or commented in the Finder, and copies made with version 0.4.0 or earlier, are never replaced. Pictures already uploaded to Google Photos keep their earlier location; correct them in Google Photos.
+
+To share photos without their location, switch on "Without location". For dragging, click the dashed field in the bar; for the upload folder, it is in the summary of "Back up and clear…". GPS tracks inside videos are neither read nor removed: a video with data recorded while filming counts as failed there, and as long as one copy fails, nothing is deleted from the card. Untick the videos to go on without them.
+
+You can also search for a place or click on a map. If you want, the app also shows the name of the place next to a photo: that is off until you switch on "Show place names" under Settings. Map, search and names come from [OpenStreetMap](https://www.openstreetmap.org/copyright) over the internet, so the app asks you first, see [Privacy](#privacy). Without it, coordinates and links still work. Place names are only shown, not written into your photos.
+
 ## Google Photos
 
 FilmSimulationStudio does not upload anything itself. There are two ways:
 
 **Drag the pictures over.** Select photos, then drag the dashed field in the bar, for example "Drag out 3 pictures", into the browser window with Google Photos. Of each photo the newest developed picture is taken, otherwise the HIF or JPEG. RAW files come along only if you tick "with RAW". You find that box when you click the field, which also explains dragging, and in the bar when one of the photos exists only as RAW.
 
-What you drag are verified copies, so nothing can happen to the photos on the card, and a corrected capture time is included. The app makes them as soon as you select photos and shows the progress on the field. They need free space on your computer, up to 8 GB at a time, and are removed when you quit. A click on the field, and the Settings, have the option **"Drag originals directly"**: faster and without copies, but if you drop the files in the Finder on the same card or in the Trash, they are **moved** off their place without this app asking. It is off at first.
+What you drag are verified copies, so nothing can happen to the photos on the card, and a corrected capture time or location is included. The app makes them as soon as you select photos and shows the progress on the field. They need free space on your computer, up to 8 GB at a time, and are removed when you quit. A click on the field, and the Settings, have the option **"Drag originals directly"**: faster and without copies, but if you drop the files in the Finder on the same card or in the Trash, they are **moved** off their place without this app asking. Originals and developed pictures on the card can also still contain a location you changed or removed. It is off at first.
 
 **Or let your browser watch a folder:**
 
@@ -191,14 +211,16 @@ These points have not been tested on real hardware yet:
 - how a camera behaves after photos were deleted from its card on a computer
 - saving developed pictures to a real memory card, and dragging pictures out from one. Both were tried only with disk images and in simulation
 - dropping pictures into Google Photos: it may not accept `.HIF` files. Nor is it known whether it accepts the copies renamed to `.HEIC` and the RAF files
-- time correction of very large videos
+- correcting the time or location of very large videos, and removing the location from videos of a real camera
+- whether Google Photos shows a location that this app wrote, or none after it was removed
 - the photo lab with more than one camera: it has run on a single X-T5 of one owner, with firmware 4.31
-- the interface of version 0.4.0 together with a real camera: so far it has run only with a simulated one
+- the interface since version 0.4.0 together with a real camera: so far it has run only with a simulated one
 - the camera area with a real camera: reading and writing sharpness were tried with a separate test program, the app itself has run only with a simulated camera
 - whether the camera shows developed pictures that were saved on the card next to the original. Probably not, because of their names; the originals are not affected
 
 These limits are known:
 
+- **GPS tracks inside videos are neither read nor removed.** "Without location" removes the location that stands in the file for the whole video. Action cameras, phones and drones can also record the way they took. If the app notices such data, it reports that the location could not be removed and does not hand out the copy; it may not notice every kind.
 - **Verification cannot detect a failing destination drive.** The system may read a copy back from memory instead of from the disk. The check finds incomplete and wrong copies.
 - **One backup is not enough.** Format a card only once a second copy exists on another drive.
 - **The macOS app is not hardened and not notarised.**
@@ -206,7 +228,7 @@ These limits are known:
 
 ## Privacy
 
-FilmSimulationStudio makes no network connections and collects no usage data. Your photos stay on your computer. The "Open Google Photos" button only opens the website in your browser.
+FilmSimulationStudio works offline and collects no usage data. Your photos stay on your computer. The one exception needs your permission: if you switch on the map and place search, servers of OpenStreetMap receive the piece of the map you are looking at, so also the area around the photo on the screen, and the words you search for. Only if you also switch on "Show place names" do they receive the coordinates of the photo on the screen, rounded to about 100 metres. While the map is on, the app also fetches a small settings file of this project from GitHub, at most once a day and only when you use the map or the search. With it a map service can be switched off or moved to another server of OpenStreetMap without an update; it cannot send you to any other server. The servers also see your IP address, as with any internet connection. Photos, file names and capture times are never sent. The app keeps the squares of the map, search results and place names on your computer, so that it does not ask twice. Switching the map or the place names off under Settings deletes them. If you run your own map servers, you can name them in a file, see [Architecture](docs/ARCHITECTURE.md#maps); the app then shows their names wherever it says who receives something. The "Open Google Photos" button only opens the website in your browser.
 
 Before the app writes a custom setting, it saves the settings file of your camera in its own data folder. This file contains the camera's serial number and a Wi-Fi password. It never leaves your computer, is not part of any export, and can be deleted under Settings with "Delete camera settings files".
 
@@ -239,6 +261,8 @@ The film canister artwork and the app icon were generated with an AI image model
 
 This is an independent project. It is not affiliated with, endorsed by or supported by FUJIFILM Corporation or Google. Their product names are trademarks of their owners.
 
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the Open Database License. Maps and place names come from the servers of the OpenStreetMap Foundation, which are paid for by donations. If something on the map is wrong, you can [report it](https://www.openstreetmap.org/fixthemap).
+
 ## Kurz auf Deutsch
 
 FilmSimulationStudio hilft beim Sichten und Importieren von Fotos einer Fujifilm-X-Kamera. Karte einlegen, die neuesten Fotos zuerst ansehen, unerwünschte Fotos verwerfen, im Fotolabor entwickeln, in Google Fotos ziehen oder mit „Sichern und aufräumen…“ auf den Computer kopieren. Alles geht mit der Maus.
@@ -250,6 +274,7 @@ FilmSimulationStudio hilft beim Sichten und Importieren von Fotos einer Fujifilm
 - **RAW-Dateien behaltener Fotos werden nur kopiert, wenn Sie sie mit „RAW behalten“ markieren.** Sonst bleiben sie auf der Karte.
 - **Eigene bearbeitete Bilder** wie `DSCF1234_edit.JPG` sind eigene Fotos mit eigenen Markierungen. Zum Original gehören nur Bilder, die die App selbst entwickelt hat.
 - **Google Fotos:** Ausgewählte Bilder lassen sich direkt ins Browserfenster ziehen. Gezogen werden geprüfte Kopien, die Fotos auf der Karte bleiben, wo sie sind. Wer „Originale direkt ziehen“ einschaltet, sollte die Dateien nicht im Finder auf derselben Karte oder im Papierkorb ablegen: Dann werden sie verschoben. Oder die App füllt einen Ordner. Diesen einmal auf photos.google.com in Chrome oder Edge unter „Ordner sichern“ auswählen.
+- **Aufnahmeort:** Unter „Info“ oder im Menü „Foto > Aufnahmeort“ festlegen, ändern, kopieren oder entfernen, auch für mehrere Fotos. Der Ort steht nur in den Kopien, nie auf der Speicherkarte. Karte und Ortssuche kommen von OpenStreetMap und werden erst nach Ihrer Zustimmung geladen; dann holt die App auch höchstens einmal am Tag eine kleine Einstellungsdatei dieses Projekts von GitHub. Ortsnamen zu Ihren Fotos haben einen eigenen Schalter und sind zunächst aus. „Ohne Aufnahmeort“ entfernt den Ort aus den Kopien, die Sie weitergeben; GPS-Spuren in Videos werden weder gelesen noch entfernt. Originale und entwickelte Bilder auf der Karte können noch einen Ort enthalten, den Sie geändert oder entfernt haben.
 - **Fotolabor (experimentell, nur Mac):** Eine per USB angeschlossene X-T5 entwickelt ihre RAF-Dateien neu. Bisher an einer einzigen Kamera mit Firmware 4.31 erprobt, dort ohne Fehler, auch mit allen 26 Rezepten der Bibliothek als Vorschau. Nur mit der X-T5, inoffiziell und auf eigene Gefahr.
 - **Kamera (experimentell, nur Mac):** Zeigt die Benutzereinstellungen C1 bis C7 einer X-T5 mit Firmware 4.31, sichert sie auf dem Computer und macht daraus eigene Looks. Geschrieben wird bisher nur die Schärfe, alles andere wurde noch an keiner echten Kamera erprobt.
 - **Erster Start auf dem Mac:** macOS blockiert die App zunächst, weil sie nicht von Apple beglaubigt ist. Unter Systemeinstellungen → Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken und danach den Zugriff auf die Speicherkarte erlauben.

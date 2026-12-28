@@ -1,6 +1,7 @@
 // "What do you want to do?": which steps the app shows, asked once at the start, and the settings with the same questions.
 import type { DevelopPlace, Flow, FlowStep, FolderSetting, Settings } from '../shared/types.js';
 import { h, openDialog, type Props } from './dom.js';
+import { dragLocationChoice, onlineChoice } from './location-online.js';
 import { originalsChoice, setDragOriginals } from './drag-tray.js';
 import { changeFolder, shortPath } from './finish.js';
 import { cameraFiles } from './camera-files.js';
@@ -71,7 +72,9 @@ export function openSettings() {
       h('h3', null, t('flowTitle')), questions(draw, true),
       h('h3', null, t('grid')), h('label.destination', null, h('span', null, t('gap')), h('span'), gapSelect),
       hasStep('share') && h('h3', null, t('dragTitle')),
+      hasStep('share') && dragLocationChoice(draw),
       hasStep('share') && originalsChoice(h('input', { type: 'checkbox', checked: state.settings.dragOriginals, onchange: (e) => setDragOriginals(e.target.checked).then(draw) })),
+      ...onlineChoice(draw),
       h('h3', null, t('destinations')), folder('developDir'), folder('backupDir'), folder('uploadDir'), folder('rejectsDir'),
       isMac() && h('h3', null, t('areaCamera')), isMac() && cameraFiles(),
     ].filter(Boolean) as HTMLElement[]);

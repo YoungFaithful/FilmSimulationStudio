@@ -74,5 +74,5 @@ test('capture time: fractions of a second, unset or damaged clocks', () => {
 test('metadata leaves out unknown fields and reports the RAW size, not that of its preview', () => {
   assert.deepEqual(toMeta({ SourceFile: 'x' }), {});
   const meta = toMeta({ 'File:ImageWidth': 4416, 'File:ImageHeight': 2944, 'RAF:RawImageCroppedSize': '7728 5152' });
-  assert.deepEqual(meta, { width: 7728, height: 5152 });
+  assert.deepEqual(meta, { width: 7728, height: 5152, location: null });
 });

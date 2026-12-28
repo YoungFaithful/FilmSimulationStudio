@@ -2,12 +2,13 @@
  * The one contract between the page and the main process. `preload.ts` exposes it as `window.ft`, `ipc.ts` answers the calls.
  * A name that is not in here, a call that preload.ts does not pass on, or other types on one of the sides do not compile.
  */
+import type { Location, LocationEdit, MapTile } from '../core/location.mjs';
 import type { Look } from '../core/look.mjs';
 import type {
   CameraAnswer, CameraBackup, CameraLibrary, CameraProgress, CameraRead, CameraWriteRequest, CameraWritten, OwnLook,
 } from './types.js';
 import type {
-  Answer, CameraEvent, Dest, DevelopedPicture, DevelopError, DevelopFormat, DevelopProgress, DragState, ExportResult, History, MarkChange, Marks, Meta, OpenedPhoto, PhotoLite, PlanOptions,
+  Answer, CameraEvent, Dest, DevelopedPicture, DevelopError, DevelopFormat, DevelopProgress, DragState, ExportResult, FoundPlace, History, MapAnswer, MapHosts, MapSlot, MarkChange, Marks, Meta, OpenedPhoto, PhotoLite, PlanOptions,
   PlanPreview, Progress, Recipe, RenderSlot, RunOutcome, SavedLook, Settings, Source,
 } from './types.js';
 
@@ -21,6 +22,7 @@ export interface InitInfo {
   openOnStart: string | null;
   fullscreen: boolean;
   simulatedCamera: boolean;
+  mapHosts: MapHosts;
 }
 
 export interface ScanResult {
@@ -47,6 +49,16 @@ export interface IpcCalls {
   setMarks(changes: MarkChange[]): void;
   /** @param minutes the total correction, 0 removes it @returns all photos, newest first */
   setTimeShift(ids: number[], minutes: number): PhotoLite[];
+  /** Only in the app: the card is not touched, copies get it. All of them or none. @param changes edit `null`: what the camera wrote counts again @returns these photos */
+  setLocations(changes: { id: number; edit: LocationEdit | null }[]): PhotoLite[];
+  /** Asks OpenStreetMap for one square of the map, if the user agreed. The picture is ft://map/<token>. @param turn another number for each view */
+  mapTile(slot: MapSlot, turn: number, tile: MapTile): MapAnswer<{ token: string; /** When it is not the usual one. */ credit?: string }>;
+  /** Sends the words to OpenStreetMap, if the user agreed. */
+  findPlaces(text: string): MapAnswer<{ places: FoundPlace[] }>;
+  /** Sends the coordinates, rounded to about 100 m, to OpenStreetMap, if the user switched on names as well. */
+  placeName(location: Location): MapAnswer<{ name: string[] }>;
+  /** Opens the page about the sources and the licence of the map in the browser. */
+  openMapCopyright(): void;
   setSettings(patch: Partial<Settings>): Settings;
   previewPlan(options: PlanOptions): PlanPreview;
   runPlan(options: PlanOptions): RunOutcome;
@@ -71,7 +83,7 @@ export interface IpcCalls {
   developExport(ids: number[], look: Look, format: DevelopFormat, name: string): ExportResult;
   /**
    * Asks where to save a developed picture that could be saved nowhere before.
-   * @param kept from the result of developExport() @param isUncorrected without the corrected capture time, after the error `time`
+   * @param kept from the result of developExport() @param isUncorrected without the corrected capture time, after the error `time`, or the changed location, after `location`
    * @returns `null` when the user cancelled
    */
   developSaveAs(kept: string, isUncorrected: boolean): { file: string; error?: never } | { error: DevelopError; file?: never } | null;
@@ -147,7 +159,8 @@ export type FtApi = {
 export type CommandName =
   | 'open' | 'changeSource' | 'importLooks' | 'exportLooks' | 'folders' | 'settings' | 'flow' | 'finish' | 'upload' | 'share' | 'undo' | 'redo' | 'selectAll' | 'selectNone' | 'toggleSelect'
   | 'copyLook' | 'pasteLook' | 'saveLook' | 'resetLook' | 'drop' | 'keepRaw' | 'develop' | 'developPhoto' | 'developSelection' | 'shift'
-  | 'reveal' | 'areaSelect' | 'areaLab' | 'areaCamera' | 'grid' | 'single' | 'info' | 'recipes' | 'library' | 'previous' | 'next' | 'newest' | 'oldest' | 'zoomIn' | 'zoomOut'
+  | 'locationSet' | 'locationCopy' | 'locationPaste' | 'locationRemove' | 'locationReset' | 'noLocation'
+  | 'reveal' | 'areaSelect' | 'areaLab' | 'areaCamera' | 'grid' | 'single' | 'info' | 'recipes' | 'adjust' | 'library' | 'previous' | 'next' | 'newest' | 'oldest' | 'zoomIn' | 'zoomOut'
   | 'zoomFit' | 'zoomFull' | 'before' | 'tour' | 'help' | 'safety' | 'projectPage';
 /** A command or a separator line. */
 export type MenuEntry = CommandName | '-';
