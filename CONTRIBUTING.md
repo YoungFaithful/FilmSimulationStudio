@@ -22,7 +22,9 @@ People trust this app with the only copy of their photos.
 2. **Delete is the last step and depends on verified copies.** If any copy or verification fails, nothing is deleted.
 3. **Only files listed in the confirmed plan are deleted.** Each one is checked again immediately before: inside the source, a regular file, unchanged size and modification time.
 4. **The interface never touches the file system.** It sends photo ids and options, and the main process decides.
-5. **No photo data leaves the computer.** No telemetry.
+5. **No photo data leaves the computer.** No telemetry. Develop sends a RAF to the user's own camera by cable, nowhere else.
+6. **The app sends the camera only what `guard.swift` allows.** After an unexpected answer no further command is sent and nothing is repeated.
+7. **Nothing automated may reach a real camera.** Tests set `FSS_FAKE_CAMERA=1`; set it yourself for development runs.
 
 Changes to `src/core/plan.js` or `src/core/transfer.js` need a test that fails without the change.
 
@@ -33,16 +35,16 @@ Changes to `src/core/plan.js` or `src/core/transfer.js` need a test that fails w
 ```sh
 mkdir -p /tmp/filmsimulationstudio-test/card/DCIM/100_FUJI
 # copy a few photos into that folder, then:
-FSS_USERDATA=/tmp/filmsimulationstudio-test/data FSS_SOURCE=/tmp/filmsimulationstudio-test/card npm start
+FSS_FAKE_CAMERA=1 FSS_USERDATA=/tmp/filmsimulationstudio-test/data FSS_SOURCE=/tmp/filmsimulationstudio-test/card npm start
 ```
 
-`FSS_USERDATA` keeps your real marks and settings out of it. It does not change the destination folders, so choose throw-away ones in the summary before you confirm a run. Remove any real card before you start.
+`FSS_FAKE_CAMERA` replaces a connected camera by a simulated one. `FSS_USERDATA` keeps your real marks and settings out of it. It does not change the destination folders, so choose throw-away ones in the summary before you confirm a run. Remove any real card before you start.
 
 `npm test` works only in temporary folders. To also run the tests that read real camera files, point `FSS_SAMPLES` to a folder with copies of HIF and RAF files. They only read from it.
 
 ## Photos
 
-Do not commit photos, and do not attach pictures of people who have not agreed to it. The screenshots in `docs/screenshots` show generated images only.
+Do not commit photos, and do not attach pictures of people who have not agreed to it. The screenshots in `docs/screenshots` show generated images, plus one approved photo.
 
 ## Releases
 

@@ -23,6 +23,15 @@ test('looks survive a restart, can be renamed and deleted', async (t) => {
   assert.throws(() => again.renameLook(a.id, 'x'));
 });
 
+test('long names stay unique after a restart', async (t) => {
+  const dir = await tempDir(t);
+  const store = createStore(dir);
+  for (let i = 0; i < 2; i++) store.saveLook('x'.repeat(80), {});
+  await store.flush();
+  const names = createStore(dir).getLooks().map((l) => l.name);
+  assert.deepEqual(names, ['x'.repeat(60), `${'x'.repeat(58)} 2`]);
+});
+
 test('invalid looks and names are refused', async (t) => {
   const store = createStore(await tempDir(t));
   assert.throws(() => store.saveLook(' ', { film: 'velvia' }));
@@ -48,6 +57,20 @@ test('export and import', async (t) => {
   const damaged = JSON.stringify({ ...JSON.parse(text), looks: [{ name: 'C', look: {} }, { name: 'D', look: { film: 'x' } }] });
   for (const bad of ['', '{}', '[]', '{"looks":[]}', damaged]) assert.throws(() => two.importLooks(bad), bad);
   assert.equal(two.getLooks().length, 3, 'all or nothing');
+});
+
+test('looks that cannot be read survive the next save', async (t) => {
+  const dir = await tempDir(t);
+  const file = path.join(dir, 'looks.json');
+  const newer = { id: 'n', name: 'Newer', look: { film: 'film-of-2030' } };
+  const good = { id: 'g', name: 'Good', look: { film: 'velvia' } };
+  await fs.writeFile(file, JSON.stringify({ looks: [newer], unreadable: [good] }));
+  const store = createStore(dir);
+  assert.deepEqual(store.getLooks().map((l) => l.name), ['Good'], 'picked up as soon as it can be read');
+  store.saveLook('Other', {});
+  await store.flush();
+  const saved = JSON.parse(await fs.readFile(file, 'utf8'));
+  assert.deepEqual([saved.looks.map((l) => l.name), saved.unreadable], [['Good', 'Other'], [newer]]);
 });
 
 test('single damaged entries are left out, a damaged file is kept', async (t) => {

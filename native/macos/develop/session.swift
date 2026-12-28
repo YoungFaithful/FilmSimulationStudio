@@ -11,7 +11,7 @@ protocol CameraLink: AnyObject {
 }
 
 enum StopCode: String {
-    case raf, apps, noCamera, severalCameras, open                      // before anything was sent
+    case raf, busy, apps, noCamera, severalCameras, open                // before anything was sent
     case model, firmware, mode, leftover                                // before the upload
     case photo                                                          // this photo cannot be developed here; the camera is fine
     case rejected, camera, timeout, lost, result, disk                  // the camera may be busy
@@ -73,13 +73,13 @@ final class Session {
     /// Ends the session once the camera is idle. A development that has begun is always completed first.
     func close() {
         closing = true
-        if gate.isIdle { finish() }
+        if gate.isIdle || sentCount == 0 { finish() }
     }
 
-    func stop(_ code: StopCode, _ reason: String) {
+    func stop(_ code: StopCode, _ reason: String, unreadable: Bool = false) {
         guard !ended else { return }
         let unsure: Set<StopCode> = [.leftover, .rejected, .camera, .timeout, .result, .disk]
-        finish((code, reason, unsure.contains(code) || (gate.uploadBegan && code != .photo)))
+        finish((code, reason, unsure.contains(code) || (gate.uploadBegan && code != .photo)), mayClose: code != .timeout && !unreadable)
     }
 
     private func next() {
@@ -129,7 +129,7 @@ final class Session {
     private func received(_ step: Step, _ data: Data, _ response: Data, _ error: String?, _ elapsed: Double) {
         if let error { stop(.camera, "macOS reported an error for \(step.id): \(error)"); return }
         guard let r = parseResponse(response) else {
-            stop(.camera, "missing or malformed response to \(step.id) (\(response.count) bytes)"); return
+            stop(.camera, "missing or malformed response to \(step.id) (\(response.count) bytes)", unreadable: true); return
         }
         if step.id != .poll { log("RECV \(hex(r.code)), \(data.count) bytes, \(Int((elapsed * 1000).rounded())) ms") }
         guard r.code == responseOK else {
@@ -193,6 +193,7 @@ final class Session {
     }
 
     private func profile(_ data: Data) {
+        if let problem = shapeProblem(data) { stop(.camera, "profile is malformed: \(problem)"); return }
         if let problem = photoProblem(data) { stop(.photo, problem); return }
         gate.profileRead = Data(data)
         log("AS SHOT " + Field.allCases.map { "\($0.label) \($0.value(data))" }.joined(separator: ", "))
@@ -244,25 +245,30 @@ final class Session {
         next()
     }
 
-    /// Every ending goes through here, once: no more commands, one close request, exit.
-    private func finish(_ problem: (code: StopCode, reason: String, powerCycle: Bool)? = nil) {
+    /// Every ending goes through here, once: no more commands, at most one close request, exit.
+    private func finish(_ problem: (code: StopCode, reason: String, powerCycle: Bool)? = nil, mayClose: Bool = true) {
         guard !ended else { return }
         ended = true
         gate.close()
         if let problem {
+            if let finished {
+                self.finished = nil
+                emit(.rendered(finished))
+            }
             log("STOPPED \(problem.code.rawValue): \(problem.reason)")
             emit(.stopped(problem.code, reason: problem.reason, powerCycle: problem.powerCycle))
         }
+        guard mayClose else { leave(true, closed: nil); return }
         schedule(10) { [weak self] in self?.leave(problem != nil, closed: false) }
         link.closeSession { [weak self] confirmed in self?.leave(problem != nil, closed: confirmed) }
     }
 
-    private func leave(_ stopped: Bool, closed: Bool) {
+    private func leave(_ stopped: Bool, closed: Bool?) {
         guard !exited else { return }
         exited = true
-        log(closed ? "CLOSED" : "CLOSE NOT CONFIRMED")
-        if !closed && !stopped { emit(.stopped(.camera, reason: "closing was not confirmed", powerCycle: gate.uploadBegan)) }
+        log(closed.map { $0 ? "CLOSED" : "CLOSE NOT CONFIRMED" } ?? "CLOSE NOT REQUESTED")
+        if closed == false && !stopped { emit(.stopped(.camera, reason: "closing was not confirmed", powerCycle: gate.uploadBegan)) }
         emit(.closed)
-        exitWith(stopped || !closed ? 1 : 0)
+        exitWith(stopped || closed != true ? 1 : 0)
     }
 }

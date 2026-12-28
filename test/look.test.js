@@ -65,6 +65,15 @@ test('the as-shot values are read from the cells', () => {
   assert.deepEqual([mono.look.film, mono.filmName, mono.mono, mono.tinted, mono.rangePriority], [null, 'ACROS + R', true, true, true]);
 });
 
+test('ACROS on a tinted ACROS photo is a change, because it removes the tint', () => {
+  const shot = photo({ 0x21d: 12, 0x259: 20 });
+  assert.deepEqual([shot.look.film, shot.filmName, shot.tinted], [null, 'ACROS', true]);
+  assert.deepEqual(change({}, shot, 'film', 'acros'), { film: 'acros' });
+  assert.deepEqual(fitLook({ film: 'acros' }, shot), { look: { film: 'acros' }, notes: [] });
+  assert.equal(styleOf({}, shot).film, undefined, 'the tint of the photo itself stays');
+  assert.equal(photo({ 0x21d: 12 }).look.film, 'acros');
+});
+
 test('a change back to the as-shot value is no change', () => {
   const shot = photo();
   let edits = change({}, shot, 'highlight', '2');
@@ -125,7 +134,7 @@ test('every recipe of the library is a valid look', () => {
   assert.deepEqual(new Set(library.map((r) => r.film)), new Set(look.FILMS.map((f) => f.id)));
   for (const recipe of library) {
     assert.match(recipe.id, /^[a-z0-9-]+$/);
-    assert.ok(recipe.name && recipe.description_de && recipe.description_en && recipe.tags.length, recipe.id);
+    assert.ok(recipe.name && recipe.description_de && recipe.description_en && recipe.exposure_hint_de && recipe.exposure_hint_en && recipe.tags.length, recipe.id);
     assert.doesNotThrow(() => cleanLook({ film: recipe.film, ...recipe.settings }), recipe.id);
   }
 });

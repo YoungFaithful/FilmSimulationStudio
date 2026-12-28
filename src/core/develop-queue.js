@@ -30,13 +30,10 @@ class DevelopQueue {
     this.openSession = openSession;
     this.slots = new Map();
     this.jobs = [];
-    this.session = null; // { photo, handle }
+    this.session = null; // { photo, handle, closing }
+    this.active = null;
     this.halted = null; // CameraError that needs the camera to be switched off and on
     this.running = null;
-  }
-
-  get busy() {
-    return Boolean(this.running);
   }
 
   /** @param {(handle: object, info: object) => Promise<any>} run gets the open session of the photo and what `ready` gave */
@@ -60,12 +57,10 @@ class DevelopQueue {
   /** Ends the session as soon as the camera is idle. */
   async close() {
     this.clear();
-    while (this.running) await this.running;
-    try {
-      await this.#closeSession();
-    } catch (error) {
-      this.#afterError(error);
-    }
+    const { active } = this;
+    if (active) active.interrupted = true;
+    const closed = this.#closeSession().catch((error) => this.#afterError(error));
+    await Promise.allSettled([active?.result, closed]);
   }
 
   /** The user switched the camera off and on. */
@@ -80,10 +75,11 @@ class DevelopQueue {
 
   #enqueue(place, photo, run) {
     if (this.halted) return Promise.reject(this.halted);
-    return new Promise((resolve, reject) => {
-      place({ photo, run, resolve, reject });
-      this.#pump();
-    });
+    const op = { photo, run };
+    op.result = new Promise((resolve, reject) => Object.assign(op, { resolve, reject }));
+    place(op);
+    this.#pump();
+    return op.result;
   }
 
   #next() {
@@ -105,10 +101,23 @@ class DevelopQueue {
   async #work() {
     await null; // requests made in the same moment are weighed against each other
     for (let op = this.#next(); op; op = this.#next()) {
+      this.active = op;
+      let hasBegun = false;
       try {
-        const handle = await this.#sessionFor(op.photo);
-        op.resolve(await op.run(handle, await handle.ready));
+        if (this.session?.closing || this.session?.photo.id !== op.photo.id) await this.#closeSession();
+        const handle = op.interrupted ? null : this.#sessionFor(op.photo);
+        const info = await handle?.ready;
+        if (op.interrupted) {
+          op.resolve(SUPERSEDED);
+          continue;
+        }
+        hasBegun = true;
+        op.resolve(await op.run(handle, info));
       } catch (error) {
+        if (op.interrupted && !error.powerCycle && (!hasBegun || error.code === 'lost')) {
+          op.resolve(SUPERSEDED);
+          continue;
+        }
         op.reject(error);
         this.#afterError(error);
       }
@@ -124,14 +133,13 @@ class DevelopQueue {
     this.slots.clear();
   }
 
-  async #sessionFor(photo) {
-    if (this.session?.photo.id !== photo.id) await this.#closeSession();
+  #sessionFor(photo) {
     if (!this.session) {
-      const own = { photo, handle: this.openSession(photo) };
+      const own = { photo, handle: this.openSession(photo), closing: null };
       this.session = own;
       own.handle.ended.then((error) => {
         if (this.session === own) this.session = null;
-        if (error?.powerCycle) this.halted = error;
+        if (error?.powerCycle) this.#afterError(error);
       });
     }
     return this.session.handle;
@@ -140,8 +148,12 @@ class DevelopQueue {
   async #closeSession() {
     const { session } = this;
     if (!session) return;
-    await session.handle.close();
-    if (this.session === session) this.session = null;
+    session.closing ??= session.handle.close().catch((error) => {
+      if (!PHOTO_ERRORS.has(error.code)) throw error;
+    }).finally(() => {
+      if (this.session === session) this.session = null;
+    });
+    await session.closing;
   }
 }
 

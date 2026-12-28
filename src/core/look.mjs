@@ -92,9 +92,6 @@ export function cleanLook(look) {
   return clean;
 }
 
-/** { cell: number } of a look, for comparison with the helper's table. */
-export const cellsOf = (look) => Object.assign({}, ...Object.entries(look).map(([key, value]) => SETTINGS[key].get(value)));
-
 /** The text the helper takes: "film=velvia,highlight=1". Empty = as shot. */
 export const lookText = (look) => Object.entries(look).filter(([, value]) => value !== 'as-shot').map(([key, value]) => `${key}=${value}`).join(',');
 
@@ -111,16 +108,18 @@ export function readAsShot(cells) {
     return [key, found ? found[0] : null];
   }));
   const code = cell.get(0x21d);
-  look.film = FILMS.find((f) => f.code === code)?.id ?? null;
+  const film = FILMS.find((f) => f.code === code);
+  const mono = isMonoCode(code);
+  const tinted = mono && (cell.get(0x259) !== 0 || cell.get(0x265) !== 0);
+  look.film = film && !tinted ? film.id : null;
   if ([6, 7].includes(cell.get(0x221))) look.grain = 'off'; // two more codes for "off"
   look.wb = 'as-shot'; // the camera does not tell which mode was used
   look.kelvin = null;
-  const mono = isMonoCode(code);
   return {
     look,
-    filmName: filmById(look.film)?.label ?? OTHER_FILMS[code] ?? '',
+    filmName: film?.label ?? OTHER_FILMS[code] ?? '',
     mono,
-    tinted: mono && (cell.get(0x259) !== 0 || cell.get(0x265) !== 0),
+    tinted,
     rangePriority: cell.get(RANGE_PRIORITY) !== 0,
     range: cell.get(0x215),
   };

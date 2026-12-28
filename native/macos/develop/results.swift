@@ -1,14 +1,7 @@
 // The files: reading the RAF, saving a result, and the checks of a finished JPEG or HEIF. Pictures are never decoded.
-import CommonCrypto
 import Foundation
 
 struct Refusal: Error { let reason: String }
-
-func sha256(_ d: Data) -> String {
-    var digest = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))
-    d.withUnsafeBytes { _ = CC_SHA256($0.baseAddress, CC_LONG(d.count), &digest) }
-    return digest.map { String(format: "%02x", $0) }.joined()
-}
 
 func isUnder(_ p: String, _ root: String) -> Bool {
     let a = p.lowercased(), b = root.lowercased()
@@ -34,7 +27,8 @@ func resolved(_ path: String, volumes: String) throws -> String {
     defer { free(real) }
     let p = String(cString: real)
     var fs = statfs()
-    guard !isUnder(p, volumes), statfs(p, &fs) == 0 else { throw Refusal(reason: "paths under /Volumes are refused") }
+    guard !isUnder(p, volumes) else { throw Refusal(reason: "paths under /Volumes are refused") }
+    guard statfs(p, &fs) == 0 else { throw Refusal(reason: "the disk of the path cannot be determined (errno \(errno))") }
     let mount = withUnsafeBytes(of: fs.f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
     if isUnder(mount, volumes) { throw Refusal(reason: "paths under /Volumes are refused") }
     return p
@@ -150,59 +144,24 @@ enum Tag: Int, CaseIterable {
     case filmMode = 0x1401, saturation = 0x1003, sharpness = 0x1001, whiteBalance = 0x1002, colourTemperature = 0x1005, wbFineTune = 0x100A
     case noiseReduction = 0x100E, clarity = 0x100F, shadowTone = 0x1040, highlightTone = 0x1041, lensOptimizer = 0x1045
     case grainRoughness = 0x1047, grainSize = 0x104C, colourChrome = 0x1048, chromeBlue = 0x104E, smoothSkin = 0x104A
-    case monoWarmCool = 0x1049, monoMagentaGreen = 0x104B, dynamicRangeSetting = 0x1402, developmentDynamicRange = 0x1403
+    case developmentDynamicRange = 0x1403
     case colourSpace = 0xA001                                // in the Exif directory
-    /// exiftool's names; 0x104A has none there.
-    var label: String {
-        switch self {
-        case .filmMode: return "FilmMode"
-        case .saturation: return "Saturation"
-        case .sharpness: return "Sharpness"
-        case .whiteBalance: return "WhiteBalance"
-        case .colourTemperature: return "ColorTemperature"
-        case .wbFineTune: return "WhiteBalanceFineTune"
-        case .noiseReduction: return "NoiseReduction"
-        case .clarity: return "Clarity"
-        case .shadowTone: return "ShadowTone"
-        case .highlightTone: return "HighlightTone"
-        case .lensOptimizer: return "LensModulationOptimizer"
-        case .grainRoughness: return "GrainEffectRoughness"
-        case .grainSize: return "GrainEffectSize"
-        case .colourChrome: return "ColorChromeEffect"
-        case .chromeBlue: return "ColorChromeFXBlue"
-        case .smoothSkin: return "SmoothSkin(0x104A)"
-        case .monoWarmCool: return "BWAdjustment"
-        case .monoMagentaGreen: return "BWMagentaGreen"
-        case .dynamicRangeSetting: return "DynamicRangeSetting"
-        case .developmentDynamicRange: return "DevelopmentDynamicRange"
-        case .colourSpace: return "ColorSpace"
-        }
-    }
-    /// Value types accepted: 1 = one byte, 3 = two bytes, 4 and 9 = four bytes. As found in this camera's files; the first is the usual one.
+    /// Value types accepted: 3 = two bytes, 4 and 9 = four bytes. As found in this camera's files; the first is the usual one.
     var types: [Int] {
         switch self {
         case .wbFineTune, .clarity, .shadowTone, .highlightTone, .grainRoughness, .colourChrome, .chromeBlue: return [9]
         case .lensOptimizer, .smoothSkin: return [4]
-        case .monoWarmCool, .monoMagentaGreen: return [1, 6]
         case .colourTemperature: return [3, 4]                // not seen in this camera's files yet
         default: return [3]
         }
     }
     var count: Int { self == .wbFineTune ? 2 : 1 }
-    var isSigned: Bool { types[0] == 9 || self == .monoWarmCool || self == .monoMagentaGreen }
-    func show(_ v: [Int]?) -> String {
-        guard let v else { return "absent" }
-        let inHex: Set<Tag> = [.filmMode, .saturation, .sharpness, .whiteBalance, .noiseReduction]
-        return v.map { inHex.contains(self) ? hex(UInt16($0)) : String($0) }.joined(separator: "/")
-    }
+    var isSigned: Bool { types[0] == 9 }
 }
 
 /// Missing key = tag absent. Irregular = doubled, of another type or count, or pointing outside.
 struct PhotoTags {
     var values: [Tag: [Int]] = [:], irregular: Set<Tag> = []
-    func text(_ t: Tag) -> String { irregular.contains(t) ? "irregular" : t.show(values[t]) }
-    /// One line, numbers only.
-    var summary: String { Tag.allCases.map { "\($0.label) \(text($0))" }.joined(separator: ", ") }
 }
 
 /// Finds the maker note: JPEG segment "Exif", first directory, Exif directory, maker note. Nil if that chain is irregular.
@@ -252,7 +211,7 @@ func photoTags(_ d: Data) -> PhotoTags? {
                 do {
                     let (view, directory) = tag == .colourSpace ? (v, exifDirectory) : (maker, makerDirectory)
                     guard let e = try entry(view, directory, tag.rawValue, types: tag.types, count: tag.count) else { continue }
-                    let type = try view.int(e + 2, 2), width = type == 3 ? 2 : type == 4 || type == 9 ? 4 : 1
+                    let type = try view.int(e + 2, 2), width = type == 3 ? 2 : 4
                     let place = width * tag.count <= 4 ? e + 8 : try view.int(e + 8, 4)
                     tags.values[tag] = try (0..<tag.count).map { i in
                         let n = try view.int(place + i * width, width)
@@ -272,18 +231,12 @@ func filmTags(_ d: Data) -> FilmTags? {
     return FilmTags(filmMode: t.values[.filmMode]?[0], saturation: t.values[.saturation]?[0])
 }
 
-/// Expected against found. Nil when the film stays as shot.
-func filmCheck(_ d: Data, _ edit: Edit) -> (ok: Bool, text: String)? {
-    func show(_ v: Int?) -> String { v.map { hex(UInt16($0)) } ?? "absent" }
+/// Does the photo carry the film asked for? Nil when the film stays as shot.
+func filmCheck(_ d: Data, _ edit: Edit) -> Bool? {
     guard let name = edit.value(.film) else { return nil }
     let tags = filmTags(d)
-    let found = tags.map { "FilmMode \(show($0.filmMode)), Saturation \(show($0.saturation))" } ?? "maker note not readable"
-    if let f = Film.allCases.first(where: { $0.name == name }) {
-        return (tags?.filmMode.map(f.photoTags.contains) ?? false,
-                "expected FilmMode \(f.photoTags.map(show).joined(separator: " or ")) (\(f.name)), found \(found)")
-    }
-    return (tags == FilmTags(filmMode: nil, saturation: acrosPhotoTag),
-            "expected FilmMode absent and Saturation \(show(acrosPhotoTag)) (acros), found \(found)")
+    if let f = Film.allCases.first(where: { $0.name == name }) { return tags?.filmMode.map(f.photoTags.contains) ?? false }
+    return tags == FilmTags(filmMode: nil, saturation: acrosPhotoTag)
 }
 
 /// The photo tags a setting must leave, each with the values that are accepted. Nil = no firmly documented tag, so the
@@ -315,14 +268,12 @@ func expectedTags(_ item: Edit.Item) -> [(tag: Tag, accepted: [[Int]])]? {
     }
 }
 
-/// One line per requested setting other than the film. ok nil = not checked.
-func settingChecks(_ tags: PhotoTags?, _ edit: Edit) -> [(ok: Bool?, text: String)] {
+/// One result per requested setting other than the film. Nil = not checked.
+func settingChecks(_ tags: PhotoTags?, _ edit: Edit) -> [Bool?] {
     edit.items.filter { $0.key != .film }.map { item in
-        guard let expected = expectedTags(item) else { return (nil, item.text) }
-        guard let tags else { return (false, "\(item.text): maker note not readable") }
-        let ok = expected.allSatisfy { e in !tags.irregular.contains(e.tag) && (tags.values[e.tag].map(e.accepted.contains) ?? false) }
-        return (ok, "\(item.text): " + expected.map { e in
-            "expected \(e.tag.label) \(e.accepted.map(e.tag.show).joined(separator: " or ")), found \(tags.text(e.tag))" }.joined(separator: "; "))
+        guard let expected = expectedTags(item) else { return nil }
+        guard let tags else { return false }
+        return expected.allSatisfy { e in !tags.irregular.contains(e.tag) && (tags.values[e.tag].map(e.accepted.contains) ?? false) }
     }
 }
 
@@ -343,7 +294,7 @@ struct View {
 let maxPadding = 511                    // zero bytes that fill up to a multiple of 512
 let minMedia = 1_000_000                // least plausible amount of image data
 
-struct HeifReport { var brands: [String] = [], padding = 0, problem: String? }
+struct HeifReport { var brands: [String] = [], padding = 0, width = 0, height = 0, problem: String? }
 
 /// Checks the ISO BMFF structure: brands, boxes, padding, where every item lies, main image size.
 /// The picture is not decoded. `size` nil = do not check the dimensions.
@@ -476,11 +427,12 @@ private func walkHeif(_ v: View, _ size: (width: Int, height: Int)?, _ minimumMe
     }
     try require(found.count == 1, "main image has no clear dimensions")
     try require(found[0] == (size.width, size.height) || found[0] == (size.height, size.width), "main image is not \(size.width) x \(size.height)")
+    (report.width, report.height) = found[0]
 }
 
 /// Structure and pixel dimensions of a finished picture.
 func checkResult(_ d: Data, _ render: Render) -> (problem: String?, width: Int, height: Int) {
-    if render.type == .heif { return (inspectHeif(d, size: fullSize).problem, fullSize.width, fullSize.height) }
+    if render.type == .heif { let r = inspectHeif(d, size: fullSize); return (r.problem, r.width, r.height) }
     guard isCompleteJPEG(d) else { return ("start or end marker missing", 0, 0) }
     guard let size = jpegSize(d) else { return ("pixel dimensions not readable", 0, 0) }
     let long = max(size.width, size.height), short = min(size.width, size.height)
@@ -491,9 +443,18 @@ func checkResult(_ d: Data, _ render: Render) -> (problem: String?, width: Int, 
 /// What the maker note of a JPEG says against the request, as setting names. The file is good either way.
 func photoWarnings(_ d: Data, _ render: Render) -> [String] {
     guard render.type == .jpeg else { return [] }
-    let film = filmCheck(d, render.edit).map { [("film", $0.ok as Bool?)] } ?? []
-    let others = zip(render.edit.items.filter { $0.key != .film }, settingChecks(photoTags(d), render.edit)).map { ($0.key.rawValue, $1.ok) }
+    let film = [("film", filmCheck(d, render.edit))]
+    let others = zip(render.edit.items.filter { $0.key != .film }, settingChecks(photoTags(d), render.edit)).map { ($0.key.rawValue, $1) }
     return (film + others).filter { $0.1 == false }.map(\.0)
+}
+
+func takeLock(_ path: String) -> StopCode? {
+    let fd = open(path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
+    guard fd >= 0 else { return .disk }
+    if flock(fd, LOCK_EX | LOCK_NB) == 0 { return nil }
+    let isHeld = errno == EWOULDBLOCK
+    close(fd)
+    return isHeld ? .busy : .disk
 }
 
 /// Results are only ever written to a folder of the app on this Mac; the app copies them on. Returns the resolved path.

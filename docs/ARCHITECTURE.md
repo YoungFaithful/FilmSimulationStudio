@@ -14,10 +14,13 @@ and then, after one confirmation pop-up, copies, verifies and only then deletes.
 4. **The renderer never touches the file system.** It sends photo ids and options; the main process decides.
 5. No photo data ever leaves the machine. No telemetry.
    Develop sends a RAF to the user's own camera by cable, nowhere else.
-6. **The camera gets only what `guard.swift` allows**: a fixed list of commands, two properties to write, and deletion
-   only of a result that appeared after our own trigger. After an unexpected answer nothing more is sent, nothing is
-   repeated, and the user is asked to restart the camera.
-7. **Nothing automated may reach a real camera.** Tests, screenshots and development runs set `FSS_FAKE_CAMERA=1`.
+6. **The app sends only what `guard.swift` allows**: a fixed list of commands, two properties to write, and deletion
+   only of a result that appeared after our own trigger. Opening and closing the session and reading the content
+   catalogue are done by macOS and do not pass the guard. After an unexpected answer no further command is sent and
+   nothing is repeated; macOS is only asked to close the session. After a timeout or a missing or malformed response
+   even that is left out. Whenever the state of the camera is uncertain, the user is asked to restart it.
+7. **Nothing automated may reach a real camera.** Tests set `FSS_FAKE_CAMERA=1`; set it yourself for development runs.
+   Screenshot runs refuse a real camera.
 
 ## Layers
 
@@ -46,7 +49,7 @@ Plain JavaScript (CommonJS in core/main, ES modules in the renderer) with JSDoc 
 | `transfer.js` | Execute a plan: copy to `.part`, hash, fsync, re-read and compare, rename; then delete |
 | `volumes.js` | Find memory cards (folders containing `DCIM`), eject |
 | `look.mjs` | The look model shared with the renderer: films, settings, allowed values, dependencies, fitting a look to a photo |
-| `looks.js` | Saved looks (`looks.json`), export and import |
+| `looks.js` | Saved looks (`looks.json`), export and import; entries it cannot read stay in the field `unreadable` |
 | `recipe-library.json` | The bundled recipes, validated by a test |
 | `develop-queue.js` | One camera job at a time: exports first, of previews only the newest; stands still after a camera error until `reset()` |
 
@@ -195,7 +198,14 @@ fails between two files can still leave half a photo. Cancelling takes effect be
   lines on stdin and stdout), and ends when the user moves to another photo. A second upload within one session has not been
   tried on a camera.
 - `camera-session.js` runs the helper, `develop.js` connects queue, sessions, temporary pictures (`ft://develop/<token>`) and
-  the output folder, which must not be on the card or in the source. `develop.log` in the user-data folder records every command.
+  the output folder: a folder on this computer or an external drive, never on a memory card or in the source. The helper
+  itself writes only to the app's temporary folder and refuses `/Volumes`. `develop.log` in the user-data folder records
+  the commands except the repeated polls, and is overwritten at each start of the app.
+- Only one helper at a time reaches a real camera: it holds a lock file and otherwise stops with the code `busy`.
+- A camera error that needs a restart of the camera is stored (`cameraHalt` in the settings) and still counts after the app
+  was restarted, until `reset()`.
+- Quitting, rescanning and leaving Develop tell the helper to close at once. It completes a development that has begun; a
+  request that was still waiting for the camera ends as `superseded`.
 - The helper checks everything itself: programs that hold the camera, exactly one Fujifilm device, model, firmware, USB
   mode, empty object list, value ranges, and every result before it is deleted from the camera.
 - `filmsimulationstudio-develop --selftest` tests it against a simulated camera; `--sample-raf FILE SEED` writes a synthetic RAF.
@@ -204,7 +214,7 @@ fails between two files can still leave half a photo. Cancelling takes effect be
 
 | Call | Returns |
 |---|---|
-| `ft.init()` | `{ settings, locale, platform, version, openOnStart, fullscreen, rawStudio }` |
+| `ft.init()` | `{ settings, locale, platform, version, openOnStart, fullscreen, rawStudio, simulatedCamera }` |
 | `ft.listSources()` | `[{ path, name, isCard }]` |
 | `ft.chooseFolder(title, defaultPath?)` | `path \| null` |
 | `ft.scan(path)` | `{ root, name, card: path \| null, scan, photos: PhotoLite[], marks, history }`; rejects when a newer scan started |
@@ -223,7 +233,7 @@ fails between two files can still leave half a photo. Cancelling takes effect be
 | `ft.developCancel()`, `ft.developClose()`, `ft.developReset()` | `void`; `Reset` only after the user restarted the camera |
 | `ft.getLibrary()` | `{ recipes, looks, art }` |
 | `ft.saveLook(name, look)`, `ft.renameLook(id, name)`, `ft.deleteLook(id)`, `ft.exportLooks()`, `ft.importLooks()` | see `looks.js` |
-| `ft.on('progress' \| 'meta' \| 'sources' \| 'fullscreen' \| 'command', cb)` | unsubscribe function; `fullscreen` carries a bool, `command` the menu command `open`, `shift`, `finish` or `help` |
+| `ft.on('progress' \| 'meta' \| 'sources' \| 'fullscreen' \| 'command', cb)` | unsubscribe function; `fullscreen` carries a bool, `command` the menu command `open`, `shift`, `finish`, `develop`, `library` or `help` |
 
 `PhotoLite = { id, key, name, time, shiftMin, size, image: ext \| null, raw: bool, video: bool, files: [{ name, size, kind }] }`.
 Develop calls return failures as `{ error: { code, reason, powerCycle } }` and outdated requests as `{ superseded: true }`.
@@ -262,7 +272,7 @@ they are; the defaults, which are never stored, are now below `Pictures/FilmSimu
 - `FSS_SOURCE=<dir>` open this folder on start.
 - `FSS_SHOT=<file.png>` windowed 1600x1000, capture a screenshot once idle and quit;
   `FSS_EVAL=<js>` run this in the renderer before the screenshot. Develop refuses to work with `FSS_SHOT` unless the camera is simulated.
-- `FSS_FAKE_CAMERA=1` simulated camera, no device access. `FSS_FAKE_SPEED=<factor>` (0 = no waiting),
+- `FSS_FAKE_CAMERA=1` simulated camera, no device access; saved files get ` (simulated)` in their name. `FSS_FAKE_SPEED=<factor>` (0 = no waiting),
   `FSS_FAKE_FAULT=<stop code or render2>`, `FSS_FAKE_IMAGES=<dir>` pictures `<film-id>.JPG` for sample RAFs with seed 100.
 
 ## Core API (what `src/main` calls)

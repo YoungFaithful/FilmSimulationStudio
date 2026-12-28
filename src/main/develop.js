@@ -1,5 +1,6 @@
 'use strict';
 
+const { randomUUID } = require('node:crypto');
 const { createWriteStream } = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -41,6 +42,8 @@ class Develop {
     await fs.mkdir(this.folder, { recursive: true });
     this.logStream = createWriteStream(this.logFile, { flags: 'w' }); // only the last run, no names of photos or people
     this.logStream.on('error', () => {});
+    const halt = this.loadHalt?.();
+    if (halt) this.queue.halted = new CameraError(halt.code, halt.reason, true);
   }
 
   /** What the photo looks like as shot. Opens the camera session if necessary. */
@@ -90,6 +93,7 @@ class Develop {
     const progress = (photo, state, extra) => this.send('developProgress', { id: photo.photoId, state, done: result.done.length + result.failed.length, total: photos.length, ...extra });
     try {
       await this.#checkFolder(folder);
+      if (batch.cancelled) return { ...result, cancelled: true };
       await Promise.all(photos.map(async (photo) => {
         try {
           const saved = await this.queue.add(photo, async (session, info) => {
@@ -122,15 +126,18 @@ class Develop {
   async close() {
     this.cancel();
     await this.queue.close();
+    if (this.queue.session) return;
     this.send('develop', { state: this.queue.halted ? 'halted' : 'idle' });
   }
 
   reset() {
     this.queue.reset();
+    this.saveHalt?.(null);
     this.send('develop', { state: 'idle' });
   }
 
   async dispose() {
+    this.unavailable ??= 'lost';
     await this.close();
     this.logStream?.end();
     await fs.rm(this.folder, { recursive: true, force: true }).catch(() => {});
@@ -154,7 +161,10 @@ class Develop {
       onState: (state) => this.send('develop', { state, id: photo.photoId }),
     });
     session.ready.then(({ model, firmware }) => this.send('develop', { state: 'ready', id: photo.photoId, model, firmware }), () => {});
-    session.ended.then((error) => this.send('develop', { state: error?.powerCycle ? 'halted' : 'idle', error: error && describe(error) }));
+    session.ended.then((error) => {
+      if (error?.powerCycle) this.saveHalt?.({ code: error.code, reason: error.message });
+      this.send('develop', { state: error?.powerCycle ? 'halted' : 'idle', error: error && describe(error) });
+    });
     return session;
   }
 
@@ -170,7 +180,7 @@ class Develop {
     const result = await session.render(heif ? 'full-heif' : 'full-jpeg', lookText(fitted.look), this.#newFile(extension));
     try {
       if (photo.shiftMin) await this.metaReader.shiftDates(result.file, photo.shiftMin);
-      const name = path.basename(photo.raf).replace(/\.[^.]*$/, '');
+      const name = path.basename(photo.raf).replace(/\.[^.]*$/, '') + (this.simulated ? ' (simulated)' : '');
       const file = await saveCopy(result.file, folder, name, extension);
       return { file, notes: fitted.notes, warnings: result.warnings };
     } catch (error) {
@@ -183,14 +193,15 @@ class Develop {
   /** Never onto a memory card or into the folder the photos come from. */
   async #checkFolder(folder) {
     try {
-      await fs.mkdir(folder, { recursive: true });
-      const real = await fs.realpath(folder);
+      const existing = await nearestExisting(folder);
+      const real = path.join(await fs.realpath(existing), path.relative(existing, folder));
       const source = this.getSource();
       const cards = (await listSources()).filter((s) => s.isCard).map((s) => s.path);
       for (const forbidden of [source.root, source.card, ...cards].filter(Boolean)) {
         const root = await fs.realpath(forbidden).catch(() => forbidden);
         if (isInside(root, real)) throw new CameraError('folder', 'the folder lies on the source');
       }
+      await fs.mkdir(folder, { recursive: true });
     } catch (error) {
       throw error instanceof CameraError ? error : new CameraError('folder', error.message);
     }
@@ -227,18 +238,27 @@ class Develop {
 const show = ({ token, width, height, warnings, ms }) => ({ token, width, height, warnings, ms });
 const describe = (error) => ({ code: error.code || 'unknown', reason: error.message, powerCycle: Boolean(error.powerCycle) });
 
+async function nearestExisting(dir) {
+  const isThere = await fs.lstat(dir).then(() => true, (error) => {
+    if (error.code !== 'ENOENT') throw error;
+    return false;
+  });
+  return isThere ? dir : nearestExisting(path.dirname(dir));
+}
+
 /** Copies, compares with the original and only then gives the file its name. An existing file is never replaced. */
 async function saveCopy(from, folder, name, extension) {
   for (let n = 1; ; n++) {
     const target = path.join(folder, `${name}${n === 1 ? '' : ` (${n})`}${extension}`);
     if (await fs.lstat(target).then(() => true, () => false)) continue;
-    const part = `${target}.part`;
-    await fs.copyFile(from, part);
+    const part = path.join(folder, `.${name}-${randomUUID()}.part`);
+    await fs.copyFile(from, part, fs.constants.COPYFILE_EXCL);
     try {
       if ((await hashFile(part, fs)) !== (await hashFile(from, fs))) throw new Error('the copy differs');
       await fs.chmod(part, 0o644);
       await fs.link(part, target).catch(async (error) => {
         if (error.code === 'EEXIST') throw error;
+        if (await fs.lstat(target).then(() => true, () => false)) throw Object.assign(new Error('the name is taken'), { code: 'EEXIST' });
         await fs.rename(part, target); // no hard links on this disk
       });
       return target;

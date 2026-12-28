@@ -21,15 +21,26 @@ function camera({ failOpen, failClose } = {}) {
   const queue = new DevelopQueue((photo) => {
     assert.equal(open++, 0, 'two sessions');
     let end;
-    const ended = new Promise((resolve) => { end = (error) => { open--; resolve(error || null); }; });
+    let closing = false;
+    let over = null;
+    const ended = new Promise((resolve) => { end = (error) => { open--; over = { error }; resolve(error || null); }; });
     const error = failOpen?.(photo);
     const ready = work(`open ${photo.id}`).then(() => {
-      if (!error) return { photo: photo.id };
-      end(error);
-      throw error;
+      if (error) end(error);
+      if (error || closing) throw error || new CameraError('lost');
+      return { photo: photo.id };
     });
     ready.catch(() => {});
-    return { ready, ended, end, close: async () => { await work(`close ${photo.id}`); end(failClose); if (failClose) throw failClose; } };
+    return { ready, ended, end, close };
+    async function close() {
+      closing = true;
+      while (active && !over) await wait(1);
+      if (!over) {
+        await work(`close ${photo.id}`);
+        end(failClose);
+      }
+      if (over.error) throw over.error;
+    }
   });
   const run = (name, error) => async (_handle, info) => {
     await work(`${name} ${info.photo}`);
@@ -119,6 +130,44 @@ test('a session that ends badly while closing or idle also stops everything', as
   await idle.queue.latest('preview', A, async (handle) => setTimeout(() => handle.end(broken), 1));
   await wait(5);
   await assert.rejects(idle.queue.latest('preview', A, idle.run('p')), broken);
+});
+
+test('a session that ends badly while a file is still being saved stops the photos that wait', async () => {
+  const { log, queue, run } = camera();
+  const broken = new CameraError('lost', 'gone', true);
+  const saving = queue.add(A, async (handle) => { handle.end(broken); await wait(5); return 'saved'; });
+  const results = await Promise.allSettled([saving, queue.add(B, run('e2')), queue.latest('preview', B, run('p'))]);
+  assert.deepEqual(results.map((r) => r.value ?? r.reason), ['saved', broken, broken]);
+  assert.deepEqual(log, ['open A']);
+  assert.equal(queue.halted, broken);
+});
+
+test('a request made while the session closes waits and gets a new one', async () => {
+  const { log, queue, run } = camera();
+  await queue.latest('preview', A, run('p1'));
+  const closed = queue.close();
+  const again = queue.latest('preview', A, run('p2'));
+  await closed;
+  assert.equal(await again, 'p2');
+  await wait(8);
+  assert.equal(await queue.latest('preview', A, run('p3')), 'p3', 'the old close does not touch the new session');
+  assert.deepEqual(log, ['open A', 'p1 A', 'close A', 'open A', 'p2 A', 'p3 A']);
+});
+
+test('closing interrupts what still waits for the camera, without an error', async () => {
+  const { log, queue, run } = camera();
+  const opening = queue.latest('preview', A, run('p'));
+  await wait(2);
+  await queue.close();
+  assert.deepEqual(await opening, { superseded: true });
+  assert.deepEqual(log, ['open A', 'close A']);
+
+  await queue.latest('preview', A, run('p'));
+  const next = queue.latest('preview', B, run('p')); // waits for the session of A to close
+  await wait(2);
+  await queue.close();
+  assert.deepEqual(await next, { superseded: true });
+  assert.deepEqual(log.slice(2), ['open A', 'p A', 'close A']);
 });
 
 test('requests one after the other are never lost', async () => {

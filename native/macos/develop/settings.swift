@@ -86,7 +86,7 @@ enum EditKey: String, CaseIterable {
     /// The cells that one accepted value sets.
     private func cells(_ name: String, _ v: Int32) -> [CellValue] {
         switch self {
-        case .film:                                
+        case .film:
             return v == acrosCode ? [(.film, v), (.colour, 0), (.monoWarmCool, 0), (.monoMagentaGreen, 0)] : [(.film, v)]
         case .pushPull: return [(.exposure, v)]
         case .dynamicRange: return [(.dynamicRange, v)]

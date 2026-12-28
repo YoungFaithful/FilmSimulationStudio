@@ -17,10 +17,14 @@ test('German and English have the same texts for Develop and the library', async
 
 test('every setting, option, tag and stop code has a text', async () => {
   const { de } = await load('i18n-develop.js');
-  const { SETTINGS } = await import('../src/core/look.mjs');
-  for (const key of [...SETTINGS.keys?.() ?? Object.keys(SETTINGS)]) assert.ok(de.settings[key], `setting ${key}`);
+  const { SETTINGS, valuesOf } = await import('../src/core/look.mjs');
+  for (const key of Object.keys(SETTINGS)) {
+    assert.ok(de.settings[key], `setting ${key}`);
+    if (key === 'film' || key === 'wb-shift') continue;
+    for (const value of valuesOf(key)) assert.ok(Number.isFinite(Number(value)) || de.options[value], `option ${value} of ${key}`);
+  }
   const recipes = JSON.parse(readFileSync(path.join(__dirname, '../src/core/recipe-library.json'), 'utf8'));
   for (const tag of (recipes.recipes || recipes).flatMap((r) => r.tags)) assert.ok(de.tags[tag], `tag ${tag}`);
-  for (const code of ['apps', 'noCamera', 'severalCameras', 'open', 'model', 'firmware', 'mode', 'raf', 'photo', 'disk', 'space', 'folder', 'helper', 'platform', 'screenshot'])
+  for (const code of ['apps', 'busy', 'noCamera', 'severalCameras', 'open', 'model', 'firmware', 'mode', 'raf', 'photo', 'disk', 'space', 'folder', 'refused', 'lost', 'helper', 'platform', 'screenshot'])
     assert.ok(de.problems[code], `problem ${code}`);
 });

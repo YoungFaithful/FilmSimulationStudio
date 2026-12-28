@@ -41,7 +41,7 @@ export function valueText(key, value) {
 
 /** All values of a look, grouped like the panels. */
 export function lookSheet(look) {
-  return h('div.look-sheet', null, GROUPS.map(([group, keys]) => {
+  return h('div.look-sheet', null, [...GROUPS, ['gOutput', ['colour-space']]].map(([group, keys]) => {
     const own = keys.filter((key) => look[key] !== undefined);
     return own.length > 0 && h('section', null, h('h3', null, t(group)),
       h('dl', null, own.map((key) => [h('dt', null, settingName(key)), h('dd', null, valueText(key, look[key]))])));

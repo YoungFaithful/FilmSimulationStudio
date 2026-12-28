@@ -23,4 +23,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - if: runner.os == 'macOS'
+        run: node scripts/build-helper.mjs
       - run: npm test

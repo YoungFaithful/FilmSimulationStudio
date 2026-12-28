@@ -112,7 +112,7 @@ function open(entry) {
     h('div.sheet-body', null, lookSheet(look),
       !own && h('dl.recipe-hints', null,
         local(entry, 'best_for') && [h('dt', null, t('bestFor')), h('dd', null, local(entry, 'best_for'))],
-        entry.exposure_hint && [h('dt', null, t('exposureHint')), h('dd', null, lang() === 'de' ? entry.exposure_hint.replace(' to ', ' bis ') : entry.exposure_hint)]),
+        local(entry, 'exposure_hint') && [h('dt', null, t('exposureHint')), h('dd', null, local(entry, 'exposure_hint'))]),
       Number(look['dynamic-range']) > 100 && h('p.note', null, t('lookNeedsRange'))),
     h('footer', null,
       own && remove,

@@ -46,16 +46,20 @@ func report(_ event: Event) {
     }
 }
 
-/// `exit` on the main queue once everything written so far is out.
+/// Runs one camera session for one RAF, then exits.
 func develop(_ path: String) -> Never {
     signal(SIGPIPE, SIG_IGN)
     let environment = ProcessInfo.processInfo.environment
     let isFake = !(environment["FSS_FAKE_CAMERA"] ?? "").isEmpty
-    let raf: Data
-    do { raf = try loadRaf(path) } catch {
-        send(["event": "stopped", "code": StopCode.raf.rawValue, "reason": (error as? Refusal)?.reason ?? "unknown", "powerCycle": false])
-        send(["event": "closed"])
+    func refuse(_ code: StopCode, _ reason: String) -> Never {
+        report(.stopped(code, reason: reason, powerCycle: false))
+        report(.closed)
         exit(1)
+    }
+    let raf: Data
+    do { raf = try loadRaf(path) } catch { refuse(.raf, (error as? Refusal)?.reason ?? "unknown") }
+    if !isFake, let code = takeLock(NSTemporaryDirectory() + "/filmsimulationstudio-develop.lock") {
+        refuse(code, code == .busy ? "another helper is still running" : "the lock file cannot be used")
     }
     var settings = ""
     let fakeLink = isFake ? demoCamera(raf: raf, speed: Double(environment["FSS_FAKE_SPEED"] ?? "") ?? 1, settings: { settings }) : nil

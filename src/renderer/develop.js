@@ -1,6 +1,6 @@
 // The "Develop" view: the camera develops the RAW file, the page only shows and asks. Every change leads to a small
 // picture first and to a full-size one for the 100 % window once the preview has settled.
-import { change, fitLook, heifProblem, styleOf, valueOf } from '../core/look.mjs';
+import { change, fitLook, heifProblem, styleOf } from '../core/look.mjs';
 import { createPanel, panelGroup } from './develop-panel.js';
 import { h, icon } from './dom.js';
 import { canister } from './films.js';
@@ -190,11 +190,9 @@ function show() {
     scrollToCurrent();
   }
   drawAll();
+  if (isNew && isUsable()) drawPicture();
   if (!photo || !isUsable() || problem) return;
-  if (isNew) drawPicture();
-  const shot = current();
-  if (!shot.asShot || !shot.preview || shot.wish) ask(isNew && !shot.asShot ? OPEN_DELAY_MS : 0);
-  else if (isNew) ask(OPEN_DELAY_MS);
+  ask(isNew ? OPEN_DELAY_MS : 0);
 }
 
 /** Asks the camera for whatever the current photo needs. Only the newest request counts. */
@@ -209,7 +207,11 @@ async function work(own) {
   const shot = current();
   const isOld = () => own !== request;
   const finished = (result) => {
-    if (isOld() || result.superseded) return true;
+    if (isOld()) return true;
+    if (result.superseded) {
+      setWorking(null);
+      return true;
+    }
     if (!result.error) return false;
     working = null;
     setProblem(result.error);
@@ -294,7 +296,7 @@ export function applyLook(look, name) {
   const shot = shotOf(state.current);
   const push = shot.edits['push-pull'];
   shot.wish = { ...(push && { 'push-pull': push }), ...look };
-  Object.assign(shot, { done: false, failed: false, preview: null });
+  Object.assign(shot, { done: false, failed: false, preview: null, detail: null });
   if (shot.asShot) takeWish(shot);
   toast(t('applied', name));
   if (state.mode !== 'develop') return setMode('develop');
@@ -334,11 +336,17 @@ async function developCurrent() {
   const error = result.error || result.failed[0]?.error;
   shot.done = Boolean(done);
   shot.failed = Boolean(error);
-  if (done) toast(t('developed', done.file.split('/').pop()), 'keep');
+  if (done) toast([t('developed', done.file.split('/').pop()), ...warningsOf(result)].join('. '), 'keep', done.warnings.length ? 6000 : undefined);
   else if (error?.powerCycle) setProblem(error);
   else if (error) toast(`${t('developFailed')}: ${problemTextOf(error)}`, 'reject', 6000);
+  else toast(t('developFailed'), 'reject', 6000);
   drawActions();
   drawStrip();
+}
+
+function warningsOf(result) {
+  const names = [...new Set(result.done.flatMap((d) => d.warnings))].map(settingName);
+  return names.length ? [t('tagWarning', names.join(', '))] : [];
 }
 
 function openBatch() {
@@ -350,10 +358,12 @@ function openBatch() {
   let running = false;
   const dialog = h('dialog.sheet.batch');
   dialog.addEventListener('cancel', (event) => { if (running) event.preventDefault(); });
-  dialog.addEventListener('close', () => { dialog.remove(); drawAll(); });
+  const holdEscape = (event) => { if (running && event.key === 'Escape') event.preventDefault(); };
+  document.addEventListener('keydown', holdEscape, true);
+  dialog.addEventListener('close', () => { document.removeEventListener('keydown', holdEscape, true); dialog.remove(); drawAll(); });
 
   const summary = () => {
-    const blocked = format === 'heif' && (style.clarity && style.clarity !== '0' ? 'clarity' : style['colour-space'] === 'adobe-rgb' ? 'space' : null);
+    const blocked = format === 'heif' && heifProblem(style, { look: { clarity: '0', 'colour-space': 'srgb' } });
     dialog.replaceChildren(
       h('header', null, h('h2', null, t('batchTitle', photos.length)), h('p.dim', null, t('batchLead'))),
       h('div.sheet-body', null,
@@ -397,7 +407,7 @@ function openBatch() {
     // The photos keep the look they were developed with, as a starting point.
     for (const { id } of result.done) {
       const other = shotOf(state.byId.get(id));
-      if (other !== shot) Object.assign(other, { wish: { ...style }, edits: {}, preview: null, asShot: null });
+      if (other !== shot) Object.assign(other, { wish: { ...style }, edits: {}, preview: null, detail: null, asShot: null });
     }
     finished(result);
   };
@@ -405,13 +415,16 @@ function openBatch() {
   const finished = (result) => {
     const broken = result.error || result.failed.find((f) => f.error.powerCycle)?.error;
     if (broken?.powerCycle) setProblem(broken);
+    if (result.cancelled && !problem && photo) ask(0);
     const left = photos.length - result.done.length - result.failed.length;
-    const notes = new Map(result.done.flatMap((d) => d.notes).map((note) => [note.reason, note]));
+    const notes = new Map(result.done.flatMap((d) => d.notes).map((note) => [`${note.reason}|${note.to ?? ''}`, note]));
     dialog.replaceChildren(
       h('header', null, h('h2', null, t(result.cancelled ? 'resultAborted' : broken || result.failed.length ? 'resultFailed' : 'resultOk'))),
       h('div.sheet-body', null,
         h('p.result-line', null, icon('keep'), t('batchDone', result.done.length)),
         left > 0 && !broken && h('p.result-line.dim', null, t('batchLeft', left)),
+        warningsOf(result).map((text) => h('p.result-line.dim', null, text)),
+        broken && result.failed.length > 0 && h('p.result-line.dim', null, t('batchFailed', result.failed.length)),
         [...notes.values()].map((note) => h('p.result-line.dim', null, t('noteTexts')[note.reason](note))),
         broken && h('div.warning', null, icon('warn'), h('span', null, broken.powerCycle ? `${t('restartTitle')}. ${t('slotHalted')}` : problemTextOf(broken))),
         !broken && result.failed.length > 0 && h('details.problems', { open: true }, h('summary', null, icon('warn'), t('batchFailed', result.failed.length)),
@@ -554,7 +567,12 @@ async function drawPicture() {
     drawDetail();
   }
   await img.decode().catch(() => {});
-  if (photo !== own || shownPicture() !== picture || !img.naturalWidth) return;
+  if (photo !== own || shownPicture() !== picture) return;
+  if (!img.naturalWidth) {
+    if (!picture || !showsBefore) return;
+    current().before = null;
+    return drawPicture();
+  }
   frame.replaceChildren(img, marker);
   layout();
   drawDetail();
@@ -638,10 +656,11 @@ function onStagePointer(event) {
 
 function onDetailPointer(event) {
   const img = detail.querySelector('img');
-  if (!img) return;
+  const { offsetWidth: width, offsetHeight: height } = img || {};
+  if (!width || !height) return;
   const start = { x: event.clientX, y: event.clientY, spot: { ...spot } };
   follow(event, detail, (e) => {
-    spot = { x: start.spot.x - (e.clientX - start.x) / img.offsetWidth, y: start.spot.y - (e.clientY - start.y) / img.offsetHeight };
+    spot = { x: start.spot.x - (e.clientX - start.x) / width, y: start.spot.y - (e.clientY - start.y) / height };
     layoutDetail();
   });
 }

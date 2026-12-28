@@ -265,7 +265,7 @@ async function onKey(event) {
   if (isBusy()) return;
   if (state.mode === 'welcome') {
     if (event.key === '?') toggleHelp();
-    if (event.key === 'l') setMode('library');
+    if (event.key.toLowerCase() === 'l') setMode('library');
     return;
   }
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
@@ -336,6 +336,7 @@ async function start() {
   on('selection', drawStatus);
   document.addEventListener('keydown', onKey);
   document.addEventListener('keyup', (event) => developKeyUp(event.key.toLowerCase()));
+  window.addEventListener('blur', () => developKeyUp('b'));
   document.addEventListener('close', () => onSources(sources), true);
   // Buttons keep no focus, so Space and Enter always act on the photo.
   document.addEventListener('click', (e) => {

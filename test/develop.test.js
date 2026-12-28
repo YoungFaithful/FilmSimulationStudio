@@ -7,13 +7,18 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs/promises');
 const { existsSync } = require('node:fs');
 const path = require('node:path');
+const { CameraSession } = require('../src/main/camera-session');
 const { Develop, saveCopy } = require('../src/main/develop');
-const { tempDir } = require('./helpers/files');
+const { linkFile, tempDir } = require('./helpers/files');
 
 const BINARY = path.join(__dirname, '../native/macos/build/filmsimulationstudio-develop');
 const options = { skip: !existsSync(BINARY) && 'helper not built' };
 
-async function setUp(t, { fault = '', seeds = [0, 1, 2] } = {}) {
+test('CI has built the helper', { skip: !(process.platform === 'darwin' && process.env.CI) && 'only for CI on macOS' }, () => {
+  assert.ok(existsSync(BINARY), 'without it the tests of the camera rules would be skipped');
+});
+
+async function setUp(t, { fault = '', seeds = [0, 1, 2], deps = {} } = {}) {
   Object.assign(process.env, { FSS_FAKE_CAMERA: '1', FSS_FAKE_SPEED: '0', FSS_FAKE_FAULT: fault });
   const dir = await tempDir(t);
   const root = path.join(dir, 'source');
@@ -25,13 +30,14 @@ async function setUp(t, { fault = '', seeds = [0, 1, 2] } = {}) {
   });
   const events = [];
   const settings = { developDir: path.join(dir, 'out') };
+  const source = { number: 1, root, card: null };
   const develop = new Develop({
     binary: BINARY, folder: path.join(dir, 'temp'), logFile: path.join(dir, 'log'), send: (name, payload) => events.push([name, payload]),
-    findPhoto: (id) => photos[id], getSource: () => ({ number: 1, root, card: null }), getSettings: () => settings, metaReader: {}, unavailable: null,
+    findPhoto: (id) => photos[id], getSource: () => source, getSettings: () => settings, metaReader: {}, unavailable: null, ...deps,
   });
   await develop.prepare();
   t.after(() => develop.dispose());
-  return { develop, dir, root, events, settings, states: () => events.filter(([n]) => n === 'develop').map(([, p]) => p.state) };
+  return { develop, dir, root, source, photos, events, settings, states: () => events.filter(([n]) => n === 'develop').map(([, p]) => p.state) };
 }
 
 test('open, preview, detail; the same look again needs no camera', options, async (t) => {
@@ -84,15 +90,97 @@ test('on a full disk nothing is sent, and it can be tried again', options, async
 });
 
 test('results never go to the source', options, async (t) => {
-  const { develop, root, settings, dir } = await setUp(t);
-  settings.developDir = path.join(root, 'sub');
+  const { develop, root, source, settings, dir } = await setUp(t);
+  settings.developDir = path.join(root, 'sub', 'deeper');
   assert.equal((await develop.export([0], {}, { format: 'jpeg' })).error.code, 'folder');
+  assert.equal(existsSync(path.join(root, 'sub')), false, 'refused before anything is created');
+  source.card = path.join(dir, 'card');
+  await fs.mkdir(source.card);
+  settings.developDir = path.join(source.card, 'out');
+  assert.equal((await develop.export([0], {}, { format: 'jpeg' })).error.code, 'folder');
+  assert.deepEqual(await fs.readdir(source.card), []);
   await fs.symlink(root, path.join(dir, 'link'));
   settings.developDir = path.join(dir, 'link');
   assert.equal((await develop.export([0], {}, { format: 'jpeg' })).error.code, 'folder');
 });
 
-test('a failure in the middle of a batch: earlier files stay, nothing more is sent', options, async (t) => {
+test('a failure after the first photo of a batch: its file stays, nothing more is sent', options, async (t) => {
+  const { develop } = await setUp(t);
+  const { send } = develop;
+  develop.send = (name, payload) => {
+    if (name === 'developProgress' && payload.state === 'done') process.env.FSS_FAKE_FAULT = 'timeout';
+    send(name, payload);
+  };
+  const result = await develop.export([0, 1, 2], {}, { format: 'jpeg' });
+  assert.deepEqual(result.done.map((d) => d.id), [0]);
+  assert.ok(existsSync(result.done[0].file));
+  assert.deepEqual(result.failed.map((f) => [f.id, f.error.code, f.error.powerCycle]).sort(), [[1, 'timeout', true], [2, 'timeout', true]]);
+});
+
+test('a RAW file that cannot be used does not affect the next photo', options, async (t) => {
+  const { develop, photos } = await setUp(t);
+  await fs.writeFile(photos[0].raw.path, 'not a RAF');
+  const result = await develop.export([0, 1], {}, { format: 'jpeg' });
+  assert.deepEqual([result.failed.map((f) => [f.id, f.error.code]), result.done.map((d) => d.id)], [[[0, 'raf']], [1]]);
+});
+
+test('cancelling before the first photo has begun develops none', options, async (t) => {
+  const { develop, events } = await setUp(t);
+  const running = develop.export([0, 1], {}, { format: 'jpeg' });
+  develop.cancel();
+  assert.deepEqual(await running, { done: [], failed: [], cancelled: true });
+  assert.deepEqual(events, []);
+});
+
+test('leaving while the camera is being opened shows no error, and coming back works', options, async (t) => {
+  const { develop, states } = await setUp(t);
+  process.env.FSS_FAKE_SPEED = '0.1';
+  const opening = develop.open(0);
+  while (!states().includes('searching')) await new Promise(setImmediate);
+  const closed = develop.close();
+  const again = develop.open(0);
+  assert.deepEqual(await opening, { superseded: true });
+  await closed;
+  assert.equal((await again).model, 'X-T5');
+});
+
+test('a corrected capture time goes into the result, never into the RAW file', options, async (t) => {
+  const calls = [];
+  const { develop, photos, dir } = await setUp(t, { deps: { metaReader: { shiftDates: async (...args) => { calls.push(args); } } } });
+  photos[0].shiftMin = 60;
+  const before = await fs.readFile(photos[0].raw.path);
+  assert.equal((await develop.export([0], {}, { format: 'jpeg' })).done.length, 1);
+  assert.deepEqual(calls.map(([file, minutes]) => [path.dirname(file), minutes]), [[path.join(dir, 'temp'), 60]]);
+  assert.ok(before.equals(await fs.readFile(photos[0].raw.path)));
+});
+
+test('a needed restart of the camera is remembered when the app restarts', options, async (t) => {
+  let halt = null;
+  const deps = { loadHalt: () => halt, saveHalt: (value) => { halt = value; } };
+  const first = await setUp(t, { fault: 'timeout', deps });
+  assert.equal((await first.develop.open(0)).error.powerCycle, true);
+  assert.deepEqual(halt, { code: 'timeout', reason: 'simulated' });
+  const { develop, events } = await setUp(t, { deps });
+  assert.deepEqual((await develop.open(0)).error, { code: 'timeout', reason: 'simulated', powerCycle: true });
+  assert.deepEqual(events, [], 'no camera session');
+  develop.reset();
+  assert.equal(halt, null);
+  assert.equal((await develop.open(0)).model, 'X-T5');
+});
+
+test('files from the simulated camera say so', options, async (t) => {
+  const { develop } = await setUp(t, { deps: { simulated: true } });
+  assert.equal(path.basename((await develop.export([0], {}, { format: 'jpeg' })).done[0].file), 'DSCF0000 (simulated).JPG');
+});
+
+test('a helper that dies after the upload began leaves the camera in need of a restart', { skip: process.platform === 'win32' && 'needs a shell script' }, async (t) => {
+  const binary = path.join(await tempDir(t), 'helper');
+  await fs.writeFile(binary, '#!/bin/sh\necho \'{"event":"uploading"}\'\nexit 1\n', { mode: 0o755 });
+  const error = await new CameraSession({ binary, raf: 'x' }).ended;
+  assert.deepEqual([error.code, error.powerCycle], ['helper', true]);
+});
+
+test('a failure in the middle of a batch: nothing more is sent', options, async (t) => {
   const { develop, states } = await setUp(t, { fault: 'render2' });
   await develop.render(0, 'preview', {});
   const result = await develop.export([0, 1, 2], {}, { format: 'jpeg' });
@@ -125,5 +213,32 @@ test('an existing file is never replaced', async (t) => {
   await fs.writeFile(path.join(dir, 'A.JPG'), 'old');
   assert.equal(await saveCopy(from, dir, 'A', '.JPG'), path.join(dir, 'A (2).JPG'));
   assert.equal(await fs.readFile(path.join(dir, 'A.JPG'), 'utf8'), 'old');
+  assert.deepEqual((await fs.readdir(dir)).sort(), ['A (2).JPG', 'A.JPG', 'from']);
+});
+
+test('a .part file of someone else is neither replaced nor followed nor deleted', async (t) => {
+  const dir = await tempDir(t);
+  const from = path.join(dir, 'from');
+  await fs.writeFile(from, 'new');
+  await fs.writeFile(path.join(dir, 'A.JPG.part'), 'other');
+  await fs.writeFile(path.join(dir, 'victim'), 'untouched');
+  const linked = await linkFile(path.join(dir, 'victim'), path.join(dir, 'B.JPG.part'));
+  for (const name of ['A', 'B']) assert.equal(await fs.readFile(await saveCopy(from, dir, name, '.JPG'), 'utf8'), 'new');
+  assert.equal(await fs.readFile(path.join(dir, 'A.JPG.part'), 'utf8'), 'other');
+  assert.equal(await fs.readFile(path.join(dir, 'victim'), 'utf8'), 'untouched');
+  assert.deepEqual((await fs.readdir(dir)).sort(), ['A.JPG', 'A.JPG.part', 'B.JPG', ...(linked ? ['B.JPG.part'] : []), 'from', 'victim']);
+});
+
+test('without hard links, a file that appears during the copy is not replaced', async (t) => {
+  const dir = await tempDir(t);
+  const from = path.join(dir, 'from');
+  await fs.writeFile(from, 'new');
+  let calls = 0;
+  t.mock.method(fs, 'link', async (_part, target) => {
+    if (calls++ === 0) await fs.writeFile(target, 'other');
+    throw Object.assign(new Error('not supported'), { code: 'ENOTSUP' });
+  });
+  assert.equal(await saveCopy(from, dir, 'A', '.JPG'), path.join(dir, 'A (2).JPG'));
+  assert.equal(await fs.readFile(path.join(dir, 'A.JPG'), 'utf8'), 'other');
   assert.deepEqual((await fs.readdir(dir)).sort(), ['A (2).JPG', 'A.JPG', 'from']);
 });

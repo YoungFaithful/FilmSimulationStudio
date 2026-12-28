@@ -363,7 +363,7 @@ button.group-title:hover { background: none; }
 .look-notes p { display: flex; gap: 8px; color: #d6c38a; font-size: 12px; padding: 2px 0; }
 .look-notes .icon { margin-top: 2px; }
 .folder-line { display: flex; align-items: center; gap: 8px; }
-.folder-line .path { flex: 1; text-align: right; direction: rtl; }
+.folder-line .path { flex: 1; text-align: right; }
 .dev-actions { flex: none; display: flex; flex-direction: column; gap: 7px; padding: 12px 16px 14px; border-top: 1px solid var(--line); }
 .dev-actions > button { justify-content: center; padding: 8px 12px; }
 .conflict { display: grid; grid-template-columns: auto 1fr 1fr; gap: 8px; align-items: start; padding: 10px 12px; border-radius: 7px; background: #35301f; color: #e6d7a6; font-size: 12px; }

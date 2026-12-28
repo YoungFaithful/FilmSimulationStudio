@@ -260,7 +260,6 @@ func selfTest() -> Int32 {
     let good = FakeCamera.response(responseOK), described = fakeObjectInfo(206)
     check(parseResponse(good)?.code == responseOK && [Data(), good.dropLast(), good + [0, 0, 0, 0]].allSatisfy { parseResponse($0) == nil }, "missing or malformed response rejected")
     check(parseObjectInfo(described)?.size == 206 && (0..<described.count).allSatisfy { parseObjectInfo(described.prefix($0)) == nil }, "result description parsed, truncated ones rejected")
-    check(sha256(Data("abc".utf8)) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "SHA-256 standard test value")
     check(blockingApps(["com.apple.Finder", "com.example.photos"]) == [] && blockingApps(["com.apple.Preview", "com.apple.Photos", "com.apple.Image_Capture", "com.fujifilm.denji.X-RAW-STUDIO"]) == ["preview", "photos", "imageCapture", "xRawStudio"], "programs that take hold of the camera are recognised")
 
     say("-- Settings: syntax and values")
@@ -283,7 +282,6 @@ func selfTest() -> Int32 {
         "wb-shift": ["10:0", "0:-10", "2", "2:", ":2", "2:3:4", "40:0", "0.5:0"], "lens-optimizer": ["0", "1", "auto"], "colour-space": ["3", "sRGB", "adobe"]]
     check(refusedValues.count == 18 && refusedValues.allSatisfy { k, vs in vs.allSatisfy { !accepts("\(k)=\($0)") && recomputedCells("\(k)=\($0)") == nil } }, "every setting: values outside its range or grid refused, by the table and by the second check (\(refusedValues.values.map(\.count).reduce(0, +)) cases)")
     check(["", "+1", "01", "1.0", " 1", "1 ", "1=1", "one", "nan", "1e0", "\u{661}"].allSatisfy { v in truth.keys.allSatisfy { !accepts("\($0)=\(v)") } }, "one spelling per value: +1, 01, 1.0, spaces and other digits refused for every setting")
-    check(["+1", "01", "1.0", " 1", "1 ", "1=1", "one", "nan", "1e0", "\u{661}", ""].allSatisfy { v in truth.keys.allSatisfy { !accepts("\($0)=\(v)") } }, "one spelling per value")
     let notOffered = ["d-range-priority=0", "teleconverter=on", "size=1", "quality=2", "file-type=18", "shooting-condition=1", "mono-warm-cool=1", "mono-magenta-green=1", "0x21D=12", "Film=provia"]
     check(notOffered.allSatisfy { !accepts($0) && recomputedCells($0) == nil }, "settings that are not offered cannot be named")
     check([",", "film", "film=", "=provia", "film=provia,", ",film=provia", "film=provia,,nr=0", "film=provia;nr=0", "nr=1,nr=1"].allSatisfy { !accepts($0) } && accepts(""), "incomplete, doubled or wrongly separated settings refused; empty = as shot")
@@ -378,6 +376,8 @@ func selfTest() -> Int32 {
     check(fits(full, 7728, 5152) && fits(full, 5152, 7728) && !fits(full, 3888, 2592) && !fits(full, 7728, 5151), "full-jpeg must be 7728 x 5152 or upright")
     check(fits(small, 3888, 2592) && fits(small, 2592, 3888) && !fits(small, 7728, 5152) && !fits(small, 7728, 100), "small-jpeg must be smaller than full size on both sides")
     check(checkResult(heif, heifRender).problem == nil && checkResult(makeJpeg(7728, 5152), heifRender).problem != nil && checkResult(heif, small).problem != nil, "types are not interchangeable")
+    let upright = checkResult(makeHeif { $0.media = 1_200_000; $0.width = 5152; $0.height = 7728 }, heifRender)
+    check(upright.problem == nil && upright.width == 5152 && upright.height == 7728, "an upright HEIF is reported with its own dimensions")
 
     say("-- HEIF check")
     func padded(_ n: Int) -> Data { smallHeif + Data(count: n) }
@@ -408,7 +408,7 @@ func selfTest() -> Int32 {
     say("-- Tags in the photo")
     func taggedJpeg(_ text: String, count: Int = 60_000, _ size: (Int, Int) = (3888, 2592)) -> Data { makeJpeg(size.0, size.1, count: count, exif: makeExif { $0.extra = goodTags(text) }) }
     func warnings(_ text: String, photo: String) -> [String] { photoWarnings(taggedJpeg(photo, count: 2000), edit(text)) }
-    let unchecked = Set(singles.filter { $0.0.key != "film" && settingChecks(photoTags(taggedJpeg("", count: 2000)), $0.1.edit).map(\.ok) == [nil] }.map { $0.1.edit.text })
+    let unchecked = Set(singles.filter { $0.0.key != "film" && settingChecks(photoTags(taggedJpeg("", count: 2000)), $0.1.edit) == [nil] }.map { $0.1.edit.text })
     check(unchecked == Set(truth["push-pull"]!.keys.map { "push-pull=" + $0 } + ["smooth-skin=off", "smooth-skin=weak", "smooth-skin=strong", "wb=as-shot", "wb=fluorescent-1", "wb=fluorescent-2", "wb=fluorescent-3"]), "not checked: push-pull, smooth-skin, wb as-shot and fluorescent-1 to 3; nothing else")
     let checkable = singles.map(\.1.edit.text).filter { !unchecked.contains($0) }
     check(checkable.allSatisfy { warnings($0, photo: $0) == [] }, "right tags accepted for all \(checkable.count) other values")
@@ -437,6 +437,7 @@ func selfTest() -> Int32 {
         check((try? loadRaf(dir + "/a.RAF")) == raf && fm.contents(atPath: dir + "/a.RAF") == raf, "write-protected RAF read completely and left unchanged")
         _ = mkfifo(dir + "/pipe.RAF", 0o600)
         check(["e.RAF", "f.RAF", "folder.RAF", "pipe.RAF", "missing.RAF"].allSatisfy { (try? loadRaf(dir + "/" + $0)) == nil }, "stub, cut file, folder, pipe and missing file refused")
+        check(takeLock(dir + "/lock") == nil && takeLock(dir + "/lock") == .busy && takeLock(dir + "/missing/lock") == .disk, "the lock for one helper at a time is given once only")
         try? fm.removeItem(atPath: dir)
     } else { check(false, "temporary folder") }
     check(rafProblem(sampleRaf(seed: 3)) == nil, "drawn sample file passes the RAF check")
@@ -450,14 +451,14 @@ func selfTest() -> Int32 {
         x.kind == .fullHeif ? heif : x.kind == .fullJpeg ? taggedJpeg(x.edit.text, count: 1_100_000, (7728, 5152)) : taggedJpeg(x.edit.text)
     }
     /// Renders are asked for one by one, each when the session reports that it is free, like the app does. `at` = extra actions by time.
-    func run(_ l: [Render], _ faults: [Int: FakeCamera.Fault] = [:], saveError: String? = nil, publishError: String? = nil, at: [(Double, (Session) -> Void)] = [], _ setup: (FakeCamera) -> Void = { _ in }) -> Outcome {
+    func run(_ l: [Render], _ faults: [Int: FakeCamera.Fault] = [:], saveError: String? = nil, publishError: String? = nil, closeFirst: Bool = false, at: [(Double, (Session) -> Void)] = [], _ setup: (FakeCamera) -> Void = { _ in }) -> Outcome {
         var out = Outcome(), queue = Array(l.enumerated()), session: Session!
         let clock = VirtualClock(), cam = FakeCamera(schedule: clock.schedule)
         cam.deviceInfo = info; cam.profile = profile; cam.faults = faults
         cam.listings = [[]] + l.indices.flatMap { [[], [], [UInt32(4 + 3 * $0)], []] }
         cam.results = l.map { let f = result($0); return (fakeObjectInfo(f.count, format: $0.type.format), f) }
         setup(cam)
-        func next() { if queue.isEmpty { session.close() } else { let (i, x) = queue.removeFirst(); session.render(id: i, x, out: "f\(i)") } }
+        func next() { if out.stop != nil { return }; if queue.isEmpty { session.close() } else { let (i, x) = queue.removeFirst(); session.render(id: i, x, out: "f\(i)") } }
         session = Session(raf: smallRaf, link: cam, save: { if saveError == nil { out.files[$0] = $1 }; return saveError },
                           publish: { if publishError == nil { out.published.append($0) }; return publishError }, now: { clock.now }, schedule: clock.schedule,
                           log: { out.log += $0 + "\n" }, emit: { event in
@@ -471,6 +472,7 @@ func selfTest() -> Int32 {
                               }
                           }, exitWith: { out.code = $0; out.exits += 1; out.time = clock.now })
         for (time, action) in at { clock.schedule(time) { action(session) } }
+        if closeFirst { session.close() }
         session.begin()
         clock.runAll()      // also delivers every late answer after the end
         out.sent = cam.sent; out.closes = cam.closes
@@ -490,9 +492,9 @@ func selfTest() -> Int32 {
     func isTraffic(_ o: Outcome, _ t: Traffic) -> Bool {
         o.sent.count == t.count && zip(o.sent, t).enumerated().allSatisfy { i, x in x.0.command == buildCommand(code: x.1.0, transaction: UInt32(i + 1), params: x.1.1) && x.0.out == x.1.2 }
     }
-    /// Exactly the first n expected commands, nothing after them, one close, right advice.
-    func stopped(_ o: Outcome, _ code: StopCode, after n: Int, _ t: Traffic) -> Bool {
-        isTraffic(o, Array(t.prefix(n))) && o.closes == 1 && o.code == 1 && o.exits == 1 && o.stop?.code == code && o.events.suffix(2) == ["stopped", "closed"] && o.events.filter { $0 == "stopped" }.count == 1
+    /// Exactly the first n expected commands, nothing after them, the right number of close requests, right advice.
+    func stopped(_ o: Outcome, _ code: StopCode, after n: Int, _ t: Traffic, closes: Int = 1) -> Bool {
+        isTraffic(o, Array(t.prefix(n))) && o.closes == closes && o.code == 1 && o.exits == 1 && o.stop?.code == code && o.events.suffix(2) == ["stopped", "closed"] && o.events.filter { $0 == "stopped" }.count == 1
             && o.stop?.powerCycle == ((n >= 4 && code != .photo) || code == .leftover || [.camera, .timeout].contains(code))
     }
     func complete(_ o: Outcome, _ l: [Render]) -> Bool {
@@ -514,13 +516,13 @@ func selfTest() -> Int32 {
         (.model, 1, "X-T50", { $0.deviceInfo = fakeDeviceInfo(model: "X-T50") }), (.model, 1, "other maker", { $0.deviceInfo = fakeDeviceInfo(maker: "OTHER") }),
         (.firmware, 1, "other firmware", { $0.deviceInfo = fakeDeviceInfo(version: "4.20") }), (.mode, 2, "USB mode not 6", { $0.faults = [2: .data(u16(5))] }),
         (.leftover, 3, "object list not empty at start", { $0.listings = [[1]] }), (.rejected, 6, "RAF not accepted (0x2002)", { $0.faults = [6: .code(0x2002)] }),
-        (.photo, 6, "profile with wrong length", { $0.profile = profile.dropLast() }), (.photo, 6, "photo not L 3:2", { $0.profile = fakeProfile([.imageSize: 1]) }),
+        (.camera, 6, "profile with wrong length", { $0.profile = profile.dropLast() }), (.photo, 6, "photo not L 3:2", { $0.profile = fakeProfile([.imageSize: 1]) }),
         (.camera, 9, "object appears before the trigger", { $0.listings = [[], [1]] }), (.camera, 12, "two new objects", { $0.listings = [[], [], [], [2, 3]] }),
         (.camera, 12, "handle 0", { $0.listings = [[], [], [], [0]] }), (.camera, 16, "list not empty after the delete", { $0.listings = [[], [], [], [4], [4]] }),
         (.camera, 19, "object appears before the second trigger", { $0.listings = [[], [], [], [4], [], [6]] }),
         (.camera, 22, "second result with the first one's handle", { $0.listings = [[], [], [], [4], [], [], [], [4]] })]
     for (code, n, name, setup) in stops { check(stopped(run(pair) { setup($0) }, code, after: n, t), "\(name): stops after command \(n), code \(code.rawValue)") }
-    check((known.map { $0 } + [0xD183, 0xD185]).allSatisfy { m in stopped(run(pair) { $0.deviceInfo = fakeDeviceInfo(without: m) }, .mode, after: 1, t) }, "any missing camera function: stops after command 1")
+    check((known.map { $0 } + [0xD16E, 0xD183, 0xD185]).allSatisfy { m in stopped(run(pair) { $0.deviceInfo = fakeDeviceInfo(without: m) }, .mode, after: 1, t) }, "any missing camera function: stops after command 1")
     check([8, 18].allSatisfy { n in [Field.fileType, .imageSize, .quality, .clarity, .teleconverter].allSatisfy { f in stopped(run(pair, [n: .data(back(pair[(n - 8) / 10], [f: 77]))]), .camera, after: n, t) } }, "any value differs in the read-back: no trigger")
     check(complete(run([edit("grain=off")], [8: .data(back(edit("grain=off"), [.grain: 6]))]), [edit("grain=off")]), "grain off read back as 6: the session continues")
     for x in [small, full, heifRender] {
@@ -537,16 +539,27 @@ func selfTest() -> Int32 {
     }
     check(stopped(run(pair, saveError: "disk full"), .disk, after: 14, t) && stopped(run(pair, publishError: "no"), .disk, after: 14, t), "saving or renaming fails: not deleted, no next render")
     for (n, k) in kinds.enumerated() {
-        let code: StopCode = n < 4 ? .camera : .timeout
-        check((1...26).allSatisfy { at in let o = run(pair, [at: k]); return stopped(o, code, after: at, t) && o.published.count == (at <= 14 ? 0 : at <= 24 ? 1 : 2) }, "failure kind \(n + 1) of 6 at each of the 26 commands: nothing sent afterwards, earlier results kept")
+        let code: StopCode = n < 4 ? .camera : .timeout, closes = [1, 0, 0, 1, 0, 0][n]
+        let bad = (1...26).filter { at in
+            let o = run(pair, [at: k]), saved = at <= 14 ? 0 : at <= 24 ? 1 : 2
+            return !(stopped(o, code, after: at, t, closes: closes) && o.published.count == saved && o.events.filter { $0.hasPrefix("rendered") } == (0..<saved).map { "rendered\($0)" })
+        }
+        check(bad.isEmpty, "failure kind \(n + 1) of 6 at each of the 26 commands: nothing sent afterwards, saved results reported" + (bad.isEmpty ? "" : ", wrong at \(bad)"))
     }
+    check([3, 9, 11, 12, 16, 19].allSatisfy { at in [Data(), u32(1), u32(0) + [0]].allSatisfy { stopped(run(pair, [at: .data($0)]), .camera, after: at, t) } }, "malformed object list with a good response: never taken for an empty one")
+    check([(1, StopCode.camera), (2, .mode), (13, .camera)].allSatisfy { at, code in [Data(), Data([6])].allSatisfy { stopped(run(pair, [at: .data($0)]), code, after: at, t) } }, "unreadable device information, USB mode or result description with a good response: stops")
     o = run([small]) { $0.listings = [[]] }
-    check((500...600).contains(o.sent.count - 10) && o.time > 60 && o.time < 61 && o.closes == 1 && o.stop?.code == .timeout && o.stop?.powerCycle == true, "no result: \(o.sent.count - 10) polls in 60 s, one trigger, no delete")
+    check((500...600).contains(o.sent.count - 10) && o.time > 60 && o.time < 61 && o.closes == 0 && o.stop?.code == .timeout && o.stop?.powerCycle == true, "no result: \(o.sent.count - 10) polls in 60 s, one trigger, no delete")
     check(complete(run(pair, [14: .late(59.5), 17: .late(9)]), pair) && complete(run(pair, [5: .late(170)]), pair), "slow answers within the limits are not cut short; the first render's limit does not stop the second")
+    check([59.6, 59.9].allSatisfy { complete(run(pair, [14: .late($0)]), pair) }, "the conversion limit stops neither a later render nor a running download")
     func limit(_ n: Int) -> Double { (run([small], [n: .silent]).time - run([small], [n: .code(0x2019)]).time).rounded() }
     check([1, 2, 3].allSatisfy { limit($0) == 5 } && [4, 6, 7, 8, 9, 10, 11, 13, 15, 16].allSatisfy { limit($0) == 10 } && limit(5) == 180 && limit(14) == 60, "time limits: 5 s before the upload, 10 s after, upload 180 s, download 60 s")
     o = run([small]) { $0.confirmsClose = false }
     check(isTraffic(o, traffic([small])) && o.closes == 1 && o.code == 1 && o.stop?.powerCycle == true, "close not confirmed: asked once only, reported")
+    let bad = (0...30).filter { i in let o = run(pair, at: [(Double(i) * 0.02 + 0.005, { $0.stop(.lost, "x") })]); return !stopped(o, .lost, after: o.sent.count, t) }
+    check(bad.isEmpty, "connection lost at 31 moments: nothing sent afterwards" + (bad.isEmpty ? "" : ", wrong at \(bad)"))
+    o = run(pair, at: [(0.15, { $0.stop(.lost, "x") })])
+    check(stopped(o, .lost, after: 10, t) && o.stop?.powerCycle == true, "connection lost during a development: the camera has to be restarted")
 
     say("-- Requests while a session runs")
     o = run([small], at: [(0.1, { $0.render(id: 99, full, out: "x") })])
@@ -559,6 +572,8 @@ func selfTest() -> Int32 {
         let n = o.sent.count
         return o.closes == 1 && o.code == 0 && o.stop == nil && isTraffic(o, Array(t.prefix(n))) && (n <= 3 || n == 6 || n == 16 || n == 26)
     }, "asked to close at 41 moments: never in the middle of an upload or a development")
+    o = run(pair, closeFirst: true)
+    check(o.sent.isEmpty && o.events == ["closed"] && o.closes == 1 && o.code == 0, "asked to close before the first command: ends at once")
     o = run([edit("highlight=1,shadow=1"), small]) { cam in let f = taggedJpeg("highlight=1,shadow=0"); cam.results[0] = (fakeObjectInfo(f.count), f) }
     check(o.warnings == ["shadow"] && o.published.count == 2 && o.code == 0, "a setting that is not in the photo's tags is reported with the file")
 

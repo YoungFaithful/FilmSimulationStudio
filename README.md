@@ -108,10 +108,11 @@ In the Develop view (`D`), your camera develops a RAF from the computer again, w
 2. Quit Preview, Photos, Image Capture and X RAW Studio. They hold on to the camera.
 3. Open a folder or card with RAF files, choose a photo and press `D`.
 
-Every change is rendered by the camera as a small preview, followed by a 100 % detail. Double-click a slider to reset it. Select several photos in the filmstrip to give them all the same look, one after another. The results go to a folder on your computer, never to the card.
+Every change is rendered by the camera as a small preview, followed by a 100 % detail. Double-click a slider to reset it. Select several photos in the filmstrip to give them all the same look, one after another. The results go to a folder on this computer or an external drive, never on a memory card or in the source.
 
 - **Unofficial, at your own risk.** The commands are not documented by FUJIFILM. They were tried on one X-T5 with firmware 4.31. The app refuses other models, and firmware other than 4.31 and 4.32.
 - The app sends only a short, fixed list of commands. It does not change camera settings or the custom slots C1 to C7. If anything unexpected happens, it stops and asks you to switch the camera off and on again.
+- Only RAF files taken with an X-T5 in the format L 3:2 work, no HDR shots and no multiple exposures.
 - HEIF is possible only with clarity 0 and sRGB. Dynamic range cannot be higher than the photo was taken with.
 
 The recipe library (`L`) holds 26 ready-made looks next to your own. Try them on a photo, save them, or export yours as a file. Sending a look to the camera's custom slots is not possible yet.
@@ -206,6 +207,7 @@ FilmSimulationStudio hilft beim Sichten und Importieren von Fotos einer Fujifilm
 - **Verworfene Fotos werden endgültig gelöscht**, aber erst, wenn alle Kopien geprüft sind. Auf Wunsch bleiben sie vorher 30 Tage auf dem Computer; das ist voreingestellt.
 - **RAW-Dateien behaltener Fotos werden nur kopiert, wenn Sie sie mit `F` markieren.** Sonst bleiben sie auf der Karte.
 - **Google Fotos:** Die App füllt einen Ordner. Diesen einmal auf photos.google.com in Chrome oder Edge unter „Ordner sichern“ auswählen.
+- **Entwickeln in der Kamera (experimentell, nur Mac):** Eine per USB angeschlossene X-T5 entwickelt ihre RAF-Dateien neu. Nur mit der X-T5, inoffiziell und auf eigene Gefahr.
 - **Erster Start auf dem Mac:** macOS blockiert die App zunächst, weil sie nicht von Apple beglaubigt ist. Unter Systemeinstellungen → Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken und danach den Zugriff auf die Speicherkarte erlauben.
 
 Die App erscheint auf einem deutschsprachigen System auf Deutsch. Bitte testen Sie sie zuerst mit einer Karte, deren Fotos auch anderswo gesichert sind.

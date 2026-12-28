@@ -24,7 +24,8 @@
    "wb": "auto",
    "wb-shift": "1:-1"
   },
-  "exposure_hint": "0 to +1/3",
+  "exposure_hint_en": "0 to +1/3",
+  "exposure_hint_de": "0 bis +1/3",
   "best_for_en": "Family, home, daily carry",
   "best_for_de": "Familie, Zuhause, Alltag"
  },
@@ -53,7 +54,8 @@
    "kelvin": 4500,
    "wb-shift": "2:1"
   },
-  "exposure_hint": "-2/3 to -1/3",
+  "exposure_hint_en": "-2/3 to -1/3",
+  "exposure_hint_de": "-2/3 bis -1/3",
   "best_for_en": "City dusk, stations, lit windows",
   "best_for_de": "Stadt in der Dämmerung, Bahnhöfe, Fenster"
  },
@@ -83,7 +85,8 @@
    "wb": "daylight",
    "wb-shift": "-1:-1"
   },
-  "exposure_hint": "-1/3",
+  "exposure_hint_en": "-1/3",
+  "exposure_hint_de": "-1/3",
   "best_for_en": "Mountains, lakes, clear days",
   "best_for_de": "Berge, Seen, klare Tage"
  },
@@ -112,7 +115,8 @@
    "wb": "shade",
    "wb-shift": "1:-3"
   },
-  "exposure_hint": "-2/3 to -1/3",
+  "exposure_hint_en": "-2/3 to -1/3",
+  "exposure_hint_de": "-2/3 bis -1/3",
   "best_for_en": "Sunsets, autumn, desert rock",
   "best_for_de": "Sonnenuntergang, Herbst, Felsen"
  },
@@ -141,7 +145,8 @@
    "wb": "auto-white-priority",
    "wb-shift": "2:-2"
   },
-  "exposure_hint": "+2/3 to +1",
+  "exposure_hint_en": "+2/3 to +1",
+  "exposure_hint_de": "+2/3 bis +1",
   "best_for_en": "Window-light portraits, weddings",
   "best_for_de": "Porträts am Fenster, Hochzeiten"
  },
@@ -170,7 +175,8 @@
    "wb": "daylight",
    "wb-shift": "2:-3"
   },
-  "exposure_hint": "+1/3 to +2/3",
+  "exposure_hint_en": "+1/3 to +2/3",
+  "exposure_hint_de": "+1/3 bis +2/3",
   "best_for_en": "Outdoor people, parks, gardens",
   "best_for_de": "Menschen draußen, Park, Garten"
  },
@@ -199,7 +205,8 @@
    "kelvin": 5600,
    "wb-shift": "3:-4"
   },
-  "exposure_hint": "0 to +1/3",
+  "exposure_hint_en": "0 to +1/3",
+  "exposure_hint_de": "0 bis +1/3",
   "best_for_en": "Old towns, markets, road trips",
   "best_for_de": "Altstädte, Märkte, Roadtrips"
  },
@@ -229,7 +236,8 @@
    "kelvin": 6300,
    "wb-shift": "-1:0"
   },
-  "exposure_hint": "-1/3 to 0",
+  "exposure_hint_en": "-1/3 to 0",
+  "exposure_hint_de": "-1/3 bis 0",
   "best_for_en": "Rainy streets, architecture",
   "best_for_de": "Regenstraßen, Architektur"
  },
@@ -258,7 +266,8 @@
    "wb": "auto",
    "wb-shift": "3:-2"
   },
-  "exposure_hint": "+1/3",
+  "exposure_hint_en": "+1/3",
+  "exposure_hint_de": "+1/3",
   "best_for_en": "Friends, cafés, casual portraits",
   "best_for_de": "Freunde, Cafés, spontane Porträts"
  },
@@ -288,7 +297,8 @@
    "kelvin": 3600,
    "wb-shift": "2:-1"
   },
-  "exposure_hint": "-1/3 to 0",
+  "exposure_hint_en": "-1/3 to 0",
+  "exposure_hint_de": "-1/3 bis 0",
   "best_for_en": "Food stalls, neon, night crowds",
   "best_for_de": "Essensstände, Neon, Nachtleben"
  },
@@ -317,7 +327,8 @@
    "wb": "auto-white-priority",
    "wb-shift": "1:-1"
   },
-  "exposure_hint": "+1/3",
+  "exposure_hint_en": "+1/3",
+  "exposure_hint_de": "+1/3",
   "best_for_en": "Studio and flash portraits",
   "best_for_de": "Studio- und Blitzporträts"
  },
@@ -346,7 +357,8 @@
    "kelvin": 5000,
    "wb-shift": "-2:2"
   },
-  "exposure_hint": "+2/3 to +1",
+  "exposure_hint_en": "+2/3 to +1",
+  "exposure_hint_de": "+2/3 bis +1",
   "best_for_en": "Snow, fog, winter portraits",
   "best_for_de": "Schnee, Nebel, Winterporträts"
  },
@@ -375,7 +387,8 @@
    "wb": "auto",
    "wb-shift": "2:-3"
   },
-  "exposure_hint": "+1/3 to +2/3",
+  "exposure_hint_en": "+1/3 to +2/3",
+  "exposure_hint_de": "+1/3 bis +2/3",
   "best_for_en": "Everyday street snapshots",
   "best_for_de": "Alltägliche Straßenschnappschüsse"
  },
@@ -405,7 +418,8 @@
    "kelvin": 5300,
    "wb-shift": "-3:1"
   },
-  "exposure_hint": "0 to +1/3",
+  "exposure_hint_en": "0 to +1/3",
+  "exposure_hint_de": "0 bis +1/3",
   "best_for_en": "Harbours, coast, cloudy travel",
   "best_for_de": "Häfen, Küste, Reisen bei Wolken"
  },
@@ -434,7 +448,8 @@
    "wb": "daylight",
    "wb-shift": "1:2"
   },
-  "exposure_hint": "0; use direct flash",
+  "exposure_hint_en": "0; use direct flash",
+  "exposure_hint_de": "0; direkt blitzen",
   "best_for_en": "Parties, concerts, flash snaps",
   "best_for_de": "Partys, Konzerte, Blitzfotos"
  },
@@ -464,7 +479,8 @@
    "kelvin": 6700,
    "wb-shift": "2:-4"
   },
-  "exposure_hint": "+2/3",
+  "exposure_hint_en": "+2/3",
+  "exposure_hint_de": "+2/3",
   "best_for_en": "Home, keepsakes, slow moments",
   "best_for_de": "Zuhause, Erinnerungen, ruhige Momente"
  },
@@ -494,7 +510,8 @@
    "wb": "daylight",
    "wb-shift": "3:-2"
   },
-  "exposure_hint": "-1/3 to 0",
+  "exposure_hint_en": "-1/3 to 0",
+  "exposure_hint_de": "-1/3 bis 0",
   "best_for_en": "Road trips, evening sun",
   "best_for_de": "Roadtrips, Abendsonne"
  },
@@ -523,7 +540,8 @@
    "kelvin": 5300,
    "wb-shift": "-2:-1"
   },
-  "exposure_hint": "0 to +1/3",
+  "exposure_hint_en": "0 to +1/3",
+  "exposure_hint_de": "0 bis +1/3",
   "best_for_en": "Storytelling, quiet scenes",
   "best_for_de": "Erzählende, stille Szenen"
  },
@@ -553,7 +571,8 @@
    "kelvin": 4000,
    "wb-shift": "-4:-2"
   },
-  "exposure_hint": "-2/3 to -1/3",
+  "exposure_hint_en": "-2/3 to -1/3",
+  "exposure_hint_de": "-2/3 bis -1/3",
   "best_for_en": "Tunnels, night streets, neon",
   "best_for_de": "Unterführungen, Nachtstraßen, Neon"
  },
@@ -582,7 +601,8 @@
    "kelvin": 6300,
    "wb-shift": "-3:0"
   },
-  "exposure_hint": "0 to +1/3",
+  "exposure_hint_en": "0 to +1/3",
+  "exposure_hint_de": "0 bis +1/3",
   "best_for_en": "Industrial sites, bare winter",
   "best_for_de": "Industrie, kahler Winter"
  },
@@ -612,7 +632,8 @@
    "kelvin": 5900,
    "wb-shift": "3:-5"
   },
-  "exposure_hint": "+1/3",
+  "exposure_hint_en": "+1/3",
+  "exposure_hint_de": "+1/3",
   "best_for_en": "Deserts, ruins, old vehicles",
   "best_for_de": "Wüste, Ruinen, alte Fahrzeuge"
  },
@@ -641,7 +662,8 @@
    "wb": "auto-white-priority",
    "wb-shift": "0:0"
   },
-  "exposure_hint": "0",
+  "exposure_hint_en": "0",
+  "exposure_hint_de": "0",
   "best_for_en": "Travel records, products, places",
   "best_for_de": "Reisefotos, Produkte, Orte"
  },
@@ -671,7 +693,8 @@
    "wb": "auto-ambience-priority",
    "wb-shift": "-1:1"
   },
-  "exposure_hint": "+1/3 to +2/3",
+  "exposure_hint_en": "+1/3 to +2/3",
+  "exposure_hint_de": "+1/3 bis +2/3",
   "best_for_en": "Dinners, indoor evenings",
   "best_for_de": "Abendessen, Abende drinnen"
  },
@@ -699,7 +722,8 @@
    "wb": "daylight",
    "wb-shift": "0:0"
   },
-  "exposure_hint": "-2/3 to -1/3",
+  "exposure_hint_en": "-2/3 to -1/3",
+  "exposure_hint_de": "-2/3 bis -1/3",
   "best_for_en": "Gritty street, hard light",
   "best_for_de": "Raue Straßenszenen, hartes Licht"
  },
@@ -727,7 +751,8 @@
    "wb": "auto",
    "wb-shift": "4:-1"
   },
-  "exposure_hint": "+1/3 to +2/3",
+  "exposure_hint_en": "+1/3 to +2/3",
+  "exposure_hint_de": "+1/3 bis +2/3",
   "best_for_en": "Black-and-white portraits",
   "best_for_de": "Schwarzweiß-Porträts"
  },
@@ -755,7 +780,8 @@
    "kelvin": 8300,
    "wb-shift": "-2:-3"
   },
-  "exposure_hint": "+1/3 to +1",
+  "exposure_hint_en": "+1/3 to +1",
+  "exposure_hint_de": "+1/3 bis +1",
   "best_for_en": "Snowfields, trees, architecture",
   "best_for_de": "Schneefelder, Bäume, Architektur"
  }

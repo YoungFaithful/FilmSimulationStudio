@@ -7,9 +7,12 @@ const FORMAT = 'FilmSimulationStudio looks';
 const MAX_NAME = 60;
 const MAX_LOOKS = 1000;
 
-/** @param {{ data: object, changed: () => void }} file JSON store holding { looks: { id, name, look, created }[] } */
+/** @param {{ data: object, changed: () => void }} file JSON store holding { looks: { id, name, look, created }[], unreadable?: any[] } */
 function createLooks(file) {
-  file.data.looks = readList(file.data.looks);
+  const { readable, unreadable } = readLists(file.data.looks, file.data.unreadable);
+  file.data.looks = readable;
+  if (unreadable.length) file.data.unreadable = unreadable;
+  else delete file.data.unreadable;
   const { looks } = file.data;
   const find = (id) => {
     const found = looks.find((l) => l.id === id);
@@ -26,7 +29,8 @@ function createLooks(file) {
   function freeName(name, except) {
     const taken = new Set(looks.filter((l) => l !== except).map((l) => l.name.toLowerCase()));
     for (let n = 1; ; n++) {
-      const candidate = n === 1 ? name : `${name} ${n}`;
+      const suffix = n === 1 ? '' : ` ${n}`;
+      const candidate = name.slice(0, MAX_NAME - suffix.length).trimEnd() + suffix;
       if (!taken.has(candidate.toLowerCase())) return candidate;
     }
   }
@@ -68,15 +72,18 @@ function cleanName(name) {
   return clean;
 }
 
-/** Leaves out single entries that are damaged instead of refusing to start. */
-function readList(list) {
-  return (Array.isArray(list) ? list : []).flatMap((entry) => {
+/** Sets single damaged entries aside instead of refusing to start. */
+function readLists(...lists) {
+  const readable = [];
+  const unreadable = [];
+  for (const entry of lists.filter(Array.isArray).flat()) {
     try {
-      return [{ id: String(entry.id), name: cleanName(entry.name), look: cleanLook(entry.look), created: Number(entry.created) || 0 }];
+      readable.push({ id: String(entry.id), name: cleanName(entry.name), look: cleanLook(entry.look), created: Number(entry.created) || 0 });
     } catch {
-      return [];
+      unreadable.push(entry);
     }
-  });
+  }
+  return { readable, unreadable };
 }
 
 module.exports = { createLooks };

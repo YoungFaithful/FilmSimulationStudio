@@ -42,7 +42,7 @@ class CameraSession {
    * @returns {Promise<{ file: string, width: number, height: number, bytes: number, ms: number, warnings: string[] }>}
    */
   render(kind, settings, out) {
-    if (this.over) return Promise.reject(this.error || new CameraError('lost'));
+    if (this.over || this.closing) return Promise.reject(this.error || new CameraError('lost'));
     return new Promise((resolve, reject) => {
       const id = this.nextId++;
       this.renders.set(id, { resolve, reject });
@@ -52,6 +52,7 @@ class CameraSession {
 
   /** Ends the session once the camera is idle. Rejects if that did not go well. */
   async close() {
+    this.closing = true;
     this.child.stdin.end();
     const error = await this.ended;
     if (error) throw error;
@@ -84,11 +85,11 @@ class CameraSession {
     if (this.over) return;
     this.over = true;
     this.error = error;
+    this.resolveEnded(error);
     const reason = error || new CameraError('lost');
     this.rejectReady(reason);
     for (const { reject } of this.renders.values()) reject(reason);
     this.renders.clear();
-    this.resolveEnded(error);
   }
 }
 
