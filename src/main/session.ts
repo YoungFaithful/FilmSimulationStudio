@@ -118,6 +118,7 @@ class Session {
       addVersion(photo, file as SavedFile);
       this.store.addVersion(photo.raw!, file as SavedFile);
     } else {
+      photo = this.source?.photos.find((p) => p.key === photo.key) ?? photo; // "Save as" may come after another scan
       photo.saved = [...(photo.saved || []), savedFile(file)];
       this.store.addDeveloped(photo.key, file);
     }

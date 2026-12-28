@@ -15,13 +15,14 @@ import { closeLibrary, initLibrary, runExport, runImport } from './library.js';
 import { initLoupe, isInfoOpen, leaveZoom, toggleInfo, toggleZoom, zoomKey } from './loupe.js';
 import { askFlow, firstRun, openSettings } from './setup.js';
 import {
-  addMeta, canRedo, canUndo, changeMarks, clearSelection, clearSource, emit, faceOf, FILTERS, hasStep, isSelected, markOf, on, redo, selectAll, setCurrent, setFilter, setMode,
+  addMeta, canRedo, canUndo, changeMarks, clearSelection, clearSource, clickedPhotos, emit, faceOf, FILTERS, hasStep, keyPhotos, markOf, on, redo, selectAll, setCurrent, setFilter, setMode,
   setSource, startRange, state, step, targetPhotos, toggleSelected, undo, updateVersions, type FilterName, type Mode, type PagePhoto,
 } from './state.js';
 import { initTimeShift, openTimeShift } from './timeshift.js';
 import type { Tile } from './thumb.js';
 import { showTour } from './tour.js';
 import { viewSwitch } from './view-controls.js';
+import { createUnsavedChip } from './unsaved.js';
 import { renderWelcome } from './welcome.js';
 
 const { ft } = window;
@@ -103,7 +104,7 @@ function initAppBar() {
   document.getElementById('appbar')!.append(
     h('div.appbar-left', null, sourceButton),
     h('nav.areas', null, select, lab),
-    h('div.appbar-right', null,
+    h('div.appbar-right', null, createUnsavedChip(),
       commandButton('settings', '.quiet', [icon('settings'), h('span', null, t('settingsTitle'))], t('settingsTitle'), '⌘,'),
       commandButton('tour', '.quiet', [icon('help'), h('span', null, t('helpButton'))], t('tourAgain'))));
   return () => {
@@ -365,13 +366,12 @@ const LAB_KEYS: Record<string, CommandName> = { ArrowLeft: 'previous', ArrowRigh
 /** Single keys of a step the user has hidden do nothing. The menu still has these commands. */
 const COMMAND_STEPS: Partial<Record<CommandName, FlowStep>> = { reject: 'cull', keep: 'cull', clearMarks: 'cull', takeRaw: 'cull', develop: 'develop', library: 'develop' };
 const isHidden = (name: CommandName) => !inLab() && Boolean(COMMAND_STEPS[name]) && !hasStep(COMMAND_STEPS[name]!);
-/** With one of these keys the photo with the frame is meant, unless it is part of the selection. */
+/** Keys that are about keyPhotos(). */
 const ABOUT_CURRENT: CommandName[] = ['reject', 'keep', 'clearMarks', 'takeRaw'];
 
 function runKey(name: CommandName) {
   if (isHidden(name)) return;
-  const { current } = state;
-  if (ABOUT_CURRENT.includes(name) && current && !isSelected(current)) about([current], () => run(name));
+  if (ABOUT_CURRENT.includes(name)) about(keyPhotos(), () => run(name));
   else run(name);
 }
 
@@ -417,9 +417,9 @@ function onContextMenu(event: MouseEvent) {
   const onStage = (event.target as Element).closest('.stage, .dev-stage');
   const photo = tile?.photo || (onStage && state.current);
   if (!photo) return;
-  const isOfSelection = state.mode !== 'loupe' && state.selection.has(photo.id);
+  const photos = clickedPhotos(photo);
   if (tile) setCurrent(photo);
-  popupMenu(state.mode === 'develop' ? LAB_MENU : PHOTO_MENU, isOfSelection ? null : [photo]);
+  popupMenu(state.mode === 'develop' ? LAB_MENU : PHOTO_MENU, photos);
 }
 
 // ---- Start -------------------------------------------------------------------------------------------------------

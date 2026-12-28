@@ -5,7 +5,7 @@ import path from 'node:path';
 import { itemsToDrag } from '../src/core/drag.js';
 import type { Fsp } from '../src/core/plan.js';
 import { scanSource } from '../src/core/scan.js';
-import { DragCopies, type DragDeps } from '../src/main/drag-copies.js';
+import { DragCopies, MAX_BYTES, type DragDeps } from '../src/main/drag-copies.js';
 import type { DragState } from '../src/shared/types.js';
 import { tempDir, tree, writeFile } from './helpers/files.js';
 
@@ -121,4 +121,90 @@ test('another selection takes over, and quitting leaves nothing behind', async (
   await writeFile(path.join(base, 'drag/1/OLD.JPG')); // left by a crash
   await copies.reset();
   assert.deepEqual(await fs.readdir(base), ['card']);
+});
+
+test('a time corrected while the copy is made: the copy with the old time is discarded and made again', async (t) => {
+  let correct = () => {};
+  const { base, root, photos, states, copies, items } = await setUp(t, {
+    metaReader: { shiftDates: async (file: string, minutes: number) => { await fs.appendFile(file, ` +${minutes}`); correct(); } } as DragDeps['metaReader'],
+  });
+  const shift = (minutes: number) => { photos[0].time += (minutes - photos[0].shiftMin) * 60_000; photos[0].shiftMin = minutes; };
+  shift(60);
+  correct = () => { correct = () => {}; shift(120); }; // like setTimeShift(), which changes the photo itself
+  copies.prepare(items(0), root);
+  await copies.working;
+  const { files } = (await copies.take(items(0)))!;
+  assert.equal(await fs.readFile(files[0], 'utf8'), 'content of A.JPG +120');
+  assert.equal(Math.round((await fs.stat(files[0])).mtimeMs), photos[0].time);
+  assert.deepEqual([states.at(-1)!.done, (await tree(path.join(base, 'drag'))).length], [1, 1]);
+  shift(60);
+  assert.equal(await copies.take(items(0)), null, 'nothing is left of the first one');
+});
+
+test('a copy that fails while the time is corrected does not count as missing', async (t) => {
+  let calls = 0;
+  const { root, photos, states, copies, items } = await setUp(t, {
+    metaReader: { shiftDates: async () => { if (!calls++) { photos[0].shiftMin = 120; throw new Error('injected'); } } } as unknown as DragDeps['metaReader'],
+  });
+  photos[0].shiftMin = 60;
+  copies.prepare(items(0), root);
+  await copies.working;
+  assert.deepEqual([states.at(-1)!.done, states.at(-1)!.missing, (await copies.take(items(0)))!.files.length], [1, 0, 1]);
+});
+
+for (const name of ['mkdir', 'statfs'] as const) {
+  test(`the folder for the copies cannot be used (${name}): said, and tried again next time`, async (t) => {
+    let isBroken = true;
+    const io = { [name]: async (...args: unknown[]) => { if (isBroken) throw Object.assign(new Error('injected'), { code: 'EACCES' }); return (fs[name] as (...a: unknown[]) => unknown)(...args); } } as Partial<Fsp>;
+    const { root, states, copies, items } = await setUp(t, { io });
+    copies.prepare(items(0, 1), root);
+    await copies.working;
+    assert.deepEqual(states.at(-1), { request: 1, total: 2, done: 0, missing: 0, problem: 'folder' });
+    isBroken = false;
+    assert.equal(copies.prepare(items(0, 1), root).problem, null);
+    await copies.working;
+    assert.equal(states.at(-1)!.done, 2);
+  });
+}
+
+test('all copies together take at most 8 GB, however much is free', async (t) => {
+  const { base, root, photos, states, copies, items } = await setUp(t, { io: { statfs: disk(1e13) } });
+  copies.prepare(items(0), root);
+  await copies.working;
+  await copies.take(items(0)); // dragged just now, so it stays
+  const used = photos[0].image!.size;
+  const prepareWith = async (size: number) => {
+    photos[1].image!.size = size;
+    copies.prepare(items(1), root);
+    await copies.working;
+    return states.at(-1)!;
+  };
+  assert.equal((await prepareWith(MAX_BYTES - used + 1)).problem, 'space');
+  assert.equal((await tree(path.join(base, 'drag'))).length, 1);
+  assert.equal((await prepareWith(MAX_BYTES - used)).problem, null, 'exactly 8 GB are allowed');
+});
+
+test('a picture saved on this computer got its time then: it is not corrected a second time', async (t) => {
+  const { base, root, photos, shifted, copies, items } = await setUp(t);
+  const file = await writeFile(path.join(base, 'developed/A_velvia.JPG'), 'developed');
+  const { size, mtimeMs } = await fs.stat(file);
+  photos[0].saved = [{ path: file, name: 'A_velvia.JPG', ext: 'JPG', kind: 'image', size, mtimeMs, look: 'velvia' }];
+  photos[0].shiftMin = 60;
+  copies.prepare(items(0), root);
+  await copies.working;
+  const { files } = (await copies.take(items(0)))!;
+  assert.deepEqual([await fs.readFile(files[0], 'utf8'), shifted, (await fs.stat(files[0])).mtimeMs], ['developed', [], mtimeMs]);
+});
+
+test('a copy nobody waits for any more is given up in the middle', async (t) => {
+  let onOpen = () => {};
+  const open = async (file: string, flags: string) => { if (flags === 'wx') onOpen(); return fs.open(file, flags); };
+  const { base, root, copies, items } = await setUp(t, { io: { open: open as Fsp['open'] } });
+  onOpen = () => { onOpen = () => {}; copies.prepare(items(2), root); };
+  copies.prepare(items(0, 1), root);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await copies.working;
+  while ((await copies.take(items(2))) === null) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual((await tree(path.join(base, 'drag'))).map((f) => path.basename(f)), ['C.JPG']);
+  assert.equal(await copies.take(items(0)), null);
 });

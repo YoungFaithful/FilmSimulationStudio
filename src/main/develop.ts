@@ -6,7 +6,7 @@ import { DevelopQueue, CameraError, type Superseded } from '../core/develop-queu
 import { cleanLook, fitLook, HEIF_NEEDS, heifProblem, lookText, readAsShot, type Look } from '../core/look.mjs';
 import { hashFile, isInside, nearestExisting } from '../core/plan.js';
 import type { MetaReader } from '../core/meta.js';
-import { saveBeside, SaveError, type Journal, type SaveJob } from '../core/save-beside.js';
+import { saveBeside, SaveError, type Journal, type Leftover, type SaveJob } from '../core/save-beside.js';
 import type { Photo } from '../core/scan.js';
 import type { DevelopedRecord } from '../core/store.js';
 import { versionSuffix } from '../core/versions.js';
@@ -182,15 +182,16 @@ class Develop {
   /**
    * Saves a picture that could be saved nowhere before. An existing file is not replaced, the new one gets a number then.
    * @param target chosen by the user
+   * @param isUncorrected keep the time of the camera clock, for a picture whose time could not be corrected
    */
-  async saveAs(token: string, target: string): Promise<{ file: string; error?: never } | { error: DevelopError; file?: never }> {
+  async saveAs(token: string, target: string, isUncorrected = false): Promise<{ file: string; error?: never } | { error: DevelopError; file?: never }> {
     const unsaved = this.unsaved.get(token);
     if (!unsaved) throw new TypeError('invalid argument: kept');
     const { photo, look, extension } = unsaved;
     try {
       await this.#checkFolder(path.dirname(target));
       const name = path.basename(target);
-      const saved = await this.#saveInFolder(unsaved.file, photo, path.dirname(target), name.toUpperCase().endsWith(extension) ? name.slice(0, -extension.length) : name, extension);
+      const saved = await this.#saveInFolder(unsaved.file, photo, path.dirname(target), name.toUpperCase().endsWith(extension) ? name.slice(0, -extension.length) : name, extension, isUncorrected);
       this.unsaved.delete(token);
       this.onSaved?.(photo.photo, { ...saved, look }, 'folder');
       await fs.rm(unsaved.file, { force: true }).catch(() => {});
@@ -198,6 +199,14 @@ class Develop {
     } catch (error) {
       return { error: describe(error instanceof CameraError ? error : new CameraError('save', (error as Error).message)) };
     }
+  }
+
+  /** The user does not want this picture any more. */
+  async discard(token: string) {
+    const unsaved = this.unsaved.get(token);
+    if (!unsaved) return;
+    this.unsaved.delete(token);
+    await fs.rm(unsaved.file, { force: true }).catch(() => {}); // the folder is emptied when quitting anyway
   }
 
   /** The photo in the camera is finished, the others are left out. */
@@ -260,10 +269,10 @@ class Develop {
     const extension = heif ? '.HIF' : '.JPG';
     const result = await session.render(heif ? 'full-heif' : 'full-jpeg', lookText(fitted.look), this.#newFile(extension));
     const look = versionSuffix(target.lookName, fitted.look.film ?? asShot.look.film);
-    const open = new Set<string>(); // files on the source that are neither finished nor gone
+    const open = new Set<Leftover>(); // files on the source that are neither finished nor gone
     const journal: Journal = {
-      begin: async (entry) => { open.add(entry.path); await this.journal?.begin(entry); },
-      end: (file) => { open.delete(file); this.journal?.end(file); },
+      begin: async (entry) => { await this.journal?.begin(entry); open.add(entry); }, // nothing is created when it could not be noted
+      end: (entry) => { open.delete(entry); this.journal?.end(entry); },
     };
     const saved = await this.#save(result.file, photo, look, extension, target, journal).catch((error: Error) => {
       const token = `u${this.nextFile++}`;
@@ -304,13 +313,13 @@ class Develop {
   }
 
   /** `from` stays as it is, so that it can be saved elsewhere when this fails. */
-  async #saveInFolder(from: string, photo: DevelopPhoto, folder: string, name: string, extension: Extension) {
+  async #saveInFolder(from: string, photo: DevelopPhoto, folder: string, name: string, extension: Extension, isUncorrected = false) {
     let source = from;
     try {
-      if (photo.shiftMin) {
+      if (photo.shiftMin && !isUncorrected) {
         source = this.#newFile(extension);
         await fs.copyFile(from, source, fs.constants.COPYFILE_EXCL);
-        await this.metaReader.shiftDates(source, photo.shiftMin);
+        await this.metaReader.shiftDates(source, photo.shiftMin).catch((error: Error) => { throw new CameraError('time', error.message); });
       }
       const file = await saveCopy(source, folder, name, extension);
       const { size, mtimeMs } = await fs.lstat(file);

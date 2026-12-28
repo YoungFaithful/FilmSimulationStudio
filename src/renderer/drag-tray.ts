@@ -31,6 +31,7 @@ function takeProgress(next: DragState) {
   for (const draw of listeners) draw();
 }
 
+const PROBLEM_TEXT = { space: ['traySpaceShort', 'traySpace'], folder: ['trayFolderShort', 'trayFolder'] } as const;
 const isReady = ({ total, done, missing }: DragState) => done + missing >= total;
 
 /** Whether the files on the card are dragged. */
@@ -112,7 +113,7 @@ export function createTray(photosOf: () => PagePhoto[], isChosen: () => boolean 
       const { files, missing, isPreparing } = await ft.startDrag(photos.map((photo) => photo.id), raw.checked).catch(() => ({ files: 0, missing: photos.length, isPreparing: false }));
       if (isPreparing) {
         start(true); // to hear how far it is
-        notify(t(progress?.problem ? 'traySpace' : 'trayWait'), progress?.problem ? 'reject' : '', 5000);
+        notify(t(progress?.problem ? PROBLEM_TEXT[progress.problem][1] : 'trayWait'), progress?.problem ? 'reject' : '', 5000);
       } else if (missing) notify(t('trayMissing', missing), 'reject', 5000);
       else if (files) notify(t('trayDragging', files));
     },
@@ -129,9 +130,9 @@ export function createTray(photosOf: () => PagePhoto[], isChosen: () => boolean 
     const isPreparing = Boolean(current && !current.problem && !isReady(current));
     title.textContent = t('trayTitle', count);
     line.className = current?.problem || isPreparing ? 'tray-state' : 'dim';
-    line.textContent = current?.problem ? t('traySpaceShort') : isPreparing ? t('trayPreparing', current!.done + current!.missing, current!.total)
+    line.textContent = current?.problem ? t(PROBLEM_TEXT[current.problem][0]) : isPreparing ? t('trayPreparing', current!.done + current!.missing, current!.total)
       : count < photos.length ? t('trayLeftOut', photos.length - count) : photos.some((p) => p.versions.length) ? t('trayDeveloped') : t('trayLine', state.env.platform);
-    handle.title = current?.problem ? t('traySpace') : t('trayHint');
+    handle.title = current?.problem ? t(PROBLEM_TEXT[current.problem][1]) : t('trayHint');
     handle.classList.toggle('is-preparing', isPreparing);
     handle.classList.toggle('has-problem', Boolean(current?.problem));
     handle.style.setProperty('--ready', current ? `${Math.round(((current.done + current.missing) / current.total) * 100)}%` : '0%');

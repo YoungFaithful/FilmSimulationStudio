@@ -152,8 +152,8 @@ export interface DragState {
   done: number;
   /** Files that are no longer there or could not be read. */
   missing: number;
-  /** There is too little free space for the copies. */
-  problem: 'space' | null;
+  /** There is too little free space for the copies, or their folder cannot be used. */
+  problem: 'space' | 'folder' | null;
 }
 
 // ---- Plan and run ------------------------------------------------------------------------------------------------
@@ -226,7 +226,7 @@ export type History = Record<'upload' | 'backup', Record<string, string[]>>;
 export type DevelopErrorCode =
   | 'apps' | 'busy' | 'noCamera' | 'severalCameras' | 'open' | 'model' | 'firmware' | 'mode' | 'raf' | 'photo' | 'disk' | 'refused' | 'timeout' | 'camera' | 'lost'
   | 'leftover' | 'rejected' | 'result'
-  | 'space' | 'folder' | 'save' | 'helper' | 'platform' | 'screenshot';
+  | 'space' | 'folder' | 'save' | 'time' | 'helper' | 'platform' | 'screenshot';
 
 /** Errors reach the page as data. Any other error of the system passes its own code on. */
 export interface DevelopError {

@@ -68,9 +68,12 @@ export interface IpcCalls {
   developExport(ids: number[], look: Look, format: DevelopFormat, name: string): ExportResult;
   /**
    * Asks where to save a developed picture that could be saved nowhere before.
-   * @param kept from the result of developExport() @returns `null` when the user cancelled
+   * @param kept from the result of developExport() @param isUncorrected without the corrected capture time, after the error `time`
+   * @returns `null` when the user cancelled
    */
-  developSaveAs(kept: string): { file: string; error?: never } | { error: DevelopError; file?: never } | null;
+  developSaveAs(kept: string, isUncorrected: boolean): { file: string; error?: never } | { error: DevelopError; file?: never } | null;
+  /** Gives up such a picture. */
+  developDiscard(kept: string): void;
   developCancel(): void;
   developClose(): void;
   /** Only after the user restarted the camera. */

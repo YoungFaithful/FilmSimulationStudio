@@ -365,3 +365,47 @@ test('cancelling while a picture is saved next to the original: this one is comp
   assert.deepEqual([result.done.map((d) => [d.id, d.place, d.isLeftBehind]), result.failed, result.cancelled], [[[0, 'original', false]], [], true]);
   assert.deepEqual(await added(), ['DSCF0000_velvia.JPG']);
 });
+
+test('the time cannot be corrected: only this photo fails, and it can be saved with the time of the camera clock', options, async (t) => {
+  const { develop, dir, photos, inFolder, saved } = await setUpBeside(t, { metaReader: { shiftDates: async () => { throw new Error('injected'); } } });
+  develop.getSettings = () => ({ developDir: path.join(dir, 'out'), developPlace: 'folder' });
+  photos[0].shiftMin = 60;
+  const result = await develop.export([0, 1], {}, { format: 'jpeg' });
+  assert.deepEqual([result.done.map((d) => d.id), result.failed.map((f) => [f.id, f.error.code])], [[1], [[0, 'time']]]);
+  const kept = result.failed[0].kept!;
+  const target = path.join(dir, 'elsewhere/DSCF0000.JPG');
+  assert.equal((await develop.saveAs(kept, target)).error!.code, 'time');
+  assert.equal((await develop.saveAs(kept, target, true)).file, target);
+  assert.deepEqual([await inFolder(), saved.map((s) => s[0])], [['DSCF0001.JPG'], ['DSCF0001', 'DSCF0000']]);
+  assert.deepEqual((await fs.readdir(path.join(dir, 'temp'))), [], 'nothing stays behind');
+});
+
+test('an unsaved picture that is given up is gone', options, async (t) => {
+  const { develop, dir, photos } = await setUp(t, { deps: { metaReader: { shiftDates: async () => { throw new Error('injected'); } } } });
+  photos[0].shiftMin = 60;
+  const kept = (await develop.export([0], {}, { format: 'jpeg' })).failed[0].kept!;
+  assert.equal((await fs.readdir(path.join(dir, 'temp'))).length, 1);
+  await develop.discard(kept);
+  assert.deepEqual([await fs.readdir(path.join(dir, 'temp')), develop.nameOfUnsaved(kept)], [[], undefined]);
+});
+
+test('a file that could not even be noted is not reported as left on the card', options, async (t) => {
+  const { develop, added } = await setUpBeside(t, { journal: { begin: async () => { throw new Error('injected'); }, end: () => {} } });
+  const { done } = await develop.export([0], {}, { format: 'jpeg' });
+  assert.deepEqual([done.map((d) => [d.place, d.fallback, d.isLeftBehind]), await added()], [[['folder', 'failed', false]], []]);
+});
+
+test('a picture that cannot be saved does not take the waiting preview with it', { skip: options.skip || noFolderPermissions }, async (t) => {
+  const { develop, settings } = await setUp(t);
+  await fs.mkdir(settings.developDir, { mode: 0o555 });
+  const { send } = develop;
+  let waiting: ReturnType<typeof develop.render> | undefined;
+  develop.send = (name, payload) => { // asked for while the first photo is being developed
+    if (name === 'developProgress') waiting ??= develop.render(0, 'preview', {});
+    send(name, payload);
+  };
+  const result = await develop.export([0, 1], {}, { format: 'jpeg' });
+  const preview = (await waiting)!;
+  assert.deepEqual(result.failed.map((f) => [f.id, f.error.code]).sort(), [[0, 'save'], [1, 'save']]);
+  assert.deepEqual([preview.error, preview.width], [undefined, 3888]);
+});

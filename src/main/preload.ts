@@ -9,7 +9,7 @@ const CALLS = [
   'init', 'listSources', 'chooseFolder', 'scan', 'getMeta', 'setMarks', 'setTimeShift', 'setSettings', 'previewPlan', 'runPlan',
   'cancelRun', 'reveal', 'openGooglePhotos', 'openVideo', 'eject',
   'prepareDrag', 'startDrag', 'cancelDrag', 'revealPhoto', 'openProjectPage', 'setMenuState', 'popupMenu',
-  'developOpen', 'developRender', 'developExport', 'developSaveAs', 'developCancel', 'developClose', 'developReset',
+  'developOpen', 'developRender', 'developExport', 'developSaveAs', 'developDiscard', 'developCancel', 'developClose', 'developReset',
   'getLibrary', 'saveLook', 'renameLook', 'deleteLook', 'exportLooks', 'importLooks',
 ] as const satisfies IpcCallName[];
 type EventName = typeof EVENTS extends Set<infer Name> ? Name : never;

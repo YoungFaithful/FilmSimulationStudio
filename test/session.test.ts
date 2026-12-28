@@ -234,7 +234,7 @@ test('a developed picture is recognised after a restart by its record, and lefto
   const { size, mtimeMs } = await fs.lstat(file);
   session.addDeveloped(photo, { path: file, name: 'DSCF0001_velvia.HIF', ext: 'HIF', kind: 'image', size, mtimeMs, look: 'velvia' } as DevelopedRecord, 'original');
   const leftover = await writeFile(path.join(root, '.fss-11111111-2222-3333-4444-555555555555.part'), 'half a pic');
-  await store.journal.begin({ path: leftover, size: 100, original: photo.raw! });
+  await store.journal.begin({ root, path: path.basename(leftover), size: 100, original: photo.raw!, since: Date.now() });
   await store.flush();
   session.store = createStore(userData);
   const { photos } = await session.scan(root);
@@ -243,5 +243,16 @@ test('a developed picture is recognised after a restart by its record, and lefto
   await session.previewPlan({ backup: true });
   await session.runPlan({ backup: true });
   assert.equal((await session.scan(root)).photos.find((p) => p.raw)!.versions[0].isBackedUp, true);
+  await session.store.flush();
+});
+
+test('a picture saved after another scan of the same folder belongs to its photo at once', async (t) => {
+  const { base, root, session } = await setup(t, { card: ['DSCF0001.RAF'] });
+  const [before] = session.source!.photos;
+  await session.scan(root);
+  const file = await writeFile(path.join(base, 'elsewhere/DSCF0001.HIF'), 'developed');
+  const { size, mtimeMs } = await fs.lstat(file);
+  session.addDeveloped(before, { path: file, size, mtimeMs, look: 'velvia' }, 'folder');
+  assert.deepEqual(session.source!.photos[0].saved?.map((f) => f.name), ['DSCF0001.HIF']);
   await session.store.flush();
 });

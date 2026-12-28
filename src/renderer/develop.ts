@@ -16,7 +16,10 @@ import { lookSheet, settingName, type LibraryEntry } from './look-text.js';
 import { askName } from './prompt.js';
 import { createRecipeList, type RecipeList } from './recipe-list.js';
 import { openSettings } from './setup.js';
-import { clickSelects, hasStep, imageUrl, isSelected, on, setCurrent, setMode, state, targetPhotos, type Mode, type PagePhoto } from './state.js';
+import {
+  addUnsaved, clickSelects, emit, hasStep, imageUrl, isSelected, labList, labScope, on, setCurrent, setMode, settleUnsaved, state, targetPhotos, unsavedPicture,
+  type Mode, type PagePhoto, type UnsavedPicture,
+} from './state.js';
 import { tickBox } from './thumb.js';
 import { zoomBar } from './view-controls.js';
 import { createZoom, type Part, type Zoom } from './zoom.js';
@@ -40,7 +43,7 @@ export interface Shot {
   applied?: { name: string; id?: string | undefined; edits?: string } | null;
   /** The saved picture. */
   result?: (SavedPicture & { isShown: boolean; cannotShow?: boolean }) | null;
-  /** The developed picture could be saved nowhere and waits for the user to choose a place. */
+  /** Token of the picture of the current look, if it could be saved nowhere; see `state.unsaved`. */
   kept?: string | null;
   done?: boolean;
   failed?: boolean;
@@ -122,7 +125,7 @@ const appliedEntry = (shot: Shot | null): Applied => ({ name: appliedName(shot),
 const shotOf = (p: PagePhoto): Shot => (p.shot ??= { asShot: null, edits: {}, wish: null, notes: [] });
 const current = () => (photo ? shotOf(photo) : null);
 /** The photos in the filmstrip. */
-const rawPhotos = () => state.view.filter((p) => p.raw && (!scope || showsAll || scope.has(p.id)));
+const rawPhotos = () => labList(scope, showsAll);
 const selected = () => state.view.filter((p) => p.raw && isSelected(p));
 const formatOf = (shot: Shot | null) => shot?.format || state.settings.developFormat;
 const picture = (src: string, props?: Props<HTMLImageElement>) => h('img', { alt: '', draggable: false, src, ...props });
@@ -191,6 +194,7 @@ export function initDevelop(options: { toast: Toast }) {
   on('versions', active(drawStrip));
   on('settings', active(drawActions));
   on('looks', loadLooks);
+  on('unsaved', active(drawStrip, drawResult));
   on('meta', active(drawTitle, drawStrip));
   ft.on('develop', (event) => {
     camera = event;
@@ -222,7 +226,7 @@ function openLab() {
   const raws = photos.filter((p) => p.raw);
   if (!raws.length) return toast(t(photos.length > 1 ? 'noRawSelected' : 'noRaw'), 'reject', 4000);
   if (!raws.includes(state.current!)) setCurrent(raws[0]);
-  scope = raws.length > 1 ? new Set(raws.map((p) => p.id)) : null;
+  scope = labScope(raws);
   showsAll = false;
   if (raws.length < photos.length) toast(t('labWithoutRaw', photos.length - raws.length), '', 5000);
   setMode('develop');
@@ -471,6 +475,7 @@ async function exportPhotos(photos: PagePhoto[], look: Look, format: DevelopForm
   const failed = (error: Error) => ({ done: [], failed: [], cancelled: false, error: { code: 'unknown', reason: error.message } });
   const result = await ft.developExport(photos.map((p) => p.id), look, format, name).catch(failed);
   exporting = false;
+  addUnsaved(result.failed);
   return result;
 }
 
@@ -498,7 +503,8 @@ async function developCurrent() {
 /** The saved picture stays on the stage with what can be done next, so nobody has to look for the file. */
 function drawResult() {
   const shot = current();
-  if (shot?.kept && !problem) return drawKept(shot);
+  const kept = !problem && unsavedPicture(shot?.kept);
+  if (kept) return drawKept(kept);
   const result = shot?.result!; // checked in the next lines
   resultBar.hidden = !result?.isShown || Boolean(problem);
   if (resultBar.hidden) return;
@@ -513,26 +519,58 @@ function drawResult() {
       h('button', { onclick: () => { result.isShown = false; drawResult(); drawPicture(); } }, t('continueEditing'))));
 }
 
+const keptText = ({ isTimeProblem }: UnsavedPicture) => t(isTimeProblem ? 'keptTimeText' : 'keptText');
+
 /** Nothing is lost when neither the card nor the folder took the picture. */
-function drawKept(shot: Shot) {
+function drawKept(picture: UnsavedPicture) {
   resultBar.hidden = false;
-  const save = async () => {
-    const file = await saveKept(shot.kept!);
-    if (!file) return;
-    Object.assign(shot, { kept: null, done: true, failed: false } satisfies Partial<Shot>);
-    drawResult();
-    drawStrip();
-  };
-  resultBar.replaceChildren(h('div.result-text.is-kept', null, icon('warn'), h('div', null, h('strong', null, t('developFailed')), h('span', null, t('keptText')))),
-    h('div.result-actions', null, h('button.primary', { onclick: save }, icon('disk'), t('saveAs'))));
+  resultBar.replaceChildren(h('div.result-text.is-kept', null, icon('warn'), h('div', null, h('strong', null, t('developFailed')), h('span', null, keptText(picture)))),
+    h('div.result-actions', null, keptButtons(picture)));
 }
 
-/** @returns the new file, null when it was not saved */
-async function saveKept(token: string) {
-  const answer = await ft.developSaveAs(token).catch((error: Error) => ({ error: { code: 'unknown', reason: error.message }, file: undefined }));
-  if (answer?.error) toast(`${t('developFailed')}: ${problemTextOf(answer.error as DevelopError)}`, 'reject', 6000);
-  else if (answer?.file) toast(t('developed', answer.file.split(/[\\/]/).pop()!), 'keep', 4000);
-  return answer?.file ?? null;
+/** @param then gets what became of the picture, '' when it still waits */
+function keptButtons(picture: UnsavedPicture, then: (outcome: string) => void = () => {}) {
+  const save = h('button.primary', { onclick: () => saveKept(picture).then(then) }, icon('disk'), t(picture.isTimeProblem ? 'saveUncorrected' : 'saveAs'));
+  let isSure = false;
+  const discard: HTMLButtonElement = h('button', { onclick: async () => {
+    if (!isSure) {
+      isSure = true;
+      discard.textContent = t('discardSure');
+      return;
+    }
+    await ft.developDiscard(picture.token);
+    settleUnsaved(picture.token, false);
+    then(t('discarded'));
+  } }, t('discard'));
+  return [save, discard];
+}
+
+/** An unsaved picture in a list, with what can be done about it. */
+export function keptItem({ token, name }: UnsavedPicture) {
+  const item = h('li');
+  const draw = (outcome: string) => {
+    const picture = unsavedPicture(token);
+    item.replaceChildren(h('strong', null, name), h('span.dim', null, picture ? keptText(picture) : outcome), ...(picture ? keptButtons(picture, draw) : []));
+  };
+  draw('');
+  return item;
+}
+
+/** @returns the message about the new file, '' when it was not saved */
+async function saveKept(picture: UnsavedPicture) {
+  const { token, isTimeProblem } = picture;
+  const answer = await ft.developSaveAs(token, isTimeProblem).catch((error: Error) => ({ error: { code: 'unknown', reason: error.message }, file: undefined }));
+  if (answer?.error) {
+    toast(`${t('developFailed')}: ${problemTextOf(answer.error as DevelopError)}`, 'reject', 6000);
+    if (answer.error.code !== 'time') return '';
+    picture.isTimeProblem = true; // from now on without the correction
+    emit('unsaved');
+  }
+  if (!answer?.file) return '';
+  const text = t('developed', answer.file.split(/[\\/]/).pop()!);
+  settleUnsaved(token, true);
+  toast(text, 'keep', 4000);
+  return text;
 }
 
 function openBatch() {
@@ -583,6 +621,7 @@ function openBatch() {
     });
     const result = await exportPhotos(photos, style, format, name);
     off();
+    for (const { id, kept } of result.failed) if (kept) shotOf(state.byId.get(id)!).kept = kept; // also offered beside the photo
     // The photos keep the look they were developed with, as a starting point.
     for (const { id } of result.done) {
       const other = shotOf(state.byId.get(id)!);
@@ -608,21 +647,10 @@ function openBatch() {
       [tagWarning(done.flatMap((d) => d.warnings)), broken && notDone, ...noteLines(done.flatMap((d) => d.notes))].filter(Boolean).map((text) => line(text)),
       broken && h('div.warning', null, icon('warn'), h('span', null, broken.powerCycle ? `${t('restartTitle')}. ${t('slotHalted')}` : problemTextOf(broken))),
       notDone && (!broken || failed.some((f) => f.kept)) && h('details.problems', { open: true }, h('summary', null, icon('warn'), notDone),
-        h('ul', null, failed.map((f) => h('li', null, h('strong', null, f.name), h('span.dim', null, f.kept ? t('keptText') : problemTextOf(f.error)), f.kept && keptButton(f.kept, f.id)))))),
+        h('ul', null, failed.map((f) => (unsavedPicture(f.kept) ? keptItem(unsavedPicture(f.kept)!) : h('li', null, h('strong', null, f.name), h('span.dim', null, problemTextOf(f.error)))))))),
     done.length > beside && h('button', { onclick: () => ft.reveal('develop') }, t('showFolder')),
     done.length > 0 && h('button', { onclick: () => { dialog.close(); setMode('grid'); } }, icon('grid'), t('backToSelect')), h('button.primary', { onclick: () => dialog.close() }, t('done')));
     drawStrip();
-  };
-
-  const keptButton = (token: string, id: number) => {
-    shotOf(state.byId.get(id)!).kept = token; // also offered beside the photo
-    const button: HTMLButtonElement = h('button', { onclick: async () => {
-      const file = await saveKept(token);
-      if (!file) return;
-      Object.assign(shotOf(state.byId.get(id)!), { kept: null, done: true, failed: false } satisfies Partial<Shot>);
-      button.replaceWith(h('span', null, t('developed', file.split(/[\\/]/).pop()!)));
-    } }, t('saveAs'));
-    return button;
   };
 
   summary();

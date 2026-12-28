@@ -254,11 +254,16 @@ function registerIpc({ window, page, session, develop, previews, dragCopies, men
     check(isText(name), 'name');
     return develop.export(ids, look, { format, name });
   });
-  handle('developSaveAs', async (kept) => {
+  handle('developSaveAs', async (kept, isUncorrected) => {
+    check(typeof isUncorrected === 'boolean', 'isUncorrected');
     const name = isText(kept) && develop.nameOfUnsaved(kept);
     check(name, 'kept');
     const { canceled, filePath } = await dialog.showSaveDialog(window, { defaultPath: name });
-    return canceled || !filePath ? null : develop.saveAs(kept, filePath);
+    return canceled || !filePath ? null : develop.saveAs(kept, filePath, isUncorrected);
+  });
+  handle('developDiscard', (kept) => {
+    check(isText(kept), 'kept');
+    return develop.discard(kept);
   });
   handle('developCancel', () => develop.cancel());
   handle('developClose', () => develop.close());

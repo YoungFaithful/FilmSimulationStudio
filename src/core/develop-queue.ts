@@ -13,7 +13,7 @@ const KINDS: Kind[] = ['file', 'preview', 'detail']; // in the order they are ca
 const SUPERSEDED = { superseded: true } as const;
 export type Superseded = typeof SUPERSEDED;
 /** Errors that concern one photo only: the next photo may be tried. */
-const PHOTO_ERRORS = new Set<DevelopErrorCode>(['raf', 'photo', 'refused']);
+const PHOTO_ERRORS = new Set<DevelopErrorCode>(['raf', 'photo', 'refused', 'time']);
 
 class CameraError extends Error {
   code!: DevelopErrorCode;
@@ -130,7 +130,11 @@ class DevelopQueue<Photo extends { id: unknown }, Info, Handle extends SessionHa
     if (error?.powerCycle) this.halted = error;
     // An error that is not about the photo would hit all the others as well.
     if (!(error instanceof CameraError) || PHOTO_ERRORS.has(error.code)) return;
-    for (const op of this.waiting.splice(0)) op.reject(error);
+    // Nothing can be saved: that says nothing about previews, and the camera is fine.
+    const isHit = ({ kind }: Operation<Photo, Handle, Info>) => error.code !== 'save' || kind === 'file';
+    const hit = this.waiting.filter(isHit);
+    this.waiting = this.waiting.filter((op) => !isHit(op));
+    for (const op of hit) op.reject(error);
   }
 
   #sessionFor(photo: Photo) {

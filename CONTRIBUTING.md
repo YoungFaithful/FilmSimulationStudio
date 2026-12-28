@@ -19,7 +19,7 @@ The code is TypeScript. `npm start` and `npm test` compile it to `out/` first; e
 
 People trust this app with the only copy of their photos.
 
-1. **Nothing that exists on the card is changed, renamed, replaced or deleted before the user confirms the pop-up.** Scanning, previews, metadata, marks and dragging never write to the source. Dragging hands out copies unless the user chose the originals. Only `src/core/save-beside.ts` may add a file: a developed picture next to its own original, if the user chose that, under the conditions in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+1. **Nothing that exists on the card is changed, renamed, replaced or deleted before the user confirms the pop-up.** Previews, metadata, marks and dragging never write to the source, and scanning has one exception: it removes unfinished files that this app itself created and noted in `leftovers.json` before creating them, for example because the card was pulled out. Dragging hands out copies unless the user chose the originals. Only `src/core/save-beside.ts` may add a file: a developed picture next to its own original, if the user chose that, under the conditions in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 2. **Delete is the last step and depends on verified copies.** If any copy or verification fails, nothing is deleted.
 3. **Only files listed in the confirmed plan are deleted.** Each one is checked again immediately before: inside the source, a regular file, unchanged size and modification time.
 4. **The interface never touches the file system.** It sends photo ids and options, and the main process decides.

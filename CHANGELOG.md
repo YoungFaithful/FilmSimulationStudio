@@ -11,7 +11,7 @@ New:
 - **Developed pictures next to the original** (off at first): with the look in the name, for example `DSCF2484_classic-chrome.HIF`. The app only adds a new file and never changes an existing one. If it cannot, the picture goes to the folder on the computer and you are told why.
 - **Versions**: developed pictures belong to their photo. You see them large in the app, and they are kept, rejected, backed up and deleted together with it. Only pictures the app saved itself count. Your own `DSCF1234_edit.JPG` stays a photo of its own, as before.
 - **Drag selected pictures** into Google Photos or the Finder. The app hands out verified copies with the corrected capture time and shows how far they are. "Drag originals directly" is an option with a warning: the Finder can move those files off the card.
-- **Save as…** when a developed picture can be saved neither on the card nor in the folder, so that no work is lost.
+- **Save as…** when a developed picture can be saved neither on the card nor in the folder, so that no work is lost. "1 unsaved picture" stays in the bar at the top until you save or discard it. If only the corrected capture time cannot be written, you can save the picture without it.
 - **Hidden steps stay in the menu bar**, including dragging and the upload folder. Their single keys do nothing.
 
 Changed:

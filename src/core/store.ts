@@ -133,17 +133,18 @@ function createStore(dir: string) {
     /** Files that are being created on a source; see save-beside.ts. */
     journal: {
       begin(entry: Leftover) {
-        leftovers.data.files = [...listOf(leftovers.data.files), entry];
+        leftovers.data.files = [...store.getLeftovers(), entry];
         leftovers.changed();
         return leftovers.flush();
       },
-      end(file: string) {
-        leftovers.data.files = listOf(leftovers.data.files).filter((entry) => entry?.path !== file);
+      /** The whole entry counts: two cards can have the same path. */
+      end(done: Leftover) {
+        leftovers.data.files = store.getLeftovers().filter((entry) => JSON.stringify(entry) !== JSON.stringify(done));
         leftovers.changed();
       },
     },
     /** What `journal` still holds. */
-    getLeftovers: () => listOf(leftovers.data.files).filter(isLeftover),
+    getLeftovers: (): Leftover[] => listOf(leftovers.data.files).filter(isLeftover),
 
     /** Minutes by photo key, corrections of the camera clock in one source folder */
     getShifts: (root: string): Record<string, number> => ({ ...shifts.data[root] }),
@@ -181,8 +182,8 @@ function refreshTimes(cache: Record<string, Meta>) {
 // These stores decide what belongs to a photo and what may be removed, so nothing in them is taken for granted.
 const listOf = <T>(value: T[] | undefined): T[] => (Array.isArray(value) ? value : []);
 const isDevelopedRecord = (r: DevelopedRecord) => typeof r?.path === 'string' && path.isAbsolute(r.path) && Number.isFinite(r.size) && Number.isFinite(r.mtimeMs);
-const isLeftover = (e: Leftover) => typeof e?.path === 'string' && path.isAbsolute(e.path) && Number.isFinite(e.size)
-  && typeof e.original?.path === 'string' && Number.isFinite(e.original.size) && Number.isFinite(e.original.mtimeMs);
+const isLeftover = (e: Leftover) => typeof e?.path === 'string' && !path.isAbsolute(e.path) && typeof e.root === 'string' && path.isAbsolute(e.root)
+  && Number.isFinite(e.size) && Number.isFinite(e.since) && typeof e.original?.name === 'string' && path.basename(e.original.name) === e.original.name && Number.isFinite(e.original.size) && Number.isFinite(e.original.mtimeMs);
 const identityOf = ({ name, size, mtimeMs }: FileIdentity) => `${name}|${size}|${Math.round(mtimeMs)}`;
 
 const withoutFolder = (key: string) => /^.*?\|\d+\|-?\d+/.exec(key)?.[0] ?? key;

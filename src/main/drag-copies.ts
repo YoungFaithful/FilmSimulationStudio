@@ -54,7 +54,10 @@ class DragCopies {
       request: ++this.request, total: items.length, done: keys.filter((key) => this.copies.has(key)).length, missing: 0, problem: null, keys, failed: new Set(),
     };
     this.current = own;
-    this.working = this.working.then(() => this.#work(own, items, root)).catch(() => {});
+    this.working = this.working.then(() => this.#work(own, items, root)).catch(() => {
+      own.problem = 'folder'; // the page would wait for the copies forever
+      if (this.current === own) this.deps.onState(toState(own));
+    });
     return toState(own);
   }
 
@@ -92,21 +95,27 @@ class DragCopies {
     own.done = items.length - wanted.length;
     if (wanted.length && !(await this.#makeRoom(wanted, own.keys))) own.problem = 'space';
     report();
-    for (const item of own.problem ? [] : wanted) {
+    const waiting = own.problem ? [] : wanted;
+    for (let item = waiting.shift(); item; item = waiting.shift()) {
       if (!isCurrent()) return;
+      // The photo is live: its time can be corrected while it is copied. Key and job describe the same moment.
+      const key = keyOf(item);
+      const isOutdated = () => keyOf(item!) !== key;
       const folder = path.join(this.deps.folder, String(this.nextFolder++));
       const job = toJob(item, folder);
       try {
-        const stopIfOutdated = () => { if (!isCurrent()) throw new Error('no longer wanted'); };
+        const stopIfOutdated = () => { if (!isCurrent() || isOutdated()) throw new Error('no longer wanted'); };
         await copyVerified(job, { fsp: this.fsp, root, today: '', shiftDates: this.deps.metaReader.shiftDates }, stopIfOutdated);
         const { size, mtimeMs } = await this.fsp.lstat(job.dst);
-        this.copies.set(keyOf(item), { file: job.dst, size, mtimeMs, usedAt: 0 });
+        stopIfOutdated();
+        this.copies.set(key, { file: job.dst, size, mtimeMs, usedAt: 0 });
         own.done += 1;
       } catch (error) {
         await fs.rm(folder, { recursive: true, force: true }).catch(() => {});
-        if ((error as NodeJS.ErrnoException).code === 'ENOSPC') own.problem = 'space';
+        if (isOutdated()) waiting.unshift(item); // again, with the new time
+        else if ((error as NodeJS.ErrnoException).code === 'ENOSPC') own.problem = 'space';
         else {
-          own.failed.add(keyOf(item));
+          own.failed.add(key);
           own.missing += 1;
         }
       }
@@ -130,7 +139,7 @@ class DragCopies {
     // ExifTool writes a second copy of a file while it corrects the time.
     const extra = Math.max(0, ...wanted.filter((item) => shiftOf(item)).map(({ file }) => file.size));
     const needed = wanted.reduce((sum, { file }) => sum + file.size, extra);
-    await fs.mkdir(this.deps.folder, { recursive: true });
+    await this.fsp.mkdir(this.deps.folder, { recursive: true });
     const isEnough = async () => {
       const used = [...this.copies.values()].reduce((sum, copy) => sum + copy.size, 0);
       const { bavail, bsize } = await this.fsp.statfs(this.deps.folder);

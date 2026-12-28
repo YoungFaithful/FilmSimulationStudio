@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs, { type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { buildPlan, type Fsp } from '../src/core/plan.js';
-import { removeLeftovers, saveBeside } from '../src/core/save-beside.js';
+import { removeLeftovers, saveBeside, type Leftover } from '../src/core/save-beside.js';
 import { scanSource } from '../src/core/scan.js';
 import { createStore, type Store } from '../src/core/store.js';
 import { purgeOldRejects, runPlan } from '../src/core/transfer.js';
@@ -196,6 +196,62 @@ for (const [at, count] of [['sync', 1], ['rename', 2]] as const) {
   });
 }
 
+/** A file as saveBeside() notes it. */
+const note = (root: string, file: string, size: number, { name, size: bytes, mtimeMs }: Leftover['original'], since = Date.now()): Leftover =>
+  ({ root, path: path.relative(root, file), size, original: { name, size: bytes, mtimeMs }, since });
+
+for (const at of ['sync', 'rename'] as const) {
+  test(`m1: leftovers (pulled out during ${at}) are found when the card has another mount point, and not on another card`, async (t) => {
+    const { base, root, store, save } = await setUp(t, ['DCIM/100_FUJI/DSCF0001.RAF']);
+    await save(pulledOut(at)).catch(() => {});
+    const count = store.getLeftovers().length;
+    assert.ok(count > 0);
+    const moved = path.join(base, 'card 1');
+    await fs.rename(root, moved);
+    await writeFile(path.join(root, 'DCIM/100_FUJI/DSCF0001.RAF'), 'another card with the same names');
+    const foreign = await writeFile(path.join(root, 'DCIM/100_FUJI/DSCF0001_velvia.HIF'), '');
+    await removeLeftovers(root, store.getLeftovers(), store.journal);
+    assert.deepEqual([store.getLeftovers().length, await read(foreign)], [count, '']);
+    await removeLeftovers(moved, store.getLeftovers(), store.journal);
+    assert.deepEqual([await tree(moved), store.getLeftovers()], [['DCIM/100_FUJI/DSCF0001.RAF'], []]);
+  });
+}
+
+test('m1: under another mount point even a temporary file needs its original next to it', async (t) => {
+  const { base, root, store, photos } = await setUp(t, ['DSCF0001.RAF']);
+  const entry = note(path.join(base, 'gone'), path.join(base, 'gone/.fss-11111111-2222-3333-4444-555555555555.part'), 100, { ...photos[0].raw!, size: 1 });
+  const file = await writeFile(path.join(root, entry.path), 'x');
+  await store.journal.begin(entry);
+  await removeLeftovers(root, store.getLeftovers(), store.journal);
+  assert.deepEqual([await read(file), store.getLeftovers().length], ['x', 1]);
+});
+
+test('m1: a note about a card that never came back is forgotten after half a year; another card with the same path keeps its own', async (t) => {
+  const { base, root, store, photos } = await setUp(t, ['DSCF0001.RAF']);
+  const days = (n: number) => Date.now() - n * 24 * 60 * 60 * 1000;
+  const [old, recent] = [200, 100].map((n) => note(path.join(base, 'gone'), path.join(base, 'gone/DSCF0009_velvia.HIF'), 0, photos[0].raw!, days(n)));
+  // The original is here, but in another folder than noted.
+  for (const entry of [old, recent]) await store.journal.begin({ ...entry, path: path.join('sub', entry.path) });
+  await removeLeftovers(root, store.getLeftovers(), store.journal);
+  assert.deepEqual(store.getLeftovers().map((e) => e.since), [recent.since]);
+});
+
+for (const [name, spoilt] of [['by another number', { ino: 1 }], ['never empty', { size: 1 }]] as const) {
+  test(`M3: a reserved file that is not recognised (${name}) ends the search for a name`, async (t) => {
+    const { root, save, store } = await setUp(t, ['DSCF0001.RAF']);
+    const lstat = async (file: string) => {
+      const st = await fs.lstat(file);
+      return file.endsWith('.HIF') ? Object.assign(st, spoilt) : st;
+    };
+    await assert.rejects(save({ ...noLinks, lstat: lstat as unknown as Fsp['lstat'] }), { code: 'failed' });
+    const files = (await tree(root)).filter((f) => f !== 'DSCF0001.RAF');
+    if (name === 'never empty') return assert.ok(files.length <= 2, `${files.length} files`);
+    assert.deepEqual([files, store.getLeftovers().map((e) => e.path)], [['DSCF0001_velvia.HIF'], ['DSCF0001_velvia.HIF']]);
+    await removeLeftovers(root, store.getLeftovers(), store.journal);
+    assert.deepEqual([await tree(root), store.getLeftovers()], [['DSCF0001.RAF'], []]);
+  });
+}
+
 test('m1: a file is removed only while it is what was noted', async (t) => {
   const { base, root, store, photos } = await setUp(t, ['DSCF0001.RAF']);
   const original = photos[0].raw!;
@@ -207,18 +263,18 @@ test('m1: a file is removed only while it is what was noted', async (t) => {
     ['a final name with content', reserved, 'x', 0, original],
     ['a final name with content, wrongly noted', reserved, 'x', 100, original],
     ['another card under the same path', reserved, '', 0, { ...original, size: 1 }],
-    ['outside of the source', elsewhere, 'x', 100, { ...original, path: path.join(base, 'elsewhere/DSCF0001.RAF') }],
+    ['outside of the source', elsewhere, 'x', 100, original],
     ['the original itself', original.path, 'content of DSCF0001.RAF', 1000, original],
   ];
   for (const [name, file, content, size, of] of cases) {
     await fs.writeFile(file, content);
     if (file === original.path) await fs.utimes(file, new Date(original.mtimeMs), new Date(original.mtimeMs));
-    await removeLeftovers(root, [{ path: file, size, original: of! }], store.journal);
+    await removeLeftovers(root, [note(root, file, size, of!)], store.journal);
     assert.equal(await read(file), content, name);
     if (file !== original.path) await fs.rm(file);
   }
   await fs.mkdir(temporary);
-  await removeLeftovers(root, [{ path: temporary, size: 10, original }], store.journal);
+  await removeLeftovers(root, [note(root, temporary, 10, original)], store.journal);
   assert.ok((await fs.lstat(temporary)).isDirectory());
 });
 
@@ -241,7 +297,7 @@ test('records that make no sense are ignored', async (t) => {
   const { base, root, photos } = await setUp(t, ['DSCF0001.RAF', 'DSCF0001_velvia.HIF']);
   const raw = photos.find((p) => p.raw)!.raw!;
   const id = `${raw.name}|${raw.size}|${raw.mtimeMs}`;
-  for (const content of ['{"files":7}', '{"files":[null,1,{"path":"x"},{"path":"/card/a","size":"1"}]}']) await writeFile(path.join(base, 'odd/leftovers.json'), content);
+  for (const content of ['{"files":7}', '{"files":[null,1,{"path":"x"},{"path":"/card/a","size":1,"original":{"path":"/card/b","size":1,"mtimeMs":1}}]}']) await writeFile(path.join(base, 'odd/leftovers.json'), content);
   for (const list of [7, [null, 1, {}, { name: 'DSCF0001_velvia.HIF' }], { a: 1 }]) {
     await writeFile(path.join(base, 'odd/versions.json'), JSON.stringify({ [id]: list }));
     await writeFile(path.join(base, 'odd/developed.json'), JSON.stringify({ k: list }));

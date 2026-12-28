@@ -481,6 +481,12 @@ button.big { padding: 9px 15px; font-size: 14px; border-radius: 8px; }
 .explain .choice { margin: 12px 0 14px; }
 .drag-warning p { margin-bottom: 12px; font-size: 14px; }
 .result-text.is-kept { max-width: 52ch; }
+.appbar-right .unsaved-chip { color: var(--amber); border-color: var(--amber); white-space: nowrap; margin-right: 6px; }
+.unsaved { width: min(640px, 94vw); }
+.unsaved ul { list-style: none; padding: 0 0 10px; }
+.unsaved li { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+.unsaved li .dim { flex: 1; }
+:is(.unsaved, .problems) li button { flex: none; }
 .result-text.is-kept > .icon { flex: none; color: var(--amber); }
 .tray-raw { gap: 6px; font-size: 12px; color: #b0b0b0; white-space: nowrap; }
 .explain { width: min(560px, 94vw); }

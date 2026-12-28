@@ -1,6 +1,6 @@
 // All view state and the rules for marks, filters and undo. Views subscribe to the events they care about.
 import type { InitInfo, MetaUpdate, ScanResult } from '../shared/ipc.js';
-import type { FlowStep, History, Mark, MarkChange, Meta, PhotoLite, Settings } from '../shared/types.js';
+import type { ExportResult, FlowStep, History, Mark, MarkChange, Meta, PhotoLite, Settings } from '../shared/types.js';
 import type { Shot } from './develop.js';
 
 /** Event -> what the listeners get. */
@@ -21,6 +21,8 @@ export interface StateEvents {
   settings: void;
   /** The saved looks may have changed. */
   looks: void;
+  /** A finished picture could be saved nowhere, or it was dealt with. */
+  unsaved: void;
 }
 const events = new EventTarget();
 export const on = <Type extends keyof StateEvents>(type: Type, listener: (detail: StateEvents[Type]) => void) =>
@@ -38,6 +40,15 @@ export interface PagePhoto extends PhotoLite {
   metaRequested?: boolean;
   /** What the photo lab knows and wants. */
   shot?: Shot;
+}
+/** A finished picture that could be saved nowhere. The main process keeps it until it is saved, given up or the app quits. */
+export interface UnsavedPicture {
+  /** For ft.developSaveAs() */
+  token: string;
+  /** Of the photo. */
+  name: string;
+  /** Its capture time could not be corrected; it can be saved without that. */
+  isTimeProblem: boolean;
 }
 export type Mode = 'welcome' | 'grid' | 'loupe' | 'develop' | 'library';
 export type FilterName = 'all' | 'open' | 'rejected' | 'raw' | 'developed' | 'video' | 'new';
@@ -66,6 +77,8 @@ export interface State {
   /** Name of the film simulation, '' for all. */
   film: string;
   mode: Mode;
+  /** Apart from the photos, because it outlives their looks and the scan. */
+  unsaved: UnsavedPicture[];
 }
 
 export const state: State = {
@@ -84,6 +97,7 @@ export const state: State = {
   filter: 'all',
   film: '',
   mode: 'welcome',
+  unsaved: [],
 };
 
 interface ShiftChange { id: number; minutes: number }
@@ -147,6 +161,30 @@ export const selectedPhotos = () => state.view.filter(isSelected);
 /** What a command acts on: the selection, except in the single-photo view, where it is the photo on the screen. */
 export const targetPhotos = () =>
   state.menuPhotos ?? (state.mode !== 'loupe' && state.selection.size ? selectedPhotos() : [state.current].filter(Boolean) as PagePhoto[]);
+
+/** The keys for marking mean the photo with the frame, unless it is part of the selection. @returns null: what targetPhotos() says */
+export const keyPhotos = () => (state.current && !isSelected(state.current) ? [state.current] : null);
+/** A context menu is about the photo that was clicked, or (null) about the selection when it belongs to it. */
+export const clickedPhotos = (photo: PagePhoto) => (state.mode !== 'loupe' && isSelected(photo) ? null : [photo]);
+
+/** The lab is limited to the photos it was opened with when there are several. @returns their ids, null: no limit */
+export const labScope = (photos: PagePhoto[]) => (photos.length > 1 ? new Set(photos.map((p) => p.id)) : null);
+/** What the filmstrip of the lab shows. */
+export const labList = (scope: Set<number> | null, showsAll: boolean) => state.view.filter((p) => p.raw && (!scope || showsAll || scope.has(p.id)));
+
+export const unsavedPicture = (token: string | null | undefined) => state.unsaved.find((p) => p.token === token);
+export function addUnsaved(failed: ExportResult['failed']) {
+  const added = failed.flatMap(({ kept, name, error }) => (kept ? [{ token: kept, name, isTimeProblem: error.code === 'time' }] : []));
+  if (!added.length) return;
+  state.unsaved = [...state.unsaved, ...added];
+  emit('unsaved');
+}
+/** It was saved after all, or the user gave it up. */
+export function settleUnsaved(token: string, isSaved: boolean) {
+  state.unsaved = state.unsaved.filter((p) => p.token !== token);
+  for (const { shot } of state.photos) if (shot?.kept === token) Object.assign(shot, { kept: null, ...(isSaved && { done: true, failed: false }) } satisfies Partial<Shot>);
+  emit('unsaved');
+}
 
 export function clearSelection() {
   anchor = null;
