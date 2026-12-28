@@ -332,6 +332,17 @@ test('a copy that changes while its replacement is made is not replaced', async 
   assert.deepEqual([result.failed.length, await read('upload/A.HIF')], [1, 'edited meanwhile']);
 });
 
+test('an upload in a folder that was chosen earlier is reported, not replaced', async (t) => {
+  const { base, store, root, keyOf, settings, plan, run, read } = await setup(t, { marks: {} });
+  await run(await plan({ upload: true }));
+  store.setLocations(root, [keyOf('A')], NONE);
+  settings.uploadDir = path.join(base, 'other');
+  const p = await plan({ upload: true, refreshUploads: true });
+  assert.deepEqual([p.jobs.length, p.summary.located.outdated, p.summary.located.refreshable], [0, 1, 0]);
+  await run(p);
+  assert.equal(await read('upload/A.HIF'), `content of A.HIF at ${editKey(GATE)}`);
+});
+
 test('a file that was in the upload folder before is not taken for ours', async (t) => {
   const { base, plan, run, read } = await setup(t, { edits: {}, marks: {} });
   await writeFile(path.join(base, 'upload/A.HIF'), 'content of A.HIF');

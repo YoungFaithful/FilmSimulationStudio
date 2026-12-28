@@ -344,3 +344,18 @@ test('what was written into a developed picture is remembered, and the original 
   assert.deepEqual(written, ['{"removed":true}'], 'the version only');
   await session.store.flush();
 });
+
+test('a developed picture without an edit gets the location of the original, which is read first when it is not known yet', async (t) => {
+  const { root, session, store, photos } = await setup(t, { card: ['DSCF0001.HIF', 'DSCF0001.RAF'] });
+  await new Promise((resolve) => setTimeout(resolve, 20)); // the round after the scan, which finds nothing
+  const file = await writeFile(path.join(root, 'DSCF0001_velvia.HIF'), 'developed');
+  const { size, mtimeMs } = await fs.lstat(file);
+  session.addDeveloped(session.source!.photos[0], { path: file, name: 'DSCF0001_velvia.HIF', ext: 'HIF', kind: 'image', size, mtimeMs, look: 'velvia', writtenLocation: 'none' } as DevelopedRecord, 'original');
+  session.metaReader.read = async () => ({ iso: 100, location: GATE });
+  const written: unknown[] = [];
+  session.metaReader.writeLocation = async (_file, edit) => { written.push(edit); };
+  assert.equal(store.getMetaCache()[photos[0].key]?.location, undefined);
+  await session.previewPlan({ backup: true });
+  await session.runPlan({ backup: true });
+  assert.deepEqual(written, [GATE]);
+});

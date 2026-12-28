@@ -274,16 +274,16 @@ test('withdrawing the permission in the settings ends what is under way and dele
 
 // ---- Limits --------------------------------------------------------------------------------------------------------
 
-/** An answer that never ends. */
-function endless(chunk: number) {
+/** An answer that is much too long: 8 MB. It ends some time, so that without a limit the test fails instead of filling the memory. */
+function tooLong(chunk: number) {
   const state = { bytes: 0, isCancelled: false };
-  const body = new ReadableStream<Uint8Array>({ pull(controller) { state.bytes += chunk; controller.enqueue(new Uint8Array(chunk)); }, cancel() { state.isCancelled = true; } });
+  const body = new ReadableStream<Uint8Array>({ pull(controller) { state.bytes += chunk; controller.enqueue(new Uint8Array(chunk)); if (state.bytes > 8_000_000) controller.close(); }, cancel() { state.isCancelled = true; } });
   return { state, response: new Response(body, { headers: { 'content-type': 'image/png' } }) };
 }
 
 test('an answer that is too large is stopped in the middle, not read to the end: 2 MB, and 64 KB for the settings file', async (t) => {
-  const tile = endless(100_000);
-  const settings = endless(1024);
+  const tile = tooLong(100_000);
+  const settings = tooLong(1024);
   const { maps, project, folder } = await setUp(t, () => tile.response);
   project.answer = () => settings.response;
   assert.deepEqual([await maps.tile('details', 1, TILE), await tree(folder)], [{ problem: 'failed' }, []]);
