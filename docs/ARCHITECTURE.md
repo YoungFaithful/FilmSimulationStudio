@@ -30,7 +30,8 @@ with the camera, drag pictures into other programs, and, after one confirmation 
 
    After any refusal or error the picture goes to the folder on the computer and the page says why. That folder is checked before
    the camera starts. If it fails as well, the picture is kept until the app quits and the user can save it elsewhere
-   or discard it. The same goes for a picture whose capture time could not be corrected: it can be saved without the correction.
+   or discard it. The same goes for a picture whose capture time could not be corrected or whose location could not be written: it can be
+   saved without that.
 
    With "Drag originals directly" (`dragOriginals`, off by default, with a warning) the app still only reads, but the program
    the files are dropped on can move them. Otherwise only temporary copies leave the app.
@@ -38,14 +39,20 @@ with the camera, drag pictures into other programs, and, after one confirmation 
 3. **The core only deletes files it listed in the confirmed plan**, and re-checks each one (inside the source root,
    regular file, same size and modification time as scanned) immediately before `unlink`.
 4. **The renderer never touches the file system.** It sends photo ids and options; the main process decides.
-5. No photo data ever leaves the machine. No telemetry.
+5. **Location edits never touch the card.** Setting, changing or removing where a photo was taken is stored in the app and
+   written only into files the app itself is making: copies for backup, upload and dragging, and new developed pictures before
+   they get their name. Existing files, on the card or not, are never rewritten.
+6. **No photo ever leaves the machine, and nothing at all unless the user agreed.** No telemetry. The one exception are maps,
+   place names and place search from Apple (macOS only, `onlineMaps`, missing until asked): then the shown piece of the map,
+   the coordinates of the photo whose capture data are open, and search words go to Apple. `maps.ts` checks the setting before
+   each request. Coordinates never appear in logs, error messages, file names or addresses.
    Develop sends a RAF to the user's own camera by cable, nowhere else.
-6. **The app sends only what `guard.swift` allows**: a fixed list of commands, two properties to write, and deletion
+7. **The app sends only what `guard.swift` allows**: a fixed list of commands, two properties to write, and deletion
    only of a result that appeared after our own trigger. Opening and closing the session and reading the content
    catalogue are done by macOS and do not pass the guard. After an unexpected answer no further command is sent and
    nothing is repeated; macOS is only asked to close the session. After a timeout or a missing or malformed response
    even that is left out. Whenever the state of the camera is uncertain, the user is asked to restart it.
-7. **Nothing automated may reach a real camera.** Tests set `FSS_FAKE_CAMERA=1`; set it yourself for development runs.
+8. **Nothing automated may reach a real camera.** Tests set `FSS_FAKE_CAMERA=1`; set it yourself for development runs.
    Screenshot runs refuse a real camera.
 
 ## Layers
@@ -55,7 +62,7 @@ src/shared/     types used on both sides: data shapes and the IPC contract
 src/core/       pure Node.js, no Electron imports, fully unit-tested (node --test)
 src/main/       Electron main process: window, IPC, custom protocol, dialogs, preview helper
 src/renderer/   UI (plain HTML/CSS/ES modules, no framework)
-native/macos/   filmsimulationstudio-helper (Swift, ImageIO): full-resolution decode and fallback previews
+native/macos/helper/    filmsimulationstudio-helper (Swift): full-resolution decode and fallback previews (ImageIO); with --maps, maps (MapKit)
 native/macos/develop/   filmsimulationstudio-develop (Swift, ImageCaptureCore): RAW development in the camera
 ```
 
@@ -64,12 +71,12 @@ TypeScript in strict mode (with `noUncheckedIndexedAccess` and `exactOptionalPro
 ### Build
 
 `npm run build` runs the TypeScript compiler and writes one JavaScript file per source file to `out/`, with source maps, plus
-`index.html` and `style.css`. `npm start`, `npm test`, `npm run pack` and `npm run dist` build first. `package.json` → `main` and
+`index.html` and the style sheets. `npm start`, `npm test`, `npm run pack` and `npm run dist` build first. `package.json` → `main` and
 the packaged app use `out/`; nothing in there is edited or committed.
 
 - Every folder has its own `tsconfig.json` that says what it may use: core and main know Node.js and become CommonJS, the
   renderer knows the DOM and stays ES modules, `src/shared` knows neither. The compiler therefore refuses a Node.js import in the page.
-- `look.mts` is the one module with code that both sides load. It compiles to an ES module, which Node.js can `require()`.
+- `look.mts` and `location.mts` are the modules with code that both sides load. They compile to ES modules, which Node.js can `require()`.
 - Imports name the compiled file (`./plan.js`), as ES modules need it.
 - `scripts/*.mts` run directly in Node.js, which skips the types. They may only use syntax that can be removed (no `enum`).
 - `npm run typecheck` is `tsc -b`: it checks all parts including tests and scripts. Referenced projects need each other's
@@ -86,7 +93,7 @@ the packaged app use `out/`; nothing in there is edited or committed.
 | `settings.ts` | Stored settings with defaults; drops what earlier versions wrote and this one no longer knows |
 | `heif.ts` | Find the JPEG thumbnail items embedded in Fujifilm HIF files and return their bytes + rotation |
 | `raf.ts` | Read the RAF header and return the embedded JPEG preview bytes |
-| `meta.ts` | Capture data via ExifTool (`exiftool-vendored`): time, lens, exposure, film simulation, rating |
+| `meta.ts` | Capture data via ExifTool (`exiftool-vendored`): time, lens, exposure, film simulation, rating, location; corrects times and writes locations in copies |
 | `fuji.ts` | Pure mapping from raw MakerNote values to display names (film simulation etc.) |
 | `store.ts` | Small JSON stores in the user-data folder (settings, marks, history, versions, leftovers), atomic writes |
 | `legacy.ts` | Names of version 0.1.0 and the one-time carry-over of its stores |
@@ -94,9 +101,10 @@ the packaged app use `out/`; nothing in there is edited or committed.
 | `transfer.ts` | Execute a plan: copy to `.part`, hash, fsync, re-read and compare, rename; then delete |
 | `volumes.ts` | Find memory cards (folders containing `DCIM`), eject |
 | `look.mts` | The look model shared with the renderer: films, settings, allowed values, dependencies, fitting a look to a photo |
+| `location.mts` | Where a photo was taken, shared with the renderer: reading typed coordinates and map links (without opening them), the photographer's edit, showing it, the arithmetic of the map |
 | `looks.ts` | Saved looks (`looks.json`), export and import; entries it cannot read stay in the field `unreadable` |
 | `recipe-library.json` | The bundled recipes, validated by a test |
-| `develop-queue.ts` | One camera job at a time: exports first, of previews only the newest; stands still after a camera error until `reset()`; `raf`, `photo`, `refused` and `time` concern one photo only, `save` the waiting exports but no preview |
+| `develop-queue.ts` | One camera job at a time: exports first, of previews only the newest; stands still after a camera error until `reset()`; `raf`, `photo`, `refused`, `time` and `location` concern one photo only, `save` the waiting exports but no preview |
 
 ### Data shapes
 
@@ -120,6 +128,7 @@ Photo = {
   files,         // all Files of the photo on the source
   time,          // ms; camera clock when known, else primary file mtime, plus shiftMin; see "Camera clock"
   shiftMin,      // correction of the camera clock in minutes, 0 when none
+  location,      // the photographer's edit: { latitude, longitude, altitude? } | { removed: true } | undefined
   size,          // total bytes
 }
 
@@ -127,7 +136,8 @@ Mark = { reject?: true, keep?: true, raw?: true }   // per photo key; reject and
 
 Meta = { wallClock, time, offset, make, model, lens, focal, focal35, fnumber, exposure, iso, expComp, width, height,
          orientation, rating, filmSim, dynamicRange, grain, colorChrome, colorChromeBlue, whiteBalance,
-         highlight, shadow, driveMode, sequence }
+         highlight, shadow, driveMode, sequence,
+         location /* null: the file has none; missing: read by an older version, so it is read again */, place }
 ```
 
 Sorting is newest first by `time`, ties by name descending.
@@ -169,9 +179,15 @@ the copies for backup and upload. Kept rejects stay identical to the original. A
 time of the camera clock like every file there and is corrected in the copies; one in the folder on the computer is
 corrected when it is saved. Times of a photo are always those of the shot, never those of the development.
 
+**Location.** The edit of a photo (another location, or none) is stored by source folder and key in `locations.json`; `Meta`
+keeps what the file says, and `locationAfter()` puts both together. It applies to all files of the photo, so HIF, JPG and RAF stay
+consistent in the copies. Kept rejects stay identical to the original. Unlike the time, it is also written into a new developed
+picture next to its original, before that gets its name. A picture developed earlier gets it in its copies. A place name in a file is
+shown only while its location is not edited.
+
 ### Plan rules
 
-Options: `{ backup, upload, del, delUnmarkedRaw, keepRejects, uploadVideos, backupVideos, uploadAsHeic }`
+Options: `{ backup, upload, del, delUnmarkedRaw, keepRejects, uploadVideos, backupVideos, uploadAsHeic, uploadWithoutLocation }`
 plus the folders from settings (`backupDir`, `uploadDir`, `rejectsDir`).
 
 - A photo is **kept** unless it is marked `reject`.
@@ -207,6 +223,9 @@ plus the folders from settings (`backupDir`, `uploadDir`, `rejectsDir`).
   moved. `summary.shifted.outdated` counts such copies so that the interface can say so. To get a corrected copy,
   the user removes the old one from the destination (for upload, the history also prevents a second copy).
 - `summary.shifted = { photos, files, outdated }`: photos and copies that this run will correct, and see above.
+- **Locations** follow the same rules: `Job.location`, the record in `copies.json` and `summary.located`. With `uploadWithoutLocation` every
+  upload job removes the location. Two jobs of one file with different edits never share a destination. An identical file that is
+  already there is left alone and counts as `outdated` when it should have another location.
 - The plan reports, per destination: file count by kind, bytes to copy, files skipped, free space on the target.
 - `summary.warnings` holds codes that the renderer translates. `noFolder:<dest>` (none chosen, or drive not
   connected) and `insideSource:<dest>` are also in `plan.blocked`; `runPlan` refuses a blocked plan and neither
@@ -229,6 +248,14 @@ with `shiftUnavailable` before anything is copied. Changed are DateTimeOriginal,
 XMP and the create and modify dates of a video and its tracks; not the time zone fields, GPS time or MakerNotes.
 ExifTool rewrites the whole file, so the destination briefly needs room for a second copy of it.
 
+For a job with `location`, `writeLocation` then works on the same `.part` file, after the comparison with the original and after a
+corrected time. It writes latitude and longitude with their hemispheres to EXIF and to XMP (`Keys:GPSCoordinates` in videos), an
+altitude only when the edit has one, and leaves the time of the GPS fix alone. Removing takes the whole GPS block, GPS in XMP and
+the fields for city, country and place in XMP and IPTC; a file without any of these is not rewritten. It reads everything back: the
+location is the wanted one everywhere (or nothing is left, also in embedded pictures), all dates are the same, and the hash of the
+picture data is unchanged. The rest is as for the time: failure is a failed job, so nothing is deleted, and without the function
+the run fails with `locationUnavailable` before anything is copied.
+
 Deletion runs only when `del` was confirmed **and** every copy job of the run succeeded. Each file is re-checked
 (rule 3) and removed with `fs.unlink` (not the trash: on memory cards the trash keeps the space occupied).
 
@@ -244,6 +271,7 @@ fails between two files can still leave half a photo. Cancelling takes effect be
   - `ft://img/thumb/<id>?s=<scan>` 640 px, `ft://img/preview/<id>?s=<scan>` 1920 px, `ft://img/full/<id>?s=<scan>`
     original size; with `&v=<version id>` that of a developed version
   - `ft://video/<id>?s=<scan>` with HTTP range support
+  - `ft://map/<token>` a piece of a map
 
   `s` is the scan number from `ft.scan()`: ids are only valid within one scan, others give 404.
   Thumb and preview of HIF files come from the embedded JPEGs (`heif.ts`), rotated if needed. RAW-only photos, JPEGs,
@@ -264,11 +292,23 @@ fails between two files can still leave half a photo. Cancelling takes effect be
 - **Dragging out**: the page sends photo ids; the main process picks the files (`drag.ts`) and calls `webContents.startDrag`.
   The receiving program can move what it gets, so it gets copies: `drag-copies.ts` makes them in the background as soon as
   photos are ticked, in `drag` in the user-data folder, with the same code as a run (`copyVerified`: compared with the original,
-  corrected time). A copy whose time was corrected again meanwhile is made anew. They have the name of the source, each in a folder of its own. All together take at most 8 GB and leave 1 GB
+  corrected time and location; without any with `dragWithoutLocation`, which excludes `dragOriginals`). A copy whose time or location was changed again meanwhile is made anew. They have the name of the source, each in a folder of its own. All together take at most 8 GB and leave 1 GB
   free; older ones go first, but not within 30 minutes after they were dragged. Too little space or a folder that cannot be used is reported and nothing is
   copied. The folder is emptied at the start and when quitting. With `dragOriginals` the files themselves are dragged.
 - While photos are being developed, neither a run nor ejecting starts; while a run is going on, developed pictures go to the
   folder on the computer. `Session` itself refuses, so every way there is covered.
+
+### Maps
+
+- `maps.ts` asks `filmsimulationstudio-helper --maps` (JSON lines, see `maps.swift`), a process of its own that starts with the
+  first request after the user agreed. It uses MKMapSnapshotter, MKLocalSearch and MKReverseGeocodingRequest (CLGeocoder before
+  macOS 26). Elsewhere, and without the helper, `hasMaps` is false and coordinates are all there is.
+- Apple limits requests: names are asked one at a time, at least 1.5 s apart, only for the photo on the screen while its
+  capture data are open. Nothing is repeated by itself. After "too many" names and search pause for a minute.
+- Apple's terms allow only temporary storage: at most 60 map pictures lie in `maps` in the user-data folder, emptied at start, on
+  quitting and when the user switches maps off. Names and search results are only in memory, never in the store or in a photo.
+- Pictures from MKMapSnapshotter carry no notice, so the page shows "Apple Maps" and the link "Legal" on every map, and a name from
+  Apple only together with its map.
 
 ### Develop
 
@@ -297,14 +337,18 @@ The types are no protection at run time: `ipc.ts` in the main process still chec
 
 | Call | Returns |
 |---|---|
-| `ft.init()` | `{ settings, locale, platform, version, openOnStart, fullscreen, simulatedCamera }` |
+| `ft.init()` | `{ settings, locale, platform, version, openOnStart, fullscreen, simulatedCamera, hasMaps }` |
 | `ft.listSources()` | `[{ path, name, isCard }]` |
 | `ft.chooseFolder(title, defaultPath?)` | `path \| null` |
 | `ft.scan(path)` | `{ root, name, card: path \| null, scan, photos: PhotoLite[], marks, history }`; rejects when a newer scan started |
 | `ft.getMeta(id)` | `Meta` |
 | `ft.setMarks([{ key, mark }])` | `void` (a `null` mark clears it) |
 | `ft.setTimeShift(ids, minutes)` | all photos as `PhotoLite[]`, newest first (`minutes` is the total correction, 0 removes it) |
-| `ft.setSettings(patch)` | new settings; among them `flow: { cull, develop, share, backup }` (`null` until asked), `developPlace: 'folder' \| 'original'`, `recipePanel`, `tourDone`, `dragOriginals`, `dragOriginalsWarned` |
+| `ft.setLocation(ids, edit \| null)` | these photos as `PhotoLite[]`; `null` forgets the edit |
+| `ft.mapPicture('details' \| 'picker', { latitude, longitude, zoom }, width, height)` | `{ token }` or `{ problem }`; a new one for the same slot cancels the one before. **Asks Apple** |
+| `ft.findPlaces(text)`, `ft.placeName(location)` | `{ places: [{ name, detail, location }] }`, `{ name: [string] }` or `{ problem }`. **Ask Apple** |
+| `ft.openMapsLegal()` | `void`; opens Apple's page about the sources of its maps in the browser |
+| `ft.setSettings(patch)` | new settings; among them `flow: { cull, develop, share, backup }` (`null` until asked), `developPlace: 'folder' \| 'original'`, `recipePanel`, `tourDone`, `dragOriginals`, `dragOriginalsWarned`, `dragWithoutLocation`, `onlineMaps` (missing until asked) |
 | `ft.previewPlan(options)` | plan summary (counts, bytes, free space, warnings) plus `blocked: bool` |
 | `ft.runPlan(options)` | `{ status: 'done' \| 'cancelled' \| 'changed', result?, saveError? }`; `result` as from `transfer.ts`, `saveError` when history and marks could not be saved at the end; emits progress events |
 | `ft.cancelRun()` | `void` |
@@ -318,14 +362,14 @@ The types are no protection at run time: `ipc.ts` in the main process still chec
 | `ft.developOpen(id)` | `{ asShot, model, firmware }`; wait for it before rendering the same photo |
 | `ft.developRender(id, 'preview' \| 'detail', look)` | `{ token, width, height, warnings, ms }` |
 | `ft.developExport(ids, look, 'heif' \| 'jpeg', name)` | `{ done: [{ id, file, version, place, fallback?, isLeftBehind, notes, warnings }], failed: [{ id, name, error, kept? }], cancelled, error? }`; `name` of the look applied unchanged, else `''`; `place` is `'original'` or `'folder'`, `fallback` why it is not next to the original (`name`, `outside`, `changed`, `readOnly`, `space`, `failed`, `busy`); emits `developProgress` |
-| `ft.developSaveAs(kept, isUncorrected)` | `{ file }`, `{ error }` or `null` when cancelled; asks where to save a picture that could be saved nowhere (`kept` from `failed`). Never on a memory card or in the source, never over an existing file. `isUncorrected` leaves out the corrected capture time, for a picture that failed with the code `time` |
+| `ft.developSaveAs(kept, isUncorrected)` | `{ file }`, `{ error }` or `null` when cancelled; asks where to save a picture that could be saved nowhere (`kept` from `failed`). Never on a memory card or in the source, never over an existing file. `isUncorrected` leaves out the corrected capture time, for a picture that failed with the code `time`, or the changed location after `location` |
 | `ft.developDiscard(kept)` | `void`; gives up such a picture |
 | `ft.developCancel()`, `ft.developClose()`, `ft.developReset()` | `void`; `Reset` only after the user restarted the camera |
 | `ft.getLibrary()` | `{ recipes, looks, art }` |
 | `ft.saveLook(name, look)`, `ft.renameLook(id, name)`, `ft.deleteLook(id)`, `ft.exportLooks()`, `ft.importLooks()` | see `looks.ts` |
 | `ft.on('progress' \| 'meta' \| 'sources' \| 'fullscreen' \| 'command' \| 'drag' \| 'versions', cb)` | unsubscribe function; `fullscreen` carries a bool, `command` is `{ name, popup }`; `versions` a `PhotoLite` that was developed |
 
-`PhotoLite = { id, key, name, time, shiftMin, size, image: ext \| null, raw: bool, video: bool, files: [{ name, size, kind }],
+`PhotoLite = { id, key, name, time, shiftMin, location: edit \| null, size, image: ext \| null, raw: bool, video: bool, files: [{ name, size, kind }],
 versions: [{ id, name, look, place: 'original' | 'folder', isBackedUp }] }`, versions newest first.
 Develop calls return failures as `{ error: { code, reason, powerCycle } }` and outdated requests as `{ superseded: true }`.
 The events `develop` (state of the camera) and `developProgress` belong to them.
@@ -362,6 +406,9 @@ Metadata for all photos is read in the background after a scan and pushed in bat
   any other change, so stepping through quickly asks the camera only for the last one. After developing, the stage shows the
   saved file itself. Pictures that could be saved nowhere are listed in `state.unsaved`, apart from the photos, and offered in the
   app bar (`unsaved.ts`) in every area, whatever happens to the look or the source. The filmstrip is limited to the chosen photos when the lab was opened with several of them.
+- **Location** (`location*.ts`, `location.css`): the group in the capture data, the dialog, the map and the question about Apple. A
+  map is a picture; while it is moved the old picture moves along until the next one arrives. Text goes to the search only when it
+  has words and is neither a link nor coordinates. "Without location" is a filter in the menu only.
 - **Zoom** (`zoom.ts`, for loupe and Develop): the picture is laid out once at the size that fits, then moved only by a
   transform, at most once per frame. While it moves, the class `moving` (`will-change`) keeps the browser from drawing it
   again; at rest it is drawn sharply. Scale 1 is one picture pixel per screen pixel. In Develop the full-size render for the
@@ -415,7 +462,7 @@ readRafPreview(path)                     // -> Promise<Buffer | null>   the embe
 
 // meta.ts
 createMetaReader()                       // -> { read(photo): Promise<Meta>, readMany(photos): Promise<Meta[]>,
-                                         //      shiftDates(path, minutes): Promise<void>, close(): Promise<void> }
+                                         //      shiftDates(path, minutes): Promise<void>, writeLocation(path, edit): Promise<void>, close(): Promise<void> }
 
 // store.ts
 createStore(dir)                         // -> { getSettings(), setSettings(patch), getMarks(root), setMarks(root, [{key, mark}]),
@@ -425,20 +472,20 @@ createStore(dir)                         // -> { getSettings(), setSettings(patc
                                          //      addVersion(raw, file), isOwnVersion(file, raw), journal /* { begin(entry), end(entry) } */, getLeftovers(),
                                          //      copyOf(dest, key, name),
                                          //      rawWantedCheck() /* -> (key) => bool, marked raw (or, up to 0.2.0, edit) under any root */,
-                                         //      setShifts(root, [{key, minutes}]), damagedFiles() /* { [name]: path where it was kept } */,
+                                         //      setShifts(root, [{key, minutes}]), getLocations(root), setLocations(root, [key], edit | null), damagedFiles() /* { [name]: path where it was kept } */,
                                          //      getMetaCache(), putMeta(key, meta), flush() }
                                          //    history shape: { upload: { [key]: [fileName] }, backup: {...} }
 
 // plan.ts
-buildPlan({ root, photos, marks, history, copies, shifts, settings, options, isRawWanted, hashes /* Map, reused between plans */ })
+buildPlan({ root, photos, marks, history, copies, shifts, locations, originalLocation, settings, options, isRawWanted, hashes /* Map, reused between plans */ })
                                          // -> Promise<Plan>  { jobs: [{ dest: 'backup'|'upload'|'rejects', key, src, name, dst, size, mtimeMs, kind, verifyOnly?,
-                                         //                              shiftMin?, correctedTime? }],
+                                         //                              shiftMin?, correctedTime?, location? }],
                                          //                     deletes: [{ key, path, size, mtimeMs, reason: 'reject'|'unmarkedRaw', needsCopy }],
                                          //                     blocked: [code],
                                          //                     summary: { backup, upload, rejects: { files, images, raws, videos, bytes, skipped, freeBytes, dir },
-                                         //                                del: { photos, files, bytes }, shifted: { photos, files, outdated }, keptDeveloped, warnings: [string] } }
+                                         //                                del: { photos, files, bytes }, shifted: { photos, files, outdated }, located: { … }, keptDeveloped, warnings: [string] } }
 // transfer.ts
-runPlan(plan, { root, allowDelete, onProgress, signal, onCopied, beforeDelete, shiftDates })
+runPlan(plan, { root, allowDelete, onProgress, signal, onCopied, beforeDelete, shiftDates, writeLocation })
                                          // -> Promise<{ copied, skipped, failed: [{ path, error }], deleted, deleteSkipped: [{ path, reason }],
                                          //              deletedKeys: [key] /* rejected photos completely gone */, aborted: bool }>
 purgeOldRejects(rejectsDir, now?)        // -> Promise<[folder]>
