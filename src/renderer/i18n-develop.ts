@@ -1,8 +1,10 @@
-// Strings of the photo lab and the recipe library; part of the dictionaries in i18n.js.
+// Strings of the photo lab and the recipe library; part of the dictionaries in i18n.ts.
+import type { SettingKey } from '../core/look.mjs';
+import type { DevelopErrorCode, LookNote } from '../shared/types.js';
 
-const n = (count, one, many) => (count === 1 ? `1 ${one}` : `${count} ${many}`);
+const n = (count: number, one: string, many: string) => (count === 1 ? `1 ${one}` : `${count} ${many}`);
 
-export const de = {
+export const de: typeof en = {
   develop: 'Entwickeln', developKey: 'In der Kamera entwickeln', library: 'Rezepte', libraryTitle: 'Rezept-Bibliothek',
   developDir: 'Entwickelt', developDirHint: 'In der Kamera entwickelte Fotos',
   // Camera
@@ -115,10 +117,10 @@ export const en = {
   developDir: 'Developed', developDirHint: 'Photos developed in the camera',
   camSimulated: 'Simulated camera',
   camIdle: 'Camera not connected', camSearching: 'Looking for the camera…', camUploading: 'Transferring the RAW file…',
-  camReady: (model, firmware) => `${model} · Firmware ${firmware}`, camHalted: 'Restart the camera',
+  camReady: (model: string | undefined, firmware: string | undefined) => `${model} · Firmware ${firmware}`, camHalted: 'Restart the camera',
   working: 'The camera is developing…', workingDetail: 'Developing details…',
-  previewEmbedded: 'Preview from the RAW file', previewCamera: (ms) => `Developed by the camera${ms ? ` in ${ms}` : ''}`,
-  tagWarning: (names) => `Not applied according to the photo's data: ${names}`,
+  previewEmbedded: 'Preview from the RAW file', previewCamera: (ms: string | number) => `Developed by the camera${ms ? ` in ${ms}` : ''}`,
+  tagWarning: (names: string) => `Not applied according to the photo's data: ${names}`,
   retry: 'Try again', restarted: 'The camera is back on',
   problemTitle: 'Cannot connect to the camera',
   restartTitle: 'Please switch the camera off and on again',
@@ -143,8 +145,8 @@ export const en = {
     helper: 'The helper program for the camera is missing or could not be started.',
     screenshot: 'No camera is contacted in this mode.',
     folder: 'Files cannot be saved to the destination folder. Choose a folder on this computer or an external drive, never on a memory card or in the source.',
-  },
-  appNames: { preview: 'Preview', photos: 'Photos', imageCapture: 'Image Capture', xRawStudio: 'X RAW Studio' },
+  } satisfies Partial<Record<DevelopErrorCode, string | ((detail: string) => string)>>,
+  appNames: { preview: 'Preview', photos: 'Photos', imageCapture: 'Image Capture', xRawStudio: 'X RAW Studio' } as Record<string, string>,
   noticeTitle: 'Before you start',
   noticeLead: 'Your camera develops the RAW files itself, controlled over USB.',
   noticePoints: [
@@ -163,44 +165,44 @@ export const en = {
     film: 'Film simulation', 'push-pull': 'Exposure', 'dynamic-range': 'Dynamic range', wb: 'Mode', kelvin: 'Colour temperature', 'wb-shift': 'Shift',
     highlight: 'Highlights', shadow: 'Shadows', colour: 'Colour', 'colour-chrome': 'Color Chrome', 'fx-blue': 'Color Chrome FX Blue',
     sharpness: 'Sharpness', nr: 'Noise reduction', clarity: 'Clarity', grain: 'Grain', 'smooth-skin': 'Smooth skin', 'lens-optimizer': 'Lens optimizer', 'colour-space': 'Colour space',
-  },
+  } satisfies Record<SettingKey, string>,
   options: {
     off: 'Off', on: 'On', weak: 'Weak', strong: 'Strong', small: 'Small', large: 'Large', 'weak-small': 'Weak, small', 'strong-small': 'Strong, small', 'weak-large': 'Weak, large', 'strong-large': 'Strong, large',
     'as-shot': 'As shot', auto: 'Auto', 'auto-white-priority': 'Auto, white priority', 'auto-ambience-priority': 'Auto, ambience priority', daylight: 'Daylight',
     shade: 'Shade', 'fluorescent-1': 'Fluorescent 1', 'fluorescent-2': 'Fluorescent 2', 'fluorescent-3': 'Fluorescent 3', incandescent: 'Incandescent', underwater: 'Underwater',
     srgb: 'sRGB', 'adobe-rgb': 'Adobe RGB',
-  },
+  } as Record<string, string>,
   kelvinMode: 'Colour temperature (Kelvin)',
-  resetHint: 'Double-click: as shot', resetGroup: 'Reset this group', resetAll: 'Reset to as shot', resetAllHint: 'All settings as shot', asShotFilm: (name) => `Taken with ${name}`,
+  resetHint: 'Double-click: as shot', resetGroup: 'Reset this group', resetAll: 'Reset to as shot', resetAllHint: 'All settings as shot', asShotFilm: (name: string) => `Taken with ${name}`,
   lockRange: 'Set by the D-range priority of this photo', lockMono: 'No effect in black and white', lockTinted: 'Not possible for tinted black-and-white photos',
-  rangeLimit: (range) => `Up to DR${range}, as shot`,
+  rangeLimit: (range: number) => `Up to DR${range}, as shot`,
   before: 'Before', beforeHint: 'Hold to see the photo as shot (B)', asShotLabel: 'As shot',
   detailLabel: '100 %', detailWaiting: 'Click the photo to choose the spot', zoomFit: 'Fit',
-  saveLook: 'Save look…', savedLook: (name) => `Look “${name}” saved`, lookName: 'Name', saveTitle: 'Save look', save: 'Save',
-  applied: (name) => `“${name}” applied`,
+  saveLook: 'Save look…', savedLook: (name: string) => `Look “${name}” saved`, lookName: 'Name', saveTitle: 'Save look', save: 'Save',
+  applied: (name: string) => `“${name}” applied`,
   noteTexts: {
     range: (note) => `DR${note.from} limited to DR${note.to}: the photo was not taken with more.`,
     rangePriority: () => 'Dynamic range, highlights and shadows left out: the photo was taken with D-range priority.',
     mono: () => 'Colour left out: the photo is black and white.',
     tinted: () => 'Film simulation left out: tinted black-and-white photos cannot be turned into colour.',
-  },
+  } satisfies Record<LookNote['reason'], (note: LookNote) => string>,
   format: 'File type', target: 'Folder',
   heifClarity: 'HEIF is only possible with clarity 0. Otherwise the camera may deliver incomplete files.',
   heifSpace: 'HEIF is only possible with the colour space sRGB.',
   asJpeg: 'JPEG for this photo', allAsJpeg: 'JPEG for all', clarityZero: 'Clarity 0', useSrgb: 'Use sRGB',
-  developPhoto: 'Develop photo', developing: 'Developing…', developed: (file) => `${file} saved`, developFailed: 'Not saved',
-  applyTo: (count) => `Develop ${n(count, 'selected photo', 'selected photos')} like this…`, applyHint: 'Select more photos in the filmstrip to give them the same look',
-  batchTitle: (count) => `Develop ${n(count, 'photo', 'photos')}`, batchLead: 'All of them get this look. The camera develops them one after the other.',
+  developPhoto: 'Develop photo', developing: 'Developing…', developed: (file: string) => `${file} saved`, developFailed: 'Not saved',
+  applyTo: (count: number) => `Develop ${n(count, 'selected photo', 'selected photos')} like this…`, applyHint: 'Select more photos in the filmstrip to give them the same look',
+  batchTitle: (count: number) => `Develop ${n(count, 'photo', 'photos')}`, batchLead: 'All of them get this look. The camera develops them one after the other.',
   batchStart: 'Develop', batchRunning: 'Developing photos', batchNote: 'Please do not switch the camera off or unplug the cable.',
   batchCancelling: 'Completing the current photo…',
-  batchDone: (count) => `${n(count, 'photo', 'photos')} developed`, batchFailed: (count) => `${count} not developed`, batchLeft: (count) => `${count} left out`,
+  batchDone: (count: number) => `${n(count, 'photo', 'photos')} developed`, batchFailed: (count: number) => `${count} not developed`, batchLeft: (count: number) => `${count} left out`,
   showFolder: 'Show folder', slotHalted: 'Nothing more was sent after that.',
   chipLook: 'Look changed', chipDone: 'Developed', chipFail: 'Failed',
   close: 'Back',
   libraryLead: 'Ready-made looks as a starting point. Try one on a photo, adjust it, save it.',
   myLooks: 'My looks', recipes: 'Recipes', noLooks: 'No looks of your own yet. Save one in the photo lab with “Save look…” or here from a recipe.',
   allTags: 'All', noRecipes: 'No recipe matches this filter.',
-  importLooks: 'Import…', exportLooks: 'Export…', imported: (count) => (count ? `${n(count, 'look', 'looks')} imported` : 'All looks were already there'), importFailed: 'This file does not contain valid looks.', exported: 'Looks exported',
+  importLooks: 'Import…', exportLooks: 'Export…', imported: (count: number) => (count ? `${n(count, 'look', 'looks')} imported` : 'All looks were already there'), importFailed: 'This file does not contain valid looks.', exported: 'Looks exported',
   tryOn: 'Try on this photo', tryOnHint: 'Open a card or folder with RAW files first', addToMine: 'Save to my looks', sendToCamera: 'Send to camera…',
   comingSoon: '“Send to camera” is coming soon: it needs a separate safety review.',
   rename: 'Rename…', renameTitle: 'Rename look', deleteLook: 'Delete', deleteLookSure: 'Really delete?',
@@ -209,6 +211,6 @@ export const en = {
   tags: {
     portrait: 'Portrait', street: 'Street', landscape: 'Landscape', night: 'Night', warm: 'Warm', cool: 'Cool', muted: 'Muted', punchy: 'Punchy', soft: 'Soft',
     cinematic: 'Cinematic', travel: 'Travel', everyday: 'Everyday', summer: 'Summer', overcast: 'Overcast', bw: 'Black and white',
-  },
+  } as Record<string, string>,
   kDevelop: 'Develop in the camera', kLibrary: 'Recipe library', kBefore: 'Show before (photo lab, hold)',
 };

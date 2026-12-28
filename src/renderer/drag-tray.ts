@@ -1,15 +1,20 @@
 // The handle for dragging photos out of the app, into a browser or the Finder. The main process picks the files.
 import { h, icon, openDialog } from './dom.js';
 import { t } from './i18n.js';
+import type { PagePhoto } from './state.js';
 
 const { ft } = window;
 /** What will be dragged of a photo: the newest developed picture, else the HIF or JPEG, else the video. */
-const hasPicture = (photo) => Boolean(photo.versions.length || photo.image || photo.video);
-let notify = () => {};
-export const initTray = (toast) => { notify = toast; };
+const hasPicture = (photo: PagePhoto) => Boolean(photo.versions.length || photo.image || photo.video);
+/** Shows a short message. @param kind class of the message */
+export type Toast = (text: string, kind?: string, duration?: number) => void;
+let notify: Toast = () => {};
+export const initTray = (toast: Toast) => { notify = toast; };
 
-/** @param {() => object[]} photosOf the photos the handle stands for right now */
-export function createTray(photosOf) {
+export type Tray = ReturnType<typeof createTray>;
+
+/** @param photosOf the photos the handle stands for right now */
+export function createTray(photosOf: () => PagePhoto[]) {
   const raw = h('input', { type: 'checkbox', onchange: () => update() });
   const title = h('strong');
   const line = h('span.dim');
@@ -43,7 +48,7 @@ export function createTray(photosOf) {
 
 /** A click instead of dragging: people who have never done this need to hear how it works. */
 function explain() {
-  const dialog = h('dialog.sheet.explain', null,
+  const dialog: HTMLDialogElement = h('dialog.sheet.explain', null,
     h('header', null, h('h2', null, t('shareTitle'))),
     h('div.sheet-body', null, h('ol', null, t('shareSteps').map((step) => h('li', null, step))), h('p.note', null, t('shareNote'))),
     h('footer', null, h('button', { onclick: () => ft.openGooglePhotos() }, icon('cloud'), t('openGoogle')), h('button.primary', { onclick: () => dialog.close() }, t('gotIt'))));

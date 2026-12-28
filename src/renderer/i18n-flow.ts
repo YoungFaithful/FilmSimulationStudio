@@ -1,8 +1,9 @@
-// Strings of the areas, the selection, dragging, the first start and the settings; part of the dictionaries in i18n.js.
+// Strings of the areas, the selection, dragging, the first start and the settings; part of the dictionaries in i18n.ts.
+import type { SaveErrorCode } from '../shared/types.js';
 
-const n = (count, one, many) => (count === 1 ? `1 ${one}` : `${count} ${many}`);
+const n = (count: number, one: string, many: string) => (count === 1 ? `1 ${one}` : `${count} ${many}`);
 
-export const de = {
+export const de: typeof en = {
   // Areas
   areaSelect: 'Auswählen', areaLab: 'Fotolabor', settingsTitle: 'Einstellungen', helpButton: 'Hilfe', tourAgain: 'Kurze Einführung', moreActions: 'Außerdem',
   single: 'Einzelbild', previous: 'Vorheriges Foto', next: 'Nächstes Foto', zoomIn: 'Vergrößern', zoomOut: 'Verkleinern', zoomToggleHint: 'Zwischen ganzem Foto und 100 % wechseln',
@@ -69,15 +70,15 @@ export const en = {
   selectHint: 'To select, click the circle on a photo. Several: ⌘-click, range: ⇧-click.',
   selectAll: 'Select all', selectNone: 'Clear', selectPhoto: 'Select photo', doSelect: 'Select', isSelected: 'Selected', more: 'More',
   doKeep: 'Keep', doReject: 'Reject', takeRawHint: 'Back up the RAW file too',
-  developThis: 'Develop this photo', developThese: (count) => `Develop these ${count} photos`,
+  developThis: 'Develop this photo', developThese: (count: number) => `Develop these ${count} photos`,
   finishHint: 'Back up kept photos, then delete rejected ones from the card',
-  keptDeveloped: (count) => `${n(count, 'rejected photo', 'rejected photos')} with developed pictures: a verified copy is always kept for 30 days.`,
-  trayTitle: (count) => (count ? `Drag out ${n(count, 'picture', 'pictures')}` : 'Nothing to drag out'),
-  trayLine: 'to Google Photos or the Finder', trayDeveloped: 'developed version where there is one', trayLeftOut: (count) => `${count} only as RAW, left out`,
+  keptDeveloped: (count: number) => `${n(count, 'rejected photo', 'rejected photos')} with developed pictures: a verified copy is always kept for 30 days.`,
+  trayTitle: (count: number) => (count ? `Drag out ${n(count, 'picture', 'pictures')}` : 'Nothing to drag out'),
+  trayLine: 'to Google Photos or the Finder', trayDeveloped: 'developed version where there is one', trayLeftOut: (count: number) => `${count} only as RAW, left out`,
   trayHint: 'Hold the mouse button and drag into the browser window. Click to see how it works.',
   trayRaw: 'with RAW', trayRawHint: 'Drag the RAW files along',
   trayNothing: 'These photos only exist as RAW. Develop them first or tick “with RAW”.',
-  trayMissing: (count) => `${n(count, 'file is', 'files are')} no longer there`, trayDragging: (count) => `Dragging ${n(count, 'file', 'files')}`,
+  trayMissing: (count: number) => `${n(count, 'file is', 'files are')} no longer there`, trayDragging: (count: number) => `Dragging ${n(count, 'file', 'files')}`,
   shareTitle: 'Drag photos into Google Photos',
   shareSteps: ['Open Google Photos in your browser and place its window next to this one.', 'Select photos here.', 'Hold the mouse button on “Drag out pictures”, move onto the Google Photos page and let go.'],
   shareNote: 'The newest developed picture is dragged, otherwise the HIF or JPEG. The app only reads the files. If Google Photos does not accept .HIF files, develop as JPEG or use the upload folder under “Back up and clear”.',
@@ -98,19 +99,19 @@ export const en = {
   tour_backup: 'Back up and clear', tour_backupText: 'Copies kept photos to the computer. Only rejected photos are deleted, and only after you confirm.',
   labEmpty: 'No photos open yet', labEmptyText: 'Please open a memory card or a folder with RAW files first.', backToSelect: 'Go to Select',
   noRawSelected: 'None of the selected photos has a RAW file. Only RAW files can be developed.',
-  labWithoutRaw: (count) => `${n(count, 'photo', 'photos')} without a RAW file left out`,
-  scopeYours: (count) => `Your selection (${count})`, scopeAll: (count) => `All (${count})`, checkAgain: 'Check again',
+  labWithoutRaw: (count: number) => `${n(count, 'photo', 'photos')} without a RAW file left out`,
+  scopeYours: (count: number) => `Your selection (${count})`, scopeAll: (count: number) => `All (${count})`, checkAgain: 'Check again',
   recipesHint: 'Show or hide the recipe list', hideRecipes: 'Hide the recipe list', filterRecipes: 'Filter recipes', allLooks: 'All looks', previousRecipe: 'Previous recipe', nextRecipe: 'Next recipe',
   recipeListHint: 'One click tries the recipe on this photo.', openLibrary: 'Full library',
-  lookCopied: 'Look copied', lookPasted: (count) => `Look applied to ${n(count, 'photo', 'photos')}`,
+  lookCopied: 'Look copied', lookPasted: (count: number) => `Look applied to ${n(count, 'photo', 'photos')}`,
   original: 'Original', developedVersion: 'Developed', besideOriginal: 'Next to the original', inFolder: 'On the computer',
   savedBeside: 'It is next to the original.', savedInFolder: 'It is in the “Developed” folder on the computer.', showFile: 'Show in Finder', continueEditing: 'Keep editing',
-  fallbackNote: (why) => `Not saved next to the original: ${why}.`,
+  fallbackNote: (why: string) => `Not saved next to the original: ${why}.`,
   fallback: {
     name: 'the file name does not come from a camera', outside: 'the folder of the original is not part of the open source', changed: 'the original was changed or removed meanwhile',
     readOnly: 'the card is write-protected', space: 'there is too little space on the card', failed: 'writing to the card failed', busy: 'files are being backed up right now',
-  },
-  batchBeside: (count) => `${count} saved next to the original`,
-  batchFallback: (count, why) => `${count} saved in the “Developed” folder on the computer instead of next to the original: ${why}.`,
+  } satisfies Record<SaveErrorCode, string>,
+  batchBeside: (count: number) => `${count} saved next to the original`,
+  batchFallback: (count: number, why: string) => `${count} saved in the “Developed” folder on the computer instead of next to the original: ${why}.`,
   kTick: 'Select photo', kSelect: 'Select several', kRange: 'Select a range', kSelectAll: 'Select all / clear', kRecipes: 'Recipe list, step through recipes (photo lab)',
 };

@@ -1,22 +1,21 @@
 // The narrow list beside the picture in the photo lab: one click tries a look on the photo. The full library is elsewhere.
+import type { Look } from '../core/look.mjs';
+import type { Recipe, SavedLook } from '../shared/types.js';
 import { h, icon } from './dom.js';
 import { canister, filmLabel } from './films.js';
 import { t } from './i18n.js';
-import { lookOf } from './look-text.js';
+import { lookOf, type LibraryEntry } from './look-text.js';
 
 const ALL = '';
 const OWN = 'own';
 
-/**
- * @param {object} options
- * @param {(look: object, name: string) => void} options.onPick
- * @param {() => void} options.onLibrary @param {() => void} options.onClose
- * @returns {{ element: Element, setEntries: (looks: object[], recipes: object[]) => void, setActive: (name: string, isPossible: boolean) => void, step: (delta: number) => void }}
- */
-export function createRecipeList({ onPick, onLibrary, onClose }) {
-  let looks = [];
-  let recipes = [];
-  let shown = [];
+interface RowButton extends HTMLButtonElement { entry: LibraryEntry }
+export type RecipeList = ReturnType<typeof createRecipeList>;
+
+export function createRecipeList({ onPick, onLibrary, onClose }: { onPick: (look: Look, name: string) => void; onLibrary: () => void; onClose: () => void }) {
+  let looks: SavedLook[] = [];
+  let recipes: Recipe[] = [];
+  let shown: LibraryEntry[] = [];
   let active = '';
   let isPossible = false;
   const filter = h('select', { aria: t('filterRecipes'), title: t('filterRecipes'), onchange: () => { filter.blur(); draw(); } });
@@ -29,9 +28,9 @@ export function createRecipeList({ onPick, onLibrary, onClose }) {
     list,
     h('footer', null, h('p.note', null, t('recipeListHint')), h('button', { onclick: onLibrary }, icon('film'), t('openLibrary'))));
 
-  const tagName = (name) => t('tags')[name] || name;
+  const tagName = (name: string) => t('tags')[name] || name;
 
-  function setEntries(ownLooks, allRecipes) {
+  function setEntries(ownLooks: SavedLook[], allRecipes: Recipe[]) {
     looks = ownLooks;
     recipes = allRecipes;
     const before = filter.value;
@@ -47,27 +46,27 @@ export function createRecipeList({ onPick, onLibrary, onClose }) {
     const own = tag === ALL || tag === OWN ? looks : [];
     const others = tag === OWN ? [] : recipes.filter((r) => !tag || r.tags.includes(tag));
     shown = [...own, ...others];
-    const part = (title, entries) => entries.length > 0 && [h('h3', null, t(title)), entries.map(row)];
-    list.replaceChildren(...[part('myLooks', own), part('recipes', others)].filter(Boolean).flat(2));
+    const part = (title: 'myLooks' | 'recipes', entries: LibraryEntry[]) => entries.length > 0 && [h('h3', null, t(title)), entries.map(row)];
+    list.replaceChildren(...[part('myLooks', own), part('recipes', others)].filter(Boolean).flat(2) as Element[]);
     if (!shown.length) list.append(h('p.note', null, t(tag === OWN ? 'noLooks' : 'noRecipes')));
     mark();
   }
 
-  function row(entry) {
+  function row(entry: LibraryEntry) {
     const look = lookOf(entry);
     const button = h('button.recipe-row', { onclick: () => pick(entry), title: entry.name }, canister(look.film || null),
-      h('span', null, h('strong', null, entry.name), h('span.dim', null, look.film ? filmLabel(look.film) : '')));
+      h('span', null, h('strong', null, entry.name), h('span.dim', null, look.film ? filmLabel(look.film) : ''))) as RowButton;
     button.entry = entry;
     return button;
   }
 
-  function pick(entry) {
+  function pick(entry: LibraryEntry) {
     active = entry.name;
     mark();
     onPick(lookOf(entry), entry.name);
   }
 
-  function step(delta) {
+  function step(delta: number) {
     if (!shown.length || !isPossible) return;
     const index = shown.findIndex((entry) => entry.name === active);
     const next = index < 0 ? (delta > 0 ? 0 : shown.length - 1) : index + delta;
@@ -76,7 +75,7 @@ export function createRecipeList({ onPick, onLibrary, onClose }) {
 
   function mark() {
     const index = shown.findIndex((entry) => entry.name === active);
-    for (const button of list.querySelectorAll('.recipe-row')) {
+    for (const button of list.querySelectorAll<RowButton>('.recipe-row')) {
       const isActive = index >= 0 && button.entry === shown[index];
       button.classList.toggle('active', isActive);
       button.ariaPressed = String(isActive);
@@ -89,7 +88,7 @@ export function createRecipeList({ onPick, onLibrary, onClose }) {
 
   return {
     element, setEntries, step,
-    setActive(name, possible) {
+    setActive(name: string, possible: boolean) {
       if (name === active && possible === isPossible) return;
       active = name;
       isPossible = possible;

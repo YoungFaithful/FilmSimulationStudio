@@ -15,7 +15,7 @@ export function toggleHelp() {
   const key = t('key');
   const mac = state.env.platform === 'darwin';
   const mod = mac ? '⌘' : key.ctrl;
-  const table = (title, rows) => h('section', null, h('h3', null, title),
+  const table = (title: string, rows: [keys: string[], label: string][]) => h('section', null, h('h3', null, title),
     h('dl', null, rows.map(([keys, label]) => [
       h('dt', null, keys.map((k) => h('kbd', null, k))), h('dd', null, label)])));
   dialog.replaceChildren(

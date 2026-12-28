@@ -1,23 +1,26 @@
 // The bar below the grid and the single photo: what is selected, what to do with it, and the next step at the right.
+import type { CommandName, MenuEntry } from '../shared/ipc.js';
 import { isPossible, popupMenu, run, syncMenu } from './commands.js';
-import { h, icon } from './dom.js';
+import { h, icon, type Child } from './dom.js';
 import { createTray } from './drag-tray.js';
 import { t } from './i18n.js';
-import { hasStep, isSelected, markOf, on, selectedPhotos, state } from './state.js';
+import { hasStep, isSelected, markOf, on, selectedPhotos, state, type PagePhoto } from './state.js';
 
-export const PHOTO_MENU = [
+export const PHOTO_MENU: MenuEntry[] = [
   'single', 'toggleSelect', '-', 'keep', 'reject', 'clearMarks', 'takeRaw', '-', 'develop', 'pasteLook', '-', 'shift', 'reveal', '-', 'selectAll', 'selectNone',
 ];
 
-/** A button that runs a command. The key is only a hint. */
-export function commandButton(name, tag, content, hint, key) {
-  const button = h(`button${tag}`, { onclick: () => run(name), title: key ? `${hint} (${key})` : hint }, content);
+export interface CommandButton extends HTMLButtonElement { action: CommandName }
+
+/** A button that runs a command. The key is only a hint. @param tag classes */
+export function commandButton(name: CommandName, tag: '' | `.${string}`, content: Child, hint: string, key?: string) {
+  const button = h(`button${tag}`, { onclick: () => run(name), title: key ? `${hint} (${key})` : hint }, content) as CommandButton;
   button.action = name; // 'command' is taken by HTML
   return button;
 }
 
 export function initActionBar() {
-  const bar = document.getElementById('actionbar');
+  const bar = document.getElementById('actionbar')!;
   const count = h('strong.selected-count');
   const hint = h('span.dim.select-hint', null, t('selectHint'));
   const all = commandButton('selectAll', '', t('selectAll'), t('selectAll'), '⌘A');
@@ -30,7 +33,7 @@ export function initActionBar() {
   const keep = commandButton('keep', '.big.mark-keep', [icon('keep'), t('doKeep')], t('kKeep'), 'P');
   const raw = commandButton('takeRaw', '.mark-raw', 'RAW', t('takeRawHint'), 'F');
   const more = h('button.icon-only', { title: t('more'), aria: t('more'), onclick: () => popupMenu(PHOTO_MENU, null) }, icon('more'));
-  const tray = createTray(() => (state.selection.size ? selectedPhotos() : [state.current].filter(Boolean)));
+  const tray = createTray(() => (state.selection.size ? selectedPhotos() : [state.current].filter(Boolean) as PagePhoto[]));
   const finish = commandButton('finish', '.big', [icon('disk'), t('finish')], t('finishHint'), '⌘↩');
   const develop = commandButton('develop', '.big', h('span'), t('developKey'), 'D');
   const buttons = [all, none, tick, previous, next, reject, keep, raw, finish, develop];
@@ -49,12 +52,12 @@ export function initActionBar() {
     all.hidden = isSingle;
     if (isSingle && state.current) {
       tick.classList.toggle('active', isSelected(state.current));
-      tick.lastChild.textContent = t(isSelected(state.current) ? 'isSelected' : 'doSelect');
+      tick.lastChild!.textContent = t(isSelected(state.current) ? 'isSelected' : 'doSelect');
     }
     for (const button of [previous, next]) button.hidden = !isSingle;
     for (const button of [reject, keep, raw]) button.hidden = !hasStep('cull');
-    const about = isSingle || !selected ? [state.current].filter(Boolean) : selectedPhotos();
-    const every = (flag) => about.length > 0 && about.every((photo) => markOf(photo)[flag]);
+    const about = isSingle || !selected ? [state.current].filter(Boolean) as PagePhoto[] : selectedPhotos();
+    const every = (flag: 'reject' | 'keep' | 'raw') => about.length > 0 && about.every((photo) => markOf(photo)[flag]);
     reject.classList.toggle('active', every('reject'));
     keep.classList.toggle('active', every('keep'));
     raw.classList.toggle('active', every('raw'));
@@ -62,13 +65,13 @@ export function initActionBar() {
     tray.update();
     finish.hidden = !hasStep('backup');
     develop.hidden = !hasStep('develop');
-    develop.lastChild.textContent = selected > 1 ? t('developThese', selected) : t('developThis');
+    develop.lastChild!.textContent = selected > 1 ? t('developThese', selected) : t('developThis');
     develop.classList.toggle('primary', hasStep('develop'));
     finish.classList.toggle('primary', !hasStep('develop'));
     for (const button of buttons) button.disabled = !isPossible(button.action);
     more.disabled = !state.current;
     syncMenu();
   }
-  for (const event of ['photos', 'view', 'marks', 'selection', 'current', 'mode', 'versions', 'settings']) on(event, draw);
+  for (const event of ['photos', 'view', 'marks', 'selection', 'current', 'mode', 'versions', 'settings'] as const) on(event, draw);
   return draw;
 }

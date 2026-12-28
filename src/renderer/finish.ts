@@ -1,25 +1,26 @@
 // The "Finish…" dialog: summary, progress and result. Nothing is copied or deleted before it is confirmed here
 // (and, for deletions, once more in the system dialog shown by the main process).
-import { h, icon } from './dom.js';
+import type { DestSummary, FolderSetting, PlanOptionName, PlanOptions, PlanPreview, Progress, RunOutcome, RunResult } from '../shared/types.js';
+import { h, icon, type Child } from './dom.js';
 import { formatBytes } from './format.js';
 import { problemText, t } from './i18n.js';
 import { hasStep, markOf, state } from './state.js';
 
 const dialog = h('dialog.sheet.finish');
-let options = {};
-let summary = null;
+let options: PlanOptions = {};
+let summary: PlanPreview | null = null;
 let request = 0;
 let busy = false;
-let goButton = null;
-let onFinished = () => {};
+let goButton: HTMLButtonElement | null = null;
+let onFinished: (outcome: { ejected: boolean }) => void = () => {};
 
-/** @param {(outcome: { ejected: boolean }) => void} finished called after a run once the result is closed */
-export function initFinish(finished) {
+/** @param finished called after a run once the result is closed */
+export function initFinish(finished: typeof onFinished) {
   onFinished = finished;
   document.body.append(dialog);
   dialog.addEventListener('cancel', (event) => {
     event.preventDefault();
-    if (!busy) dialog.querySelector('footer .primary').click();
+    if (!busy) dialog.querySelector<HTMLElement>('footer .primary')!.click();
   });
   document.addEventListener('keydown', (event) => {
     if (busy && event.key === 'Escape') event.preventDefault();
@@ -42,14 +43,14 @@ export function openFinish() {
   summary = null;
   renderSummary();
   dialog.showModal();
-  dialog.querySelector('footer .primary').focus(); // showModal() would pick the first checkbox
+  dialog.querySelector<HTMLElement>('footer .primary')!.focus(); // showModal() would pick the first checkbox
   refresh();
 }
 
 async function refresh(note = '') {
   const own = ++request;
   dialog.classList.add('calculating');
-  goButton.disabled = true;
+  goButton!.disabled = true;
   const next = await window.ft.previewPlan(options).catch(() => null);
   if (own !== request) return;
   dialog.classList.remove('calculating');
@@ -57,7 +58,7 @@ async function refresh(note = '') {
   renderSummary(next ? note : t('planFailed'));
 }
 
-function setOption(name, value) {
+function setOption(name: PlanOptionName, value: boolean) {
   options = { ...options, [name]: value };
   if (name !== 'del' && name !== 'delUnmarkedRaw') {
     const { del, delUnmarkedRaw, ...chosen } = options;
@@ -68,13 +69,13 @@ function setOption(name, value) {
   refresh();
 }
 
-function check(name, label, className = '') {
+function check(name: PlanOptionName, label: string, className: '' | `.${string}` = '') {
   const input = h('input', { type: 'checkbox', checked: Boolean(options[name]), onchange: (e) => setOption(name, e.target.checked) });
   input.dataset.option = name;
   return h(`label.check${className}`, null, input, h('span', null, label));
 }
 
-const counts = (s) => [
+const counts = (s: DestSummary) => [
   s.images && `${s.images} ${imageWord()}`,
   s.raws && `${s.raws} RAF`,
   s.videos && t('videoCount', s.videos),
@@ -82,29 +83,29 @@ const counts = (s) => [
 
 /** HIF, JPEG or both, depending on what the source contains. */
 function imageWord() {
-  const types = new Set(state.photos.flatMap((p) => [p.image, ...p.versions.map((v) => v.name.split('.').pop().toUpperCase())]).filter(Boolean));
+  const types = new Set(state.photos.flatMap((p) => [p.image, ...p.versions.map((v) => v.name.split('.').pop()!.toUpperCase())]).filter(Boolean));
   const jpeg = types.has('JPG') || types.has('JPEG');
   const heif = [...types].find((ext) => ext !== 'JPG' && ext !== 'JPEG');
   return [heif, jpeg && 'JPEG'].filter(Boolean).join('/');
 }
 
-const warning = (text) => h('p.warning', null, icon('warn'), text);
+const warning = (text: string) => h('p.warning', null, icon('warn'), text);
 
-function folderRow(setting, info) {
+function folderRow(setting: FolderSetting, info?: DestSummary) {
   const path = info?.dir || state.settings[setting];
   return h('div.folder', null,
     h('span.path', { title: path }, shortPath(path)),
-    info && Number.isFinite(info.freeBytes) && h('span.free', null, t('free', formatBytes(info.freeBytes))),
+    info && Number.isFinite(info.freeBytes) && h('span.free', null, t('free', formatBytes(info.freeBytes!))),
     h('button.link', { onclick: () => changeFolder(setting) }, t('change')));
 }
 
 /** Shows the end of long paths, which is the part that differs. */
-export function shortPath(path) {
+export function shortPath(path: string) {
   const parts = path.split(/[\\/]/).filter(Boolean);
   return parts.length > 4 ? `…/${parts.slice(-3).join('/')}` : path;
 }
 
-export async function changeFolder(setting) {
+export async function changeFolder(setting: FolderSetting) {
   const chosen = await window.ft.chooseFolder(t('chooseDirTitle', t(setting)), state.settings[setting]);
   if (!chosen) return false;
   Object.assign(state.settings, await window.ft.setSettings({ [setting]: chosen }));
@@ -113,14 +114,14 @@ export async function changeFolder(setting) {
 }
 
 /** One part of the run with its switch; numbers and body are only shown while it is on. */
-function step(name, title, className, numbers, body) {
+function step(name: PlanOptionName, title: string, className: '' | `.${string}`, numbers: Child, body: Child) {
   const on = options[name];
   return h(`section.step${className}${on ? '' : '.off'}`, null,
     h('div.step-head', null, check(name, title, '.step-check'), on && numbers && h('div.step-numbers', null, numbers)),
     on && h('div.step-body', null, body));
 }
 
-function copyStep(name, title, setting, extras = []) {
+function copyStep(name: 'backup' | 'upload', title: string, setting: FolderSetting, extras: Child[] = []) {
   const info = summary?.[name];
   return step(name, title, '', info && [
     info.files ? h('strong', null, `${counts(info)} · ${formatBytes(info.bytes)}`) : h('span.dim', null, t('nothingToCopy')),
@@ -134,42 +135,45 @@ function deleteStep() {
     del && (del.files ? h('strong', null, t('delSummary', del.files, del.photos, formatBytes(del.bytes))) : h('span.dim', null, t('delNothing'))),
     [
       check('keepRejects', t('keepRejects')),
-      !options.keepRejects && summary?.keptDeveloped > 0 && h('p.note', null, t('keptDeveloped', summary.keptDeveloped)),
-      (options.keepRejects || summary?.keptDeveloped > 0) && del?.files > 0 && folderRow('rejectsDir', summary.rejects),
+      !options.keepRejects && summary?.keptDeveloped! > 0 && h('p.note', null, t('keptDeveloped', summary!.keptDeveloped)),
+      (options.keepRejects || summary?.keptDeveloped! > 0) && del?.files! > 0 && folderRow('rejectsDir', summary!.rejects),
       check('delUnmarkedRaw', t('delUnmarkedRaw')),
       h('p.note', null, t('delNote')),
     ]);
 }
 
 function renderSummary(note = '') {
-  const focused = document.activeElement?.dataset?.option;
-  const jobs = summary ? ['backup', 'upload', 'rejects'].reduce((n, k) => n + (summary[k].files), 0) : 0;
+  const focused = (document.activeElement as HTMLElement | null)?.dataset?.option;
+  const jobs = summary ? (['backup', 'upload', 'rejects'] as const).reduce((n, k) => n + (summary![k].files), 0) : 0;
   const deletes = (options.del && summary?.del.files) || 0;
   const hasVideo = state.photos.some((p) => p.video);
   const cancel = h('button.primary', { onclick: () => dialog.close() }, t('cancel'));
   const label = deletes ? t(jobs ? 'goCopyDelete' : 'goDelete') : t('goCopy');
   goButton = h(`button${deletes ? '.danger' : ''}`, { onclick: run, disabled: !summary || summary.blocked || (!jobs && !deletes) }, label);
   dialog.replaceChildren(
-    h('header', null, h('h2', null, t('finishTitle')), h('p.dim', null, t('finishLead', state.source.name), ' · ', t('photos', state.photos.length))),
+    h('header', null, h('h2', null, t('finishTitle')), h('p.dim', null, t('finishLead', state.source!.name), ' · ', t('photos', state.photos.length))),
     h('div.sheet-body', null,
       note && warning(note),
-      summary?.shifted.photos > 0 && h('p.shift-line', null, icon('clock'), t('shiftSummary', summary.shifted.photos)),
-      summary?.shifted.outdated > 0 && h('p.shift-line', null, icon('clock'), t('shiftOutdated', summary.shifted.outdated)),
+      summary?.shifted.photos! > 0 && h('p.shift-line', null, icon('clock'), t('shiftSummary', summary!.shifted.photos)),
+      summary?.shifted.outdated! > 0 && h('p.shift-line', null, icon('clock'), t('shiftOutdated', summary!.shifted.outdated)),
       copyStep('backup', t('stepBackup'), 'backupDir', [hasVideo && check('backupVideos', t('includeVideos'))]),
       hasStep('share') && copyStep('upload', t('stepUpload'), 'uploadDir', [hasVideo && check('uploadVideos', t('includeVideos')), check('uploadAsHeic', t('asHeic'))]),
       deleteStep(),
       summary?.warnings.map((w) => warning(problemText(w)))),
     h('footer', null, h('p.note', null, summary ? t('hiddenNote') : note ? '' : t('calculating')), goButton, cancel));
-  const again = focused && dialog.querySelector(`[data-option="${focused}"]`);
+  const again = focused && dialog.querySelector<HTMLElement>(`[data-option="${focused}"]`);
   (again || cancel).focus();
 }
+
+/** What the main process answered, or that the call failed. */
+type Outcome = RunOutcome & { error?: never } | { error: Error; status?: never };
 
 async function run() {
   busy = true;
   request++;
-  dialog.querySelectorAll('button, input').forEach((el) => (el.disabled = true));
+  dialog.querySelectorAll<HTMLButtonElement | HTMLInputElement>('button, input').forEach((el) => (el.disabled = true));
   const stop = window.ft.on('progress', renderProgress);
-  const outcome = await window.ft.runPlan(options).catch((error) => ({ error }));
+  const outcome: Outcome = await window.ft.runPlan(options).catch((error: Error) => ({ error }));
   stop();
   busy = false;
   progressView = null;
@@ -178,15 +182,15 @@ async function run() {
   renderResult(outcome);
 }
 
-let progressView = null;
+let progressView: { bar: HTMLProgressElement; heading: HTMLElement; detail: HTMLElement; file: HTMLElement } | null = null;
 
-function renderProgress(p) {
+function renderProgress(p: Progress) {
   if (!progressView) {
     const bar = h('progress', { max: 1, value: 0 });
     const heading = h('h2');
     const detail = h('p.dim');
     const file = h('p.file');
-    const cancel = h('button', {
+    const cancel: HTMLButtonElement = h('button', {
       onclick: () => {
         cancel.disabled = true;
         cancel.textContent = t('cancelling');
@@ -207,18 +211,18 @@ function renderProgress(p) {
   progressView.file.textContent = p.file || '';
 }
 
-function renderResult({ result, error, saveError }) {
+function renderResult({ result, error, saveError }: { result?: RunResult; error?: Error; saveError?: string | undefined }) {
   const failed = result?.failed || [];
   const notDeleted = result?.deleteSkipped || [];
-  const wantedDelete = options.del && summary.del.files > 0;
+  const wantedDelete = options.del && summary!.del.files > 0;
   const heading = result?.aborted ? 'resultAborted' : error || saveError || failed.length || notDeleted.length ? 'resultFailed' : 'resultOk';
   const whyKept = result?.aborted ? 'resNotDeletedAborted' : wantedDelete && failed.length > 0 && 'resNotDeleted';
   const lines = [
     error && warning(error.message || t('unknownError')),
     saveError && warning(t('saveFailed', saveError)),
     result && h('p.result-line', null, icon('keep'), t('resCopied', result.copied)),
-    result?.skipped > 0 && h('p.result-line.dim', null, t('resSkipped', result.skipped)),
-    result?.deleted > 0 && h('p.result-line', null, icon('reject'), t('resDeleted', result.deleted)),
+    result?.skipped! > 0 && h('p.result-line.dim', null, t('resSkipped', result!.skipped)),
+    result?.deleted! > 0 && h('p.result-line', null, icon('reject'), t('resDeleted', result!.deleted)),
     failed.length > 0 && problemList(t('resFailed', failed.length), failed.map((f) => [f.path, f.error])),
     notDeleted.length > 0 && problemList(t('resDeleteSkipped', notDeleted.length), notDeleted.map((f) => [f.path, f.reason])),
     whyKept && h('p.note', null, t(whyKept)),
@@ -229,8 +233,8 @@ function renderResult({ result, error, saveError }) {
     dialog.close();
     onFinished({ ejected });
   };
-  const action = (label, fn) => h('button', { onclick: fn }, label);
-  const eject = action(t('eject'), async () => {
+  const action = (label: string, fn: () => unknown) => h('button', { onclick: fn }, label);
+  const eject: HTMLButtonElement = action(t('eject'), async () => {
     eject.disabled = true;
     try {
       await window.ft.eject();
@@ -241,7 +245,7 @@ function renderResult({ result, error, saveError }) {
       status.textContent = t('ejectFailed');
     }
   });
-  const uploaded = options.upload && summary.upload.files + summary.upload.skipped > 0;
+  const uploaded = options.upload && summary!.upload.files + summary!.upload.skipped > 0;
   const done = h('button.primary', { onclick: close }, t('done'));
   dialog.replaceChildren(
     h('header', null, h('h2', null, t(heading))),
@@ -249,12 +253,12 @@ function renderResult({ result, error, saveError }) {
       h('div.actions', null,
         uploaded && action(t('showUpload'), () => window.ft.reveal('upload')),
         uploaded && action(t('openGoogle'), () => window.ft.openGooglePhotos()),
-        state.source.card && eject)),
+        state.source!.card && eject)),
     h('footer', null, status, done));
   done.focus();
 }
 
-function problemList(title, rows) {
+function problemList(title: string, rows: [path: string, why: string][]) {
   return h('details.problems', { open: rows.length <= 5 },
     h('summary', null, icon('warn'), title),
     h('ul', null, rows.slice(0, 200).map(([path, why]) => h('li', null, h('span', null, String(path).split(/[\\/]/).pop()), h('span.dim', null, problemText(why))))));

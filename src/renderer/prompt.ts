@@ -1,14 +1,14 @@
 import { h, openDialog } from './dom.js';
 import { t } from './i18n.js';
 
-/** Asks for a name. @returns {Promise<string>} empty when cancelled */
-export function askName(title, initial = '') {
+/** Asks for a name. @returns empty when cancelled */
+export function askName(title: string, initial = ''): Promise<string> {
   const input = h('input', { type: 'text', value: initial, maxLength: 60, aria: t('lookName'), oninput: check });
   const ok = h('button.primary', { type: 'submit' }, t('save'));
   function check() {
     ok.disabled = !input.value.trim();
   }
-  const dialog = h('dialog.sheet.prompt', null,
+  const dialog: HTMLDialogElement = h('dialog.sheet.prompt', null,
     h('form', {
       onsubmit: (event) => {
         event.preventDefault();

@@ -1,13 +1,11 @@
+import type { Source } from '../shared/types.js';
 import { run } from './commands.js';
 import { h, icon } from './dom.js';
 import { t } from './i18n.js';
 
-const root = document.getElementById('welcome');
+const root = document.getElementById('welcome')!;
 
-/**
- * @param {{ sources: object[], status: string, openSource: (path: string) => void, pickFolder: () => void }} view
- */
-export function renderWelcome(view) {
+export function renderWelcome(view: { sources: Source[]; status: string; openSource: (path: string) => void; pickFolder: () => void }) {
   const { sources, status, openSource, pickFolder } = view;
   const cards = sources.filter((s) => s.isCard);
   const cardList = cards.length

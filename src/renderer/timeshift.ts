@@ -3,38 +3,38 @@
 import { h } from './dom.js';
 import { dayKey, formatMinute, shiftClock } from './format.js';
 import { t } from './i18n.js';
-import { changeShifts, isSelected, state } from './state.js';
+import { changeShifts, isSelected, state, type PagePhoto } from './state.js';
 
 const MAX_MINUTES = 14 * 24 * 60;
 const dialog = h('dialog.sheet.timeshift');
-let onChanged = () => {};
+let onChanged: (count: number, minutes: number) => void = () => {};
 let onFailed = () => {};
 
 /**
- * @param {(count: number, minutes: number) => void} changed called after a correction was applied
- * @param {() => void} failed called when it could not be applied
+ * @param changed called after a correction was applied
+ * @param failed called when it could not be applied
  */
-export function initTimeShift(changed, failed) {
+export function initTimeShift(changed: typeof onChanged, failed: () => void) {
   onChanged = changed;
   onFailed = failed;
   document.body.append(dialog);
 }
 
-const cameraTime = (photo) => shiftClock(photo.time, -photo.shiftMin);
+const cameraTime = (photo: PagePhoto) => shiftClock(photo.time, -photo.shiftMin);
 
 /** Neighbours of the photo without a pause longer than the group setting, within the same day. */
-function groupOf(photo) {
+function groupOf(photo: PagePhoto) {
   const { photos } = state;
   const gap = state.settings.groupGapMinutes * 60_000;
-  const joined = (a, b) => dayKey(a.time) === dayKey(b.time) && Math.abs(a.time - b.time) <= gap;
+  const joined = (a: PagePhoto, b: PagePhoto) => dayKey(a.time) === dayKey(b.time) && Math.abs(a.time - b.time) <= gap;
   let from = photos.indexOf(photo);
   let to = from;
-  while (from > 0 && joined(photos[from - 1], photos[from])) from--;
-  while (to < photos.length - 1 && joined(photos[to], photos[to + 1])) to++;
+  while (from > 0 && joined(photos[from - 1]!, photos[from]!)) from--;
+  while (to < photos.length - 1 && joined(photos[to]!, photos[to + 1]!)) to++;
   return photos.slice(from, to + 1);
 }
 
-function scopesFor(photo) {
+function scopesFor(photo: PagePhoto): [name: 'selection' | 'photo' | 'group' | 'day' | 'all', photos: PagePhoto[]][] {
   const selected = state.mode === 'grid' && state.selection.size > 0 ? state.photos.filter(isSelected) : null;
   return [
     selected ? ['selection', selected] : ['photo', [photo]],
@@ -48,7 +48,7 @@ export function openTimeShift() {
   const photo = state.current;
   if (!photo || dialog.open) return;
   const scopes = scopesFor(photo);
-  let photos = scopes[0][1];
+  let photos = scopes[0]![1];
   let minutes = commonShift(photos);
 
   const sign = h('button.sign', { type: 'button', onclick: () => set(-minutes || 0, !negative) });
@@ -65,18 +65,18 @@ export function openTimeShift() {
     draw();
   }
 
-  function set(value, isNegative = value < 0) {
+  function set(value: number, isNegative = value < 0) {
     minutes = Math.max(-MAX_MINUTES, Math.min(MAX_MINUTES, value));
     negative = isNegative;
-    hours.value = Math.floor(Math.abs(minutes) / 60);
-    mins.value = Math.abs(minutes) % 60;
+    hours.value = String(Math.floor(Math.abs(minutes) / 60));
+    mins.value = String(Math.abs(minutes) % 60);
     draw();
   }
 
   function draw() {
     sign.textContent = negative ? '−' : '+';
     const ordered = [...photos].sort((a, b) => cameraTime(a) - cameraTime(b));
-    const ends = ordered.length > 1 ? [ordered[0], ordered.at(-1)] : ordered;
+    const ends = ordered.length > 1 ? [ordered[0]!, ordered.at(-1)!] : ordered;
     preview.replaceChildren(
       h('span.dim', null), h('span.dim', null, t('shiftCamera')), h('span'), h('span.dim', null, t('shiftCorrected')),
       ...ends.flatMap((p) => [
@@ -87,7 +87,7 @@ export function openTimeShift() {
     reset.disabled = !photos.some((p) => p.shiftMin);
   }
 
-  async function finish(value) {
+  async function finish(value: number) {
     dialog.close();
     const changed = photos.filter((p) => p.shiftMin !== value);
     try {
@@ -126,7 +126,7 @@ export function openTimeShift() {
   hours.select();
 }
 
-const commonShift = (photos) => {
-  const first = photos[0].shiftMin;
+const commonShift = (photos: PagePhoto[]) => {
+  const first = photos[0]!.shiftMin;
   return photos.every((p) => p.shiftMin === first) ? first : 0;
 };

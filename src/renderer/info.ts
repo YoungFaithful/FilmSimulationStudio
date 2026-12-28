@@ -1,11 +1,14 @@
+import type { Meta } from '../shared/types.js';
 import { h } from './dom.js';
 import { formatAperture, formatBytes, formatComp, formatFocal, formatShutter, formatStamp, grainText, isSet, shiftClock } from './format.js';
 import { t, tv } from './i18n.js';
-import { isBackedUp, isStaged } from './state.js';
+import { isBackedUp, isStaged, type PagePhoto } from './state.js';
+
+type Row = [label: string, value: string | number | false | undefined];
 
 /** Content of the info panel for one photo. */
-export function infoPanel(photo, meta = {}) {
-  const signed = (v) => v !== undefined && `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)}`;
+export function infoPanel(photo: PagePhoto, meta: Meta = {}) {
+  const signed = (v: number | undefined) => v !== undefined && `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)}`;
   const camera = [meta.make && !String(meta.model).includes(meta.make) ? meta.make : '', meta.model].filter(Boolean).join(' ');
   const focal = meta.focal && meta.focal35 && meta.focal35 !== meta.focal
     ? `${formatFocal(meta.focal)} ${t('equiv', Math.round(meta.focal35))}` : formatFocal(meta.focal);
@@ -13,7 +16,7 @@ export function infoPanel(photo, meta = {}) {
     section(t('sLook'), [
       [t('iFilm'), meta.filmSim],
       [t('iDr'), meta.dynamicRange],
-      [t('iGrain'), isSet(meta.grain) && grainText(meta.grain)],
+      [t('iGrain'), isSet(meta.grain) && grainText(meta.grain!)],
       [t('iChrome'), isSet(meta.colorChrome) && tv(meta.colorChrome)],
       [t('iChromeBlue'), isSet(meta.colorChromeBlue) && tv(meta.colorChromeBlue)],
       [t('iHighlight'), signed(meta.highlight)],
@@ -30,22 +33,22 @@ export function infoPanel(photo, meta = {}) {
     ]),
     section(t('iCamera'), [
       ...(photo.shiftMin
-        ? [[t('iCameraTime'), formatStamp(shiftClock(photo.time, -photo.shiftMin))], [t('iCorrected'), formatStamp(photo.time)]]
-        : [[t('iTime'), formatStamp(photo.time)]]),
+        ? [[t('iCameraTime'), formatStamp(shiftClock(photo.time, -photo.shiftMin))], [t('iCorrected'), formatStamp(photo.time)]] as Row[]
+        : [[t('iTime'), formatStamp(photo.time)]] as Row[]),
       [t('iCamera'), camera],
       [t('iLens'), meta.lens],
       [t('iSize'), meta.width && `${meta.width} × ${meta.height}`],
-      [t('iRating'), meta.rating > 0 && '★'.repeat(Math.min(5, meta.rating))],
+      [t('iRating'), meta.rating! > 0 && '★'.repeat(Math.min(5, meta.rating!))],
     ]),
-    section(t('iFiles'), [...photo.files.map((f) => [f.name, formatBytes(f.size)]), ...photo.versions.filter((v) => v.place === 'folder').map((v) => [v.name, t('inFolder')])]),
+    section(t('iFiles'), [...photo.files.map((f) => [f.name, formatBytes(f.size)] as Row), ...photo.versions.filter((v) => v.place === 'folder').map((v) => [v.name, t('inFolder')] as Row)]),
     section(t('iHistory'), [
       [t('backedUp'), isBackedUp(photo) && '✓'],
       [t('staged'), isStaged(photo) && '✓'],
     ]),
-  ].filter(Boolean);
+  ].filter(Boolean) as HTMLElement[];
 }
 
-function section(title, rows) {
+function section(title: string, rows: Row[]) {
   const filled = rows.filter(([, value]) => value || value === 0);
   if (!filled.length) return null;
   return h('section', null,

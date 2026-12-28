@@ -1,23 +1,34 @@
 // The thumbnail tile shared by the grid and the filmstrip.
-import { h, icon } from './dom.js';
+import type { Mark } from '../shared/types.js';
+import { h, icon, type IconName } from './dom.js';
 import { formatShift } from './format.js';
 import { t } from './i18n.js';
-import { aspectOf, imageUrl, isBackedUp, isSelected, isStaged, markOf, state, typeLabel } from './state.js';
+import { aspectOf, imageUrl, isBackedUp, isSelected, isStaged, markOf, state, typeLabel, type PagePhoto } from './state.js';
 import { lookLabel } from './versions.js';
 
+/** The element of a photo with its parts. */
+export interface Tile extends HTMLDivElement {
+  photo: PagePhoto;
+  frame: HTMLDivElement;
+  marks: HTMLDivElement;
+  tick: HTMLButtonElement;
+  /** Only with a caption. */
+  badges?: HTMLSpanElement;
+}
+export type Status = [icon: IconName, text: string, count?: number];
+
 /** Icon and text for everything the app knows about a photo besides its marks. */
-export const statusOf = (photo) => [
+export const statusOf = (photo: PagePhoto) => [
   photo.versions.length > 0 && ['develop', `${t('chipDone')}: ${photo.versions.map((v) => lookLabel(v.look)).join(', ')}`, photo.versions.length],
   photo.shiftMin && ['clock', t('shifted', formatShift(photo.shiftMin))],
   isBackedUp(photo) && ['disk', t('backedUp')],
   isStaged(photo) && ['cloud', t('staged')],
-].filter(Boolean);
+].filter(Boolean) as Status[];
 
-/** @param {object} photo @param {{ caption: boolean }} options */
-export function createTile(photo, { caption }) {
+export function createTile(photo: PagePhoto, { caption }: { caption: boolean }): Tile {
   const img = h('img', { alt: '', draggable: false, decoding: 'async' });
   const frame = h('div.frame', null, img);
-  const tile = h('div.tile', null, h('div.pic', null, frame));
+  const tile = h('div.tile', null, h('div.pic', null, frame)) as Tile;
   tile.photo = photo;
   tile.frame = frame;
   img.addEventListener('load', () => {
@@ -41,7 +52,7 @@ export function createTile(photo, { caption }) {
   }
   tile.marks = h('div.marks');
   tile.tick = tickBox();
-  tile.firstChild.append(tile.marks, tile.tick);
+  (tile.firstChild as Element).append(tile.marks, tile.tick);
   fitFrame(tile);
   updateTile(tile);
   return tile;
@@ -50,17 +61,17 @@ export function createTile(photo, { caption }) {
 /** The checkbox on every photo, the obvious way to select it. */
 export const tickBox = () => h('button.tick', { title: t('selectPhoto'), aria: t('selectPhoto'), tabIndex: -1 }, h('i.box', null, icon('keep')));
 
-export function fitFrame(tile) {
+export function fitFrame(tile: Tile) {
   const aspect = aspectOf(tile.photo);
   tile.frame.style.aspectRatio = String(aspect);
   tile.frame.classList.toggle('tall', aspect < 1.5);
 }
 
-export function updateTile(tile) {
+export function updateTile(tile: Tile) {
   const { photo } = tile;
   const mark = markOf(photo);
   const src = imageUrl(photo, 'thumb');
-  const img = tile.frame.firstChild;
+  const img = tile.frame.firstChild as HTMLImageElement;
   if (img.getAttribute('src') !== src) {
     img.hidden = false;
     img.src = src;
@@ -77,17 +88,17 @@ export function updateTile(tile) {
     h('span.type', null, typeLabel(photo)));
 }
 
-export function markChips(mark) {
+export function markChips(mark: Mark) {
   return [
     mark.reject && h('span.chip.chip-reject', { title: t('rejected') }, icon('reject')),
     mark.keep && h('span.chip.chip-keep', { title: t('kept') }, icon('keep')),
     mark.raw && h('span.chip.chip-raw', { title: t('rawTaken') }, 'RAW'),
-  ].filter(Boolean);
+  ].filter(Boolean) as HTMLSpanElement[];
 }
 
 /** Stops loading an image that scrolled out of view, so visible ones are served first. */
-export function dropTile(tile) {
-  const img = tile.frame.firstChild;
+export function dropTile(tile: Tile) {
+  const img = tile.frame.firstChild as HTMLImageElement;
   if (!img.complete) img.removeAttribute('src');
   tile.remove();
 }

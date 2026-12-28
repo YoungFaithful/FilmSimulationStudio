@@ -1,8 +1,16 @@
 // UI strings. Values are strings or functions; both languages define the same keys.
 import * as develop from './i18n-develop.js';
 import * as flow from './i18n-flow.js';
+import type { Dest, PlanProblem } from '../shared/types.js';
 
-const de = {
+/** Every text of the interface. English is the reference, German must have the same ones. */
+export type Strings = typeof en;
+export type TextKey = keyof Strings;
+type TextArgs<Key extends TextKey> = Key extends TextKey ? Strings[Key] extends (...args: infer Args) => string ? Args : [] : never;
+/** What t() gives: a text, or for a few keys a list or group of texts. */
+type TextOf<Key extends TextKey> = Key extends TextKey ? Strings[Key] extends (...args: never) => infer Text ? Text : Strings[Key] : never;
+
+const de: Strings = {
   ...develop.de,
   ...flow.de,
   // Welcome
@@ -183,12 +191,12 @@ const en = {
   backupDirHint: 'All kept photos, sorted by date',
   uploadDirHint: 'Your browser uploads from this folder',
   chooseTitle: 'Choose a folder with photos',
-  chooseDirTitle: (name) => `Choose destination folder: ${name}`,
+  chooseDirTitle: (name: string) => `Choose destination folder: ${name}`,
   scanning: 'Looking for photos…',
   scanFailed: 'The folder could not be read.',
   sourceGone: 'The memory card was removed.',
-  photos: (n) => (n === 1 ? '1 photo' : `${n} photos`),
-  items: (n, total) => `${n} of ${total}`,
+  photos: (n: number) => (n === 1 ? '1 photo' : `${n} photos`),
+  items: (n: number, total: number) => `${n} of ${total}`,
   filterAll: 'All',
   filterOpen: 'Unreviewed',
   filterRejected: 'Rejected',
@@ -198,14 +206,14 @@ const en = {
   allFilms: 'Film simulation',
   thumbSize: 'Thumbnail size',
   gap: 'New group after',
-  gapMinutes: (n) => `${n < 60 ? `${n} min` : `${n / 60} h`} gap`,
+  gapMinutes: (n: number) => `${n < 60 ? `${n} min` : `${n / 60} h`} gap`,
   finish: 'Back up and clear…',
   closeSource: 'Change source',
   emptySource: 'There are no photos here.',
   emptyFilter: 'No photo matches this filter.',
   showAll: 'Show all',
-  selected: (n) => `${n} selected`,
-  readingMeta: (done, total) => `Capture data ${done} / ${total}`,
+  selected: (n: number) => `${n} selected`,
+  readingMeta: (done: number | string, total: number | string) => `Capture data ${done} / ${total}`,
   rejected: 'Rejected',
   kept: 'Kept',
   rawTaken: 'Take RAW',
@@ -216,7 +224,7 @@ const en = {
   undone: 'Undone',
   redone: 'Redone',
   nothingToUndo: 'Nothing to undo',
-  toastMany: (label, n) => `${label}: ${n} photos`,
+  toastMany: (label: string, n: number) => `${label}: ${n} photos`,
   backedUp: 'Already backed up',
   staged: 'Already staged for Google Photos',
   grid: 'Grid',
@@ -225,14 +233,14 @@ const en = {
   videoFailed: 'This video cannot be played here.',
   openPlayer: 'Open in default player',
   loadingFull: 'Loading full resolution',
-  zoomLabel: (percent, w, hgt) => `${percent}% · ${w} × ${hgt}`,
+  zoomLabel: (percent: number, w: number, hgt: number) => `${percent}% · ${w} × ${hgt}`,
   sLook: 'Look', iTime: 'Captured', iCamera: 'Camera', iLens: 'Lens', iFocal: 'Focal length', iAperture: 'Aperture',
   iShutter: 'Shutter speed', iIso: 'ISO', iComp: 'Exposure comp.', iWb: 'White balance',
   iFilm: 'Film simulation', iDr: 'Dynamic range', iGrain: 'Grain', iChrome: 'Color Chrome',
   iChromeBlue: 'Color Chrome FX Blue', iHighlight: 'Highlights', iShadow: 'Shadows', iDrive: 'Drive mode',
   iSize: 'Image size', iRating: 'Rating', iFiles: 'Files', iHistory: 'History', iExposure: 'Exposure',
   grain: 'Grain',
-  equiv: (mm) => `(${mm} mm equiv.)`,
+  equiv: (mm: number) => `(${mm} mm equiv.)`,
   // Capture time
   shiftTitle: 'Adjust capture time', shiftButton: 'Adjust capture time…',
   shiftLead: 'For when the camera clock was wrong.',
@@ -241,12 +249,12 @@ const en = {
   shiftCamera: 'Camera', shiftCorrected: 'Corrected', shiftReset: 'Reset', apply: 'Apply',
   scope_photo: 'This photo', scope_selection: 'Selection', scope_group: 'This group', scope_day: 'This day', scope_all: 'All photos',
   hours: 'Hours', minutes: 'Minutes',
-  shifted: (value) => `Time ${value}`,
-  shiftDone: (n, value) => `${value} · ${n === 1 ? '1 photo' : `${n} photos`}`,
+  shifted: (value: string) => `Time ${value}`,
+  shiftDone: (n: number, value: string) => `${value} · ${n === 1 ? '1 photo' : `${n} photos`}`,
   shiftCleared: 'Time correction removed',
   shiftFailed: 'The time could not be adjusted.',
-  shiftSummary: (n) => `Capture time corrected for ${n === 1 ? '1 photo' : `${n} photos`}. The copies get the new time.`,
-  shiftOutdated: (n) => `${n} ${n === 1 ? 'copy' : 'copies'} made earlier ${n === 1 ? 'keeps its' : 'keep their'} previous capture time.`,
+  shiftSummary: (n: number) => `Capture time corrected for ${n === 1 ? '1 photo' : `${n} photos`}. The copies get the new time.`,
+  shiftOutdated: (n: number) => `${n} ${n === 1 ? 'copy' : 'copies'} made earlier ${n === 1 ? 'keeps its' : 'keep their'} previous capture time.`,
   iCameraTime: 'Camera clock', iCorrected: 'Corrected', kShift: 'Adjust capture time',
   helpTitle: 'Keyboard shortcuts',
   helpBrowse: 'Browse', helpMark: 'Mark', helpView: 'View',
@@ -258,18 +266,18 @@ const en = {
   helpNote: 'Marks are stored in the app only. Nothing is deleted until you confirm it under “Back up and clear…”.',
   key: { shift: '⇧', delete: 'Delete', space: 'Space', enter: 'Enter', esc: 'Esc', ctrl: 'Ctrl', click: 'Click', pinch: 'Pinch', scroll: 'Scroll', home: 'Home', end: 'End' },
   finishTitle: 'Back up and clear the card',
-  finishLead: (name) => `From “${name}”`,
+  finishLead: (name: string) => `From “${name}”`,
   stepBackup: 'Backup', stepUpload: 'Google Photos',
   stepDelete: 'Permanently delete rejected photos',
   nothingToCopy: 'Nothing to copy',
-  skipped: (n) => `${n} already there`,
-  free: (size) => `${size} free`,
-  videoCount: (n) => (n === 1 ? '1 video' : `${n} videos`),
+  skipped: (n: number) => `${n} already there`,
+  free: (size: string) => `${size} free`,
+  videoCount: (n: number) => (n === 1 ? '1 video' : `${n} videos`),
   includeVideos: 'Include videos',
   asHeic: 'Name HIF copies .HEIC (Google Photos may not recognise .HIF)',
   keepRejects: 'Keep rejected photos on this computer for 30 days first',
   delUnmarkedRaw: 'Also delete RAW files that are not marked “Take RAW”',
-  delSummary: (files, photos, size) => `${files} ${files === 1 ? 'file' : 'files'} from ${photos} ${photos === 1 ? 'photo' : 'photos'} · ${size}`,
+  delSummary: (files: number, photos: number, size: string) => `${files} ${files === 1 ? 'file' : 'files'} from ${photos} ${photos === 1 ? 'photo' : 'photos'} · ${size}`,
   delNothing: 'No photos to delete',
   delNote: 'Files are deleted only after every copy has been verified. Deleting from the card cannot be undone.',
   hiddenNote: 'Applies to all photos of the source, including those hidden by the current filter.',
@@ -282,16 +290,16 @@ const en = {
   runningDelete: 'Deleting rejected photos',
   runningNote: 'Please do not remove the card.',
   cancelling: 'Cancelling…',
-  progress: (done, total) => `${done} of ${total}`,
+  progress: (done: number | string, total: number | string) => `${done} of ${total}`,
   resultOk: 'Done', resultFailed: 'Some files had problems', resultAborted: 'Cancelled',
-  resCopied: (n) => `${n} ${n === 1 ? 'file' : 'files'} copied and verified`,
-  resSkipped: (n) => `${n} already existed`,
-  resDeleted: (n) => `${n} ${n === 1 ? 'file' : 'files'} deleted from the source`,
-  resFailed: (n) => `${n} ${n === 1 ? 'error' : 'errors'}`,
+  resCopied: (n: number) => `${n} ${n === 1 ? 'file' : 'files'} copied and verified`,
+  resSkipped: (n: number) => `${n} already existed`,
+  resDeleted: (n: number) => `${n} ${n === 1 ? 'file' : 'files'} deleted from the source`,
+  resFailed: (n: number) => `${n} ${n === 1 ? 'error' : 'errors'}`,
   resNotDeleted: 'Nothing was deleted because not every copy could be verified.',
   resNotDeletedAborted: 'The run was stopped. Photos not processed yet are unchanged on the source.',
-  resDeleteSkipped: (n) => `${n} ${n === 1 ? 'photo' : 'photos'} not deleted`,
-  saveFailed: (why) => `History and marks could not be saved: ${why}`,
+  resDeleteSkipped: (n: number) => `${n} ${n === 1 ? 'photo' : 'photos'} not deleted`,
+  saveFailed: (why: string) => `History and marks could not be saved: ${why}`,
   showUpload: 'Show upload folder', openGoogle: 'Open Google Photos',
   eject: 'Eject card', ejected: 'The card can be removed.', ejectFailed: 'The card could not be ejected.',
   done: 'Close',
@@ -300,41 +308,42 @@ const en = {
     noFolder: (name) => `${name}: The destination folder is not available. Choose another one or connect the drive.`,
     insideSource: (name) => `${name}: The destination folder is on the source. Choose a folder on this computer.`,
     notEnoughSpace: (name) => `${name}: There is probably not enough free space for all copies.`,
-  },
-  destNames: { backup: 'Backup', upload: 'Google Photos', rejects: 'Rejected photos' },
+  } satisfies Record<PlanProblem | 'notEnoughSpace', (name: string) => string>,
+  destNames: { backup: 'Backup', upload: 'Google Photos', rejects: 'Rejected photos' } satisfies Record<Dest, string>,
   reasons: {
     outsideSource: 'outside the source', missing: 'no longer there', notAFile: 'not a regular file',
     changed: 'changed since it was read', readOnly: 'write-protected', noCopy: 'no verified copy',
     shiftUnavailable: 'The capture time cannot be corrected right now',
-  },
-  values: { Off: 'off', Weak: 'weak', Strong: 'strong', Small: 'small', Large: 'large', Kelvin: 'Colour temperature' },
+  } as Record<string, string>,
+  values: { Off: 'off', Weak: 'weak', Strong: 'strong', Small: 'small', Large: 'large', Kelvin: 'Colour temperature' } as Record<string, string>,
   unknownError: 'Unknown error',
 };
 
 let strings = en;
 let locale = 'en';
 
-/** @param {string} tag BCP 47 locale such as 'de-DE' */
-export function setLocale(tag) {
+/** @param tag BCP 47 locale such as 'de-DE' */
+export function setLocale(tag: string) {
   locale = tag;
   strings = tag.toLowerCase().startsWith('de') ? de : en;
   document.documentElement.lang = strings === de ? 'de' : 'en';
 }
 
-/** @param {string} key @param {...any} args passed on when the entry is a function */
-export function t(key, ...args) {
-  const entry = strings[key];
-  return typeof entry === 'function' ? entry(...args) : entry ?? key;
+/** @param args passed on when the entry is a function */
+export function t<Key extends TextKey>(key: Key, ...args: TextArgs<Key>): TextOf<Key> {
+  const entry: unknown = strings[key];
+  return (typeof entry === 'function' ? entry(...args) : entry ?? key) as TextOf<Key>;
 }
 
 /** Translates a capture value such as 'Weak'; unknown ones (film simulations, DR200) stay as they are. */
-export const tv = (value) => strings.values[value] ?? value;
+export const tv = <Value extends string | undefined>(value: Value) => (strings.values[value!] ?? value) as Value;
 
+type Warning = keyof Strings['warnings'];
 /** 'noFolder:backup' -> sentence; reasons and unknown texts are passed through where possible. */
-export function problemText(code) {
+export function problemText(code: string) {
   const [kind, dest] = String(code).split(':');
-  if (strings.warnings[kind] && dest) return strings.warnings[kind](strings.destNames[dest] ?? dest);
-  return strings.reasons[kind] ?? String(code);
+  if (strings.warnings[kind as Warning] && dest) return strings.warnings[kind as Warning](strings.destNames[dest as Dest] ?? dest);
+  return strings.reasons[kind!] ?? String(code);
 }
 
 export const getLocale = () => locale;

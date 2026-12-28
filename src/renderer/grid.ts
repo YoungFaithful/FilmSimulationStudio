@@ -3,8 +3,8 @@ import { run } from './commands.js';
 import { h } from './dom.js';
 import { dayKey, formatDay, formatTime } from './format.js';
 import { t } from './i18n.js';
-import { clickSelects, on, selectRange, setCurrent, setFilter, setMode, state } from './state.js';
-import { createTile, dropTile, fitFrame, updateTile } from './thumb.js';
+import { clickSelects, on, selectRange, setCurrent, setFilter, setMode, state, type PagePhoto } from './state.js';
+import { createTile, dropTile, fitFrame, updateTile, type Tile } from './thumb.js';
 
 const GUTTER = 74;
 const PAD = 20;
@@ -13,18 +13,24 @@ const CAPTION = 24;
 const DAY_HEIGHT = 54;
 const GROUP_GAP = 16;
 
-const root = document.getElementById('grid');
+const root = document.getElementById('grid')!;
 const canvas = h('div.canvas');
 const sticky = h('div.day.sticky', { hidden: true });
 const empty = h('div.empty', { hidden: true });
 
-let blocks = []; // { type: 'day' | 'time' | 'row', y, h, ... } ordered by y
-let days = [];
-let position = new Map(); // photo -> { row, column }
-let rows = []; // photo rows only
+/** A heading or a row of photos, with its place on the canvas. */
+interface DayBlock { type: 'day'; y: number; h: number; key: number; time: number; count: number }
+interface RowBlock { type: 'row'; y: number; h: number; photos: PagePhoto[]; /** Shown beside the first row of a group. */ time: number | null }
+type Block = DayBlock | RowBlock;
+interface RowElement extends HTMLDivElement { tiles?: Tile[] }
+
+let blocks: Block[] = []; // ordered by y
+let days: DayBlock[] = [];
+let position = new Map<PagePhoto, { row: number; column: number }>();
+let rows: RowBlock[] = []; // photo rows only
 let cell = { w: 0, h: 0, columns: 1 };
-let live = new Map(); // block -> element
-const spare = new Map(); // photo -> tile of the previous layout, reused so images do not flash
+let live = new Map<Block, RowElement>();
+const spare = new Map<PagePhoto, Tile>(); // tiles of the previous layout, reused so images do not flash
 let frameRequest = 0;
 
 export function initGrid() {
@@ -33,7 +39,7 @@ export function initGrid() {
   root.addEventListener('scroll', schedule, { passive: true });
   root.addEventListener('click', onClick);
   root.addEventListener('dblclick', (e) => {
-    if (e.target.closest('.tile') && !e.target.closest('.tick')) setMode('loupe');
+    if ((e.target as Element).closest('.tile') && !(e.target as Element).closest('.tick')) setMode('loupe');
   });
   new ResizeObserver(() => relayout()).observe(root);
   on('photos', () => {
@@ -45,7 +51,7 @@ export function initGrid() {
     relayout();
     if (wasVisible && !isCurrentVisible()) reveal();
   });
-  for (const event of ['marks', 'selection', 'versions']) on(event, refresh);
+  for (const event of ['marks', 'selection', 'versions'] as const) on(event, refresh);
   on('shifts', () => {
     refresh();
     reveal();
@@ -84,9 +90,9 @@ export function relayout(contentChanged = false) {
   rows = [];
   position = new Map();
   let y = 0;
-  let day = null;
-  let previous = null;
-  let row = null;
+  let day: DayBlock | null = null;
+  let previous: PagePhoto | null = null;
+  let row: RowBlock | null = null;
   for (const photo of state.view) {
     const key = dayKey(photo.time);
     if (!day || key !== day.key) {
@@ -100,14 +106,14 @@ export function relayout(contentChanged = false) {
     }
     const split = !previous || previous.time - photo.time > gapMs;
     if (split && previous) y += GROUP_GAP;
-    if (split || row.photos.length === columns) {
+    if (split || row!.photos.length === columns) {
       row = { type: 'row', y, h: cell.h, photos: [], time: split ? photo.time : null };
       blocks.push(row);
       rows.push(row);
       y += cell.h + GAP;
     }
-    position.set(photo, { row: rows.length - 1, column: row.photos.length });
-    row.photos.push(photo);
+    position.set(photo, { row: rows.length - 1, column: row!.photos.length });
+    row!.photos.push(photo);
     day.count++;
     previous = photo;
   }
@@ -115,7 +121,7 @@ export function relayout(contentChanged = false) {
   for (const tile of liveTiles()) spare.set(tile.photo, tile);
   canvas.replaceChildren();
   live = new Map();
-  if (keep && position.has(keep.photo)) root.scrollTop = rows[position.get(keep.photo).row].y - keep.offset;
+  if (keep && position.has(keep.photo)) root.scrollTop = rows[position.get(keep.photo)!.row]!.y - keep.offset;
   showEmpty();
   render();
   spare.forEach(dropTile);
@@ -132,7 +138,7 @@ function showEmpty() {
 
 function topPhoto() {
   const row = rows.find((r) => r.y + r.h > root.scrollTop + DAY_HEIGHT);
-  return row ? { photo: row.photos[0], offset: row.y - root.scrollTop } : null;
+  return row ? { photo: row.photos[0]!, offset: row.y - root.scrollTop } : null;
 }
 
 function schedule() {
@@ -156,7 +162,7 @@ function render() {
   }
   // Rows on screen first: their images are requested before those just outside.
   const missing = [...visible].filter((b) => !live.has(b));
-  const onScreen = (b) => b.y + b.h > top && b.y < top + height;
+  const onScreen = (b: Block) => b.y + b.h > top && b.y < top + height;
   for (const block of [...missing.filter((b) => !onScreen(b)), ...missing.filter(onScreen)]) {
     const el = block.type === 'day' ? dayElement(block) : rowElement(block);
     el.style.transform = `translateY(${block.y}px)`;
@@ -171,11 +177,11 @@ function render() {
   }
 }
 
-const dayLabel = (day) => [h('span.day-name', null, formatDay(day.time)), h('span.day-count', null, t('photos', day.count))];
-const dayElement = (day) => h('div.day', null, ...dayLabel(day));
+const dayLabel = (day: DayBlock) => [h('span.day-name', null, formatDay(day.time)), h('span.day-count', null, t('photos', day.count))];
+const dayElement = (day: DayBlock): RowElement => h('div.day', null, ...dayLabel(day));
 
-function rowElement(row) {
-  const el = h('div.row');
+function rowElement(row: RowBlock) {
+  const el: RowElement = h('div.row');
   if (row.time) el.append(h('time.gutter', null, formatTime(row.time)));
   el.tiles = row.photos.map((photo, column) => {
     const tile = spare.get(photo) || createTile(photo, { caption: true });
@@ -194,7 +200,7 @@ function rowElement(row) {
 
 const refresh = () => liveTiles().forEach(updateTile);
 
-const currentRow = () => rows[position.get(state.current)?.row];
+const currentRow = () => rows[position.get(state.current!)?.row!];
 
 function isCurrentVisible() {
   const row = currentRow();
@@ -213,21 +219,21 @@ export function reveal() {
 }
 
 /** Photo above or below the current one. */
-export function moveRow(delta) {
-  const pos = position.get(state.current);
+export function moveRow(delta: number) {
+  const pos = position.get(state.current!);
   const row = pos && rows[pos.row + delta];
   return row ? row.photos[Math.min(pos.column, row.photos.length - 1)] : null;
 }
 
-function onClick(event) {
-  const photo = event.target.closest('.tile')?.photo;
+function onClick(event: MouseEvent) {
+  const photo = (event.target as Element).closest<Tile>('.tile')?.photo;
   if (!photo) return;
   clickSelects(state.view, photo, event);
   setCurrent(photo);
 }
 
 /** Selects everything between the start of the selection and the given photo. */
-export function extendSelection(photo) {
+export function extendSelection(photo: PagePhoto) {
   selectRange(state.view, photo);
   setCurrent(photo);
 }

@@ -1,32 +1,34 @@
 // The recipe library: a shelf of film canisters. The user's own looks first, then the recipes that come with the app.
-import { h, icon } from './dom.js';
+import type { Recipe, SavedLook } from '../shared/types.js';
+import { h, icon, type Child } from './dom.js';
 import { applyLook } from './develop.js';
+import type { Toast } from './drag-tray.js';
 import { canister, filmColour, filmLabel } from './films.js';
-import { getLocale, t } from './i18n.js';
-import { lookOf, lookSheet } from './look-text.js';
+import { getLocale, t, type TextKey } from './i18n.js';
+import { lookOf, lookSheet, type LibraryEntry } from './look-text.js';
 import { askName } from './prompt.js';
 import { SEND_TO_CAMERA, sendToCamera } from './send-to-camera.js';
-import { emit, on, setMode, state } from './state.js';
+import { emit, on, setMode, state, type Mode } from './state.js';
 
 const { ft } = window;
-const root = document.getElementById('library');
+const root = document.getElementById('library')!;
 const shelf = h('div.library-scroll');
 const tagBar = h('nav.filters');
-let recipes = [];
-let looks = [];
-let tag = null;
-let back = 'grid';
-let toast = () => {};
+let recipes: Recipe[] = [];
+let looks: SavedLook[] = [];
+let tag: string | null = null;
+let back: Mode = 'grid';
+let toast: Toast = () => {};
 const sheet = h('dialog.sheet.recipe');
 
 const lang = () => (getLocale().toLowerCase().startsWith('de') ? 'de' : 'en');
-const local = (recipe, field) => recipe[`${field}_${lang()}`] || recipe[`${field}_en`] || '';
-const tagList = (entry) => h('div.recipe-tags', null, entry.tags.map((name) => h('span', null, tagName(name))));
-const showFilm = (element, film) => element.style.setProperty('--film', film ? filmColour(film) : '#555');
+const local = (recipe: LibraryEntry, field: 'description' | 'best_for' | 'exposure_hint') => recipe[`${field}_${lang()}`] || recipe[`${field}_en`] || '';
+const tagList = (entry: LibraryEntry) => h('div.recipe-tags', null, entry.tags!.map((name) => h('span', null, tagName(name))));
+const showFilm = (element: HTMLElement, film: string | undefined) => element.style.setProperty('--film', film ? filmColour(film) : '#555');
 /** Runs an action and says so when it fails. */
-const act = (action, failed = 'lookFailed', duration) => () => action().catch(() => toast(t(failed), 'reject', duration));
+const act = (action: () => Promise<unknown>, failed: 'lookFailed' | 'importFailed' = 'lookFailed', duration?: number) => () => action().catch(() => toast(t(failed), 'reject', duration));
 
-export function initLibrary(options) {
+export function initLibrary(options: { toast: Toast }) {
   toast = options.toast;
   root.append(
     h('header.loupe-top', null,
@@ -60,19 +62,19 @@ function draw() {
   const tags = [...new Set(recipes.flatMap((r) => r.tags))].sort((a, b) => tagName(a).localeCompare(tagName(b)));
   tagBar.replaceChildren(...[null, ...tags].map((name) => h(`button.filter${name === tag ? '.active' : ''}`, { onclick: () => { tag = name; draw(); } }, name ? tagName(name) : t('allTags'))));
   const shown = recipes.filter((r) => !tag || r.tags.includes(tag));
-  const section = (title, count, bar, cards, empty) => h('section', null, h('h2', null, t(title), h('span.count', null, count)), bar,
-    cards.length ? h('div.shelf', null, cards) : h('p.no-looks', null, t(empty)));
+  const section = (title: TextKey, count: number | string, bar: Child, cards: Element[], empty: TextKey) => h('section', null, h('h2', null, t(title) as string, h('span.count', null, count)), bar,
+    cards.length ? h('div.shelf', null, cards) : h('p.no-looks', null, t(empty) as string));
   shelf.replaceChildren(
     h('div.library-lead', null, h('h1', null, t('libraryTitle')), h('p.dim', null, t('libraryLead'))),
     section('myLooks', looks.length || '', null, looks.map(card), 'noLooks'),
     section('recipes', shown.length, tagBar, shown.map((r) => card(r, recipes.indexOf(r))), 'noRecipes'));
 }
 
-const tagName = (name) => t('tags')[name] || name;
+const tagName = (name: string) => t('tags')[name] || name;
 /** Like the numbers along the edge of a film: 1, 1A, 2, 2A … */
-const frameNumber = (index) => `${Math.floor(index / 2) + 1}${index % 2 ? 'A' : ''}`;
+const frameNumber = (index: number) => `${Math.floor(index / 2) + 1}${index % 2 ? 'A' : ''}`;
 
-function card(entry, index) {
+function card(entry: LibraryEntry, index: number) {
   const { film } = lookOf(entry);
   const element = h('button.recipe-card', { onclick: () => open(entry) },
     h('div.recipe-art', null, canister(film || null, { leader: true })),
@@ -82,22 +84,22 @@ function card(entry, index) {
   return element;
 }
 
-function open(entry) {
+function open(entry: LibraryEntry) {
   const own = Boolean(entry.look);
   const look = lookOf(entry);
   const canTry = Boolean(state.source && state.view.some((p) => p.raw));
-  const remove = h('button.quiet', {
+  const remove: HTMLButtonElement = h('button.quiet', {
     onclick: act(async () => {
       if (!remove.classList.contains('danger')) {
         remove.classList.add('danger');
-        return remove.lastChild.replaceWith(t('deleteLookSure'));
+        return (remove.lastChild as Text).replaceWith(t('deleteLookSure'));
       }
       await ft.deleteLook(entry.id);
       sheet.close();
       await load();
     }),
   }, icon('trash'), t('deleteLook'));
-  const hint = (title, field) => local(entry, field) && [h('dt', null, t(title)), h('dd', null, local(entry, field))];
+  const hint = (title: 'bestFor' | 'exposureHint', field: 'best_for' | 'exposure_hint') => local(entry, field) && [h('dt', null, t(title)), h('dd', null, local(entry, field))];
   showFilm(sheet, look.film);
   sheet.replaceChildren(
     h('header.recipe-head', null, canister(look.film || null, { leader: true }),
@@ -114,7 +116,7 @@ function open(entry) {
           if (!name) return;
           await ft.renameLook(entry.id, name);
           await load();
-          open(looks.find((l) => l.id === entry.id));
+          open(looks.find((l) => l.id === entry.id)!);
         }),
       }, t('rename')),
       h('span.space'),
@@ -134,9 +136,9 @@ function open(entry) {
           applyLook(look, entry.name);
         },
       }, t('tryOn'))),
-    !SEND_TO_CAMERA && h('p.note.coming-soon', null, t('comingSoon')));
+    (!SEND_TO_CAMERA && h('p.note.coming-soon', null, t('comingSoon'))) as HTMLElement);
   if (!sheet.open) sheet.showModal();
-  sheet.querySelector('footer .primary').focus();
+  sheet.querySelector<HTMLElement>('footer .primary')!.focus();
 }
 
 async function importLooks() {

@@ -1,7 +1,9 @@
-import { commandButton, initActionBar, PHOTO_MENU } from './actionbar.js';
-import { defineCommands, popupMenu, run, runFromMenu, syncMenu } from './commands.js';
+import type { CommandName, MenuEntry } from '../shared/ipc.js';
+import type { FlowStep, Settings, Source } from '../shared/types.js';
+import { commandButton, initActionBar, PHOTO_MENU, type CommandButton } from './actionbar.js';
+import { defineCommands, popupMenu, run, runFromMenu, syncMenu, type Command } from './commands.js';
 import { developKey, developKeyUp, initDevelop, labPhotos, labZoom, labZoomFull, showSafety } from './develop.js';
-import { h, icon } from './dom.js';
+import { h, icon, type IconName } from './dom.js';
 import { initTray } from './drag-tray.js';
 import { setArtwork } from './films.js';
 import { initFinish, openFinish } from './finish.js';
@@ -14,9 +16,10 @@ import { initLoupe, isInfoOpen, leaveZoom, toggleInfo, toggleZoom, zoomKey } fro
 import { askFlow, firstRun, openSettings } from './setup.js';
 import {
   addMeta, canRedo, canUndo, changeMarks, clearSelection, clearSource, emit, faceOf, FILTERS, hasStep, markOf, on, redo, selectAll, setCurrent, setFilter, setMode,
-  setSource, startRange, state, step, targetPhotos, toggleSelected, undo, updateVersions,
+  setSource, startRange, state, step, targetPhotos, toggleSelected, undo, updateVersions, type FilterName, type Mode, type PagePhoto,
 } from './state.js';
 import { initTimeShift, openTimeShift } from './timeshift.js';
+import type { Tile } from './thumb.js';
 import { showTour } from './tour.js';
 import { viewSwitch } from './view-controls.js';
 import { renderWelcome } from './welcome.js';
@@ -24,15 +27,15 @@ import { renderWelcome } from './welcome.js';
 const { ft } = window;
 const FILTER_LABELS = {
   all: 'filterAll', open: 'filterOpen', rejected: 'filterRejected', raw: 'filterRaw', developed: 'filterDeveloped', video: 'filterVideo', new: 'filterNew',
-};
+} as const;
 /** Filters that make sense only for someone who does this step. */
-const FILTER_STEPS = { open: 'cull', rejected: 'cull', raw: 'cull', developed: 'develop', new: 'backup' };
-const LAB_MENU = [
+const FILTER_STEPS: Partial<Record<FilterName, FlowStep>> = { open: 'cull', rejected: 'cull', raw: 'cull', developed: 'develop', new: 'backup' };
+const LAB_MENU: MenuEntry[] = [
   'developPhoto', 'developSelection', '-', 'copyLook', 'pasteLook', 'saveLook', 'resetLook', '-', 'toggleSelect', 'selectAll', 'selectNone', '-', 'recipes', 'before', 'reveal',
 ];
 const GAP_CHOICES = [5, 15, 30, 60, 120, 240];
 
-let sources = [];
+let sources: Source[] = [];
 let welcomeStatus = '';
 let scanRequest = 0;
 
@@ -53,7 +56,7 @@ async function pickFolder() {
   if (path) await openSource(path);
 }
 
-async function openSource(path) {
+async function openSource(path: string) {
   const own = ++scanRequest;
   welcomeStatus = t('scanning');
   if (state.mode === 'welcome') drawWelcome();
@@ -74,7 +77,7 @@ async function openSource(path) {
 
 const isBusy = () => document.body.ariaBusy === 'true';
 
-function onSources(list) {
+function onSources(list: Source[]) {
   sources = list;
   const card = state.source?.card;
   if (card && !list.some((s) => s.path === card) && !document.querySelector('dialog[open]')) showWelcome(t('sourceGone'));
@@ -83,21 +86,21 @@ function onSources(list) {
 
 // ---- Areas -------------------------------------------------------------------------------------------------------
 
-const SELECT_MODES = ['grid', 'loupe'];
-let lastSelectMode = 'grid';
+const SELECT_MODES: Mode[] = ['grid', 'loupe'];
+let lastSelectMode: Mode = 'grid';
 const inSelect = () => SELECT_MODES.includes(state.mode);
 const inLab = () => state.mode === 'develop' || state.mode === 'library';
 const toSelect = () => { if (!inSelect()) setMode(state.source ? lastSelectMode : 'welcome'); };
 
 function initAppBar() {
-  const tab = (id, name, sign, label, key) => {
+  const tab = (id: string, name: CommandName, sign: IconName, label: string, key: string) => {
     const button = commandButton(name, '.area', [icon(sign), h('span', null, label)], label, key);
     button.id = id;
     return button;
   };
   const select = tab('area-select', 'areaSelect', 'grid', t('areaSelect'), '⌘1');
   const lab = tab('area-lab', 'areaLab', 'develop', t('areaLab'), '⌘2');
-  document.getElementById('appbar').append(
+  document.getElementById('appbar')!.append(
     h('div.appbar-left', null, sourceButton),
     h('nav.areas', null, select, lab),
     h('div.appbar-right', null,
@@ -105,7 +108,7 @@ function initAppBar() {
       commandButton('tour', '.quiet', [icon('help'), h('span', null, t('helpButton'))], t('tourAgain'))));
   return () => {
     lab.hidden = !hasStep('develop') && !inLab();
-    for (const [button, isOn] of [[select, !inLab()], [lab, inLab()]]) {
+    for (const [button, isOn] of [[select, !inLab()], [lab, inLab()]] as const) {
       button.classList.toggle('active', isOn);
       button.ariaPressed = String(isOn);
     }
@@ -116,9 +119,9 @@ function initAppBar() {
 
 // ---- Toolbar -----------------------------------------------------------------------------------------------------
 
-const toolbar = document.getElementById('toolbar');
+const toolbar = document.getElementById('toolbar')!;
 const sourceButton = h('button.quiet.source-button', { onclick: () => run('changeSource') });
-const chips = Object.keys(FILTERS).map((name) => {
+const chips = (Object.keys(FILTERS) as FilterName[]).map((name) => {
   const chip = h('button.filter', { onclick: () => setFilter(name) });
   chip.dataset.filter = name;
   return chip;
@@ -127,7 +130,7 @@ const filmSelect = h('select', { onchange: (e) => { setFilter(state.filter, e.ta
 const gapSelect = h('select', { onchange: (e) => { updateSettings({ groupGapMinutes: Number(e.target.value) }); e.target.blur(); } });
 const sizeSlider = h('input', { type: 'range', min: 140, max: 480, step: 20 });
 const statusText = h('div.grid-status');
-const undoButtons = [];
+const undoButtons: CommandButton[] = [];
 
 function initToolbar() {
   sizeSlider.addEventListener('input', () => {
@@ -138,7 +141,7 @@ function initToolbar() {
     ft.setSettings({ thumbSize: state.settings.thumbSize });
     sizeSlider.blur();
   });
-  sizeSlider.value = state.settings.thumbSize;
+  sizeSlider.value = String(state.settings.thumbSize);
   sizeSlider.title = t('thumbSize');
   sourceButton.title = t('closeSource');
   gapSelect.title = t('gap');
@@ -154,7 +157,7 @@ function initToolbar() {
   toolbar.after(statusText);
 }
 
-async function updateSettings(patch) {
+async function updateSettings(patch: Partial<Settings>) {
   Object.assign(state.settings, await ft.setSettings(patch));
   relayout();
   reveal();
@@ -163,12 +166,12 @@ async function updateSettings(patch) {
 function drawToolbar() {
   if (!state.source) return;
   filmSelect.value = state.film;
-  undoButtons[0].disabled = !canUndo();
-  undoButtons[1].disabled = !canRedo();
+  undoButtons[0]!.disabled = !canUndo();
+  undoButtons[1]!.disabled = !canRedo();
   for (const chip of chips) {
-    const name = chip.dataset.filter;
+    const name = chip.dataset.filter as FilterName;
     const count = state.photos.filter(FILTERS[name]).length;
-    chip.hidden = Boolean(FILTER_STEPS[name]) && !hasStep(FILTER_STEPS[name]) && state.filter !== name;
+    chip.hidden = Boolean(FILTER_STEPS[name]) && !hasStep(FILTER_STEPS[name]!) && state.filter !== name;
     chip.classList.toggle('active', state.filter === name);
     chip.classList.toggle('zero', !count && name !== 'all');
     chip.replaceChildren(t(FILTER_LABELS[name]), h('span.count', null, count));
@@ -184,7 +187,7 @@ function drawStatus() {
 }
 
 function drawFilms() {
-  const films = new Map();
+  const films = new Map<string, number>();
   for (const meta of state.meta.values()) if (meta.filmSim) films.set(meta.filmSim, (films.get(meta.filmSim) || 0) + 1);
   const signature = JSON.stringify([...films]);
   if (filmSelect.dataset.signature === signature) return;
@@ -199,9 +202,9 @@ function drawFilms() {
 
 // ---- Marks -------------------------------------------------------------------------------------------------------
 
-const toastBox = document.getElementById('toast');
-let toastTimer = 0;
-function toast(text, kind = '', duration = 1400) {
+const toastBox = document.getElementById('toast')!;
+let toastTimer: ReturnType<typeof setTimeout> | 0 = 0;
+function toast(text: string, kind = '', duration = 1400) {
   toastBox.textContent = text;
   toastBox.className = `visible ${kind}`;
   clearTimeout(toastTimer);
@@ -210,12 +213,12 @@ function toast(text, kind = '', duration = 1400) {
 
 const targets = targetPhotos;
 
-function announce(photos, label, kind) {
+function announce(photos: PagePhoto[], label: string, kind?: string) {
   if (photos.length > 1) toast(t('toastMany', label, photos.length), kind);
-  else if (state.mode === 'loupe') toast(`${photos[0].name} · ${label}`, kind);
+  else if (state.mode === 'loupe') toast(`${photos[0]!.name} · ${label}`, kind);
 }
 
-function decide(name) {
+function decide(name: 'keep' | 'reject') {
   const photos = targets();
   const isSelection = state.mode === 'grid' && !state.menuPhotos && state.selection.size > 0;
   const before = state.current;
@@ -238,7 +241,7 @@ function clearMarks() {
 function toggleRaw() {
   const all = targets();
   const photos = all.filter((p) => p.raw && p.image);
-  if (!photos.length) return toast(t(all[0].raw ? 'rawAnyway' : 'noRaw'));
+  if (!photos.length) return toast(t(all[0]!.raw ? 'rawAnyway' : 'noRaw'));
   const enable = !photos.every((p) => markOf(p).raw);
   changeMarks(photos, (mark) => {
     if (enable) mark.raw = true;
@@ -248,7 +251,7 @@ function toggleRaw() {
   announce(photos, t(enable ? 'rawTaken' : 'rawOff'), enable ? 'raw' : '');
 }
 
-async function replayStep(action, done) {
+async function replayStep(action: () => Promise<boolean>, done: 'undone' | 'redone') {
   try {
     toast(t(await action() ? done : 'nothingToUndo'));
   } catch {
@@ -261,9 +264,9 @@ async function replayStep(action, done) {
 
 /** The photos one can walk through right now. */
 const listed = () => (state.mode === 'develop' ? labPhotos() : inSelect() ? state.view : []);
-const neighbour = (delta) => listed()[listed().indexOf(state.current) + delta];
-const walk = (delta) => ({ when: () => Boolean(neighbour(delta)), run: () => setCurrent(neighbour(delta), delta) });
-const zoomBy = (key) => ({
+const neighbour = (delta: number) => listed()[listed().indexOf(state.current!) + delta];
+const walk = (delta: number): Command => ({ when: () => Boolean(neighbour(delta)), run: () => setCurrent(neighbour(delta), delta) });
+const zoomBy = (key: '+' | '-' | '0') => ({
   when: () => (state.mode === 'loupe' && !state.current?.video) || (state.mode === 'develop' && Boolean(state.current)),
   run: () => (state.mode === 'loupe' ? zoomKey(key) : labZoom(key)),
 });
@@ -283,13 +286,13 @@ function initCommands() {
     redo: { when: () => inSelect() && canRedo(), run: () => replayStep(redo, 'redone') },
     selectAll: { when: () => listed().length > 0, run: () => selectAll(listed()) },
     selectNone: { when: () => state.selection.size > 0, run: clearSelection },
-    toggleSelect: { when: () => listed().length > 0 && Boolean(state.menuPhotos?.[0] || state.current), run: () => toggleSelected(state.menuPhotos?.[0] || state.current) },
+    toggleSelect: { when: () => listed().length > 0 && Boolean(state.menuPhotos?.[0] || state.current), run: () => toggleSelected((state.menuPhotos?.[0] || state.current)!) },
     keep: { when: hasTarget, run: () => decide('keep') },
     reject: { when: hasTarget, run: () => decide('reject') },
     clearMarks: { when: () => hasTarget() && targets().some((p) => Object.keys(markOf(p)).length), run: clearMarks },
     takeRaw: { when: () => hasTarget() && targets().some((p) => p.raw), run: toggleRaw },
     shift: { when: hasTarget, run: openTimeShift },
-    reveal: { when: () => listed().length > 0 && targets().length > 0, run: () => { const [photo] = targets(); ft.revealPhoto(photo.id, faceOf(photo)); } },
+    reveal: { when: () => listed().length > 0 && targets().length > 0, run: () => { const [photo] = targets(); ft.revealPhoto(photo!.id, faceOf(photo!)); } },
     areaSelect: { isOn: () => !inLab(), run: toSelect },
     areaLab: { isOn: inLab, run: () => setMode('develop') },
     grid: { when: () => state.source && state.mode !== 'grid', run: () => setMode('grid') },
@@ -314,16 +317,16 @@ function initCommands() {
 // ---- Keyboard ----------------------------------------------------------------------------------------------------
 
 /** With Shift the way there is selected. The selection stays otherwise, only Esc and "Clear" end it. */
-function browse(next, delta, event) {
+function browse(next: PagePhoto | null | undefined, delta: number, event: KeyboardEvent) {
   if (!next) return;
   if (state.mode === 'grid' && event.shiftKey) return extendSelection(next);
   setCurrent(next, Math.sign(delta));
   startRange(next);
 }
-const browseRow = (delta, event) => browse(state.mode === 'grid' ? moveRow(delta) : neighbour(delta), delta, event);
+const browseRow = (delta: number, event: KeyboardEvent) => browse(state.mode === 'grid' ? moveRow(delta) : neighbour(delta), delta, event);
 
 /** Keys that mean more than one command, or something else in the overview than in the single photo. */
-const KEYS = {
+const KEYS: Record<string, (event: KeyboardEvent) => unknown> = {
   ArrowLeft: (e) => browse(neighbour(-1), -1, e),
   ArrowRight: (e) => browse(neighbour(1), 1, e),
   ArrowUp: (e) => browseRow(-1, e),
@@ -337,15 +340,15 @@ const KEYS = {
   z: () => run(state.mode === 'grid' ? 'single' : 'zoomFull'),
   ...Object.fromEntries(['+', '=', '-', '0'].map((key) => [key, () => { if (state.mode === 'loupe') zoomKey(key); }])),
 };
-const COMMAND_KEYS = {
+const COMMAND_KEYS: Record<string, CommandName> = {
   Home: 'newest', End: 'oldest', s: 'toggleSelect', t: 'shift', d: 'develop', l: 'library', i: 'info',
   x: 'reject', Delete: 'reject', Backspace: 'reject', p: 'keep', u: 'clearMarks', f: 'takeRaw',
 };
-const LAB_KEYS = { ArrowLeft: 'previous', ArrowRight: 'next', s: 'toggleSelect', l: 'library', r: 'recipes', z: 'zoomFull' };
+const LAB_KEYS: Record<string, CommandName> = { ArrowLeft: 'previous', ArrowRight: 'next', s: 'toggleSelect', l: 'library', r: 'recipes', z: 'zoomFull' };
 /** Holding one of these down must not run through the card. */
-const ONCE = ['reject', 'keep', 'clearMarks', 'takeRaw', 'toggleSelect', 'recipes'];
+const ONCE: CommandName[] = ['reject', 'keep', 'clearMarks', 'takeRaw', 'toggleSelect', 'recipes'];
 
-function onKey(event) {
+function onKey(event: KeyboardEvent) {
   if (document.querySelector('dialog[open]')) {
     if (event.key === '?' && document.querySelector('dialog.help[open]')) toggleHelp();
     return;
@@ -362,7 +365,7 @@ function onKey(event) {
     return;
   }
   const isLab = state.mode === 'develop';
-  const isField = Boolean(event.target.closest?.('input, select'));
+  const isField = Boolean((event.target as Element).closest?.('input, select'));
   const command = isLab && isField ? null : (isLab ? LAB_KEYS : COMMAND_KEYS)[key];
   if (command) {
     event.preventDefault();
@@ -371,16 +374,16 @@ function onKey(event) {
     if (developKey(event, key)) event.preventDefault();
   } else if (KEYS[key] && (state.current || key === 'Escape')) {
     event.preventDefault();
-    KEYS[key](event);
+    KEYS[key]!(event);
   }
 }
 
 /** Right click: about the photo under the pointer, or about the selection when it belongs to it. */
-function onContextMenu(event) {
+function onContextMenu(event: MouseEvent) {
   event.preventDefault();
   if (document.querySelector('dialog[open]') || isBusy()) return;
-  const tile = event.target.closest('.tile, .shot');
-  const onStage = event.target.closest('.stage, .dev-stage');
+  const tile = (event.target as Element).closest<Tile>('.tile, .shot');
+  const onStage = (event.target as Element).closest('.stage, .dev-stage');
   const photo = tile?.photo || (onStage && state.current);
   if (!photo) return;
   const isOfSelection = state.mode !== 'loupe' && state.selection.has(photo.id);
@@ -390,11 +393,11 @@ function onContextMenu(event) {
 
 // ---- Start -------------------------------------------------------------------------------------------------------
 
-function showMode(mode) {
+function showMode(mode: Mode) {
   if (SELECT_MODES.includes(mode)) lastSelectMode = mode;
-  document.getElementById('welcome').hidden = mode !== 'welcome';
-  document.getElementById('browser').hidden = mode !== 'grid';
-  for (const name of ['loupe', 'develop', 'library']) document.getElementById(name).hidden = mode !== name;
+  document.getElementById('welcome')!.hidden = mode !== 'welcome';
+  document.getElementById('browser')!.hidden = mode !== 'grid';
+  for (const name of ['loupe', 'develop', 'library']) document.getElementById(name)!.hidden = mode !== name;
 }
 
 async function start() {
@@ -419,11 +422,11 @@ async function start() {
   initTimeShift((count, minutes) => {
     if (count) toast(minutes ? t('shiftDone', count, formatShift(minutes)) : t('shiftCleared'));
   }, () => toast(t('shiftFailed')));
-  initFinish(({ ejected }) => (ejected ? showWelcome() : openSource(state.source.root)));
+  initFinish(({ ejected }) => (ejected ? showWelcome() : openSource(state.source!.root)));
   const drawActionBar = initActionBar();
-  for (const event of ['photos', 'view', 'marks', 'versions', 'settings', 'shifts']) on(event, drawToolbar);
-  for (const event of ['photos', 'mode', 'settings']) on(event, drawAppBar);
-  for (const event of ['photos', 'mode', 'selection', 'current']) on(event, syncMenu);
+  for (const event of ['photos', 'view', 'marks', 'versions', 'settings', 'shifts'] as const) on(event, drawToolbar);
+  for (const event of ['photos', 'mode', 'settings'] as const) on(event, drawAppBar);
+  for (const event of ['photos', 'mode', 'selection', 'current'] as const) on(event, syncMenu);
   on('photos', drawFilms);
   on('meta', () => {
     drawFilms();
@@ -437,7 +440,7 @@ async function start() {
   for (const event of ['toggle', 'focusin', 'focusout']) document.addEventListener(event, syncMenu, true);
   // Buttons keep no focus, so Space and Enter always act on the photo.
   document.addEventListener('click', (e) => {
-    if (!e.target.closest('dialog, #welcome')) e.target.closest('button')?.blur();
+    if (!(e.target as Element).closest('dialog, #welcome')) (e.target as Element).closest('button')?.blur();
   });
 
   ft.on('meta', addMeta);
@@ -451,7 +454,7 @@ async function start() {
   drawWelcome();
   drawAppBar();
   const cards = sources.filter((s) => s.isCard);
-  const first = state.env.openOnStart || (cards.length === 1 ? cards[0].path : null);
+  const first = state.env.openOnStart || (cards.length === 1 ? cards[0]!.path : null);
   if (first) await openSource(first);
   syncMenu();
   await firstRun();

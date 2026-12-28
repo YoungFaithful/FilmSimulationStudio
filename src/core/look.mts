@@ -139,7 +139,7 @@ export function readAsShot(cells: readonly (readonly [cell: number, value: numbe
 }
 
 /** The value that counts in the end: the changed one, otherwise the photo's own. */
-export const valueOf = (edits: Look, asShot: AsShot, key: SettingKey) => {
+export const valueOf = (edits: Look, asShot: Pick<AsShot, 'look'>, key: SettingKey) => {
   if (key === 'wb' && edits.kelvin) return null;
   return edits[key] ?? asShot.look[key];
 };
@@ -200,4 +200,4 @@ export function styleOf(edits: Look, asShot: AsShot) {
 /** The camera's HEIF files are only reliable with these values. */
 export const HEIF_NEEDS = { clarity: '0', 'colour-space': 'srgb' };
 /** Why this cannot become a HEIF: 'clarity' | 'colour-space' | null. */
-export const heifProblem = (edits: Look, asShot: AsShot) => (Object.keys(HEIF_NEEDS) as (keyof typeof HEIF_NEEDS)[]).find((key) => valueOf(edits, asShot, key) !== HEIF_NEEDS[key]) ?? null;
+export const heifProblem = (edits: Look, asShot: { look: Pick<AsShot['look'], keyof typeof HEIF_NEEDS> }) => (Object.keys(HEIF_NEEDS) as (keyof typeof HEIF_NEEDS)[]).find((key) => valueOf(edits, asShot as AsShot, key) !== HEIF_NEEDS[key]) ?? null;
