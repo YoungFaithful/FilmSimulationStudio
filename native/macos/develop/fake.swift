@@ -88,12 +88,13 @@ func fakeObjectInfo(_ size: Int, format: UInt16 = 0x3801, protection: UInt16 = 0
 }
 
 let fakeSerial = "TESTSERIAL12345"
-func fakeDeviceInfo(maker: String = "FUJIFILM", model: String = "X-T5", version: String = "4.31", without: UInt16? = nil) -> Data {
+func fakeDeviceInfo(maker: String = "FUJIFILM", model: String = "X-T5", version: String = "4.31", without: UInt16? = nil,
+                    properties: [UInt32] = [propUSBMode, propTrigger, propProfile]) -> Data {
     func array(_ a: [UInt16]) -> [UInt8] { littleEndian(UInt32(a.count)) + a.flatMap { littleEndian($0) } }
     var d: [UInt8] = littleEndian(UInt16(100)) + littleEndian(UInt32(6)) + littleEndian(UInt16(100))
     d += ptpString("fujifilm.co.jp: 1.0; id " + fakeSerial.lowercased()) + [0, 0]
     d += array(Op.allCases.map(\.rawValue).sorted().filter { $0 != without }) + array([])
-    d += array([propUSBMode, propTrigger, propProfile].map { UInt16($0) }.filter { $0 != without }) + array([]) + array([])
+    d += array(properties.map { UInt16($0) }.filter { $0 != without }) + array([]) + array([])
     for s in [maker, model, version, fakeSerial] { d += ptpString(s) }
     return Data(d)
 }

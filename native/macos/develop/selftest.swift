@@ -577,6 +577,8 @@ func selfTest() -> Int32 {
     o = run([edit("highlight=1,shadow=1"), small]) { cam in let f = taggedJpeg("highlight=1,shadow=0"); cam.results[0] = (fakeObjectInfo(f.count), f) }
     check(o.warnings == ["shadow"] && o.published.count == 2 && o.code == 0, "a setting that is not in the photo's tags is reported with the file")
 
+    slotSelfTest(check)
+
     say("SELF-TEST: \(passed) passed, \(failed) failed. No camera was contacted.")
     return failed == 0 ? 0 : 1
 }

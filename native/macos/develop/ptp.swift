@@ -16,6 +16,14 @@ func meaning(_ code: UInt16) -> String {
     }
 }
 
+func hexBytes<D: Collection>(_ d: D) -> String where D.Element == UInt8 { d.map { String(format: "%02X", $0) }.joined() }
+/// Nil unless it is an even number of hexadecimal digits.
+func bytes(fromHex text: String) -> Data? {
+    let digits = text.utf8.map { Character(UnicodeScalar($0)).hexDigitValue }
+    guard digits.count % 2 == 0, !digits.contains(nil) else { return nil }
+    return Data(stride(from: 0, to: digits.count, by: 2).map { UInt8(digits[$0]! * 16 + digits[$0 + 1]!) })
+}
+
 func littleEndian<T: FixedWidthInteger>(_ v: T) -> [UInt8] { withUnsafeBytes(of: v.littleEndian) { Array($0) } }
 
 /// PTP command container: length, type 1, operation, transaction number, parameters.
@@ -115,9 +123,9 @@ func isXT5(_ model: String) -> Bool {
 }
 
 /// The feature was proven on 4.31; for 4.32 other owners report the same behaviour.
-func isKnownFirmware(_ version: String) -> Bool {
+func isKnownFirmware(_ version: String, _ known: [String] = ["4.31", "4.32"]) -> Bool {
     let parts = version.split { !($0.isNumber || $0 == ".") }.map { $0.trimmingCharacters(in: ["."]) }
-    return parts.contains("4.31") || parts.contains("4.32")
+    return known.contains { parts.contains($0) }
 }
 
 struct ObjectInfo { let format, protection: UInt16; let size: UInt32 }

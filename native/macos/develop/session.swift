@@ -10,11 +10,21 @@ protocol CameraLink: AnyObject {
     func closeSession(_ done: @escaping (Bool) -> Void)
 }
 
+/// What a camera connection needs from a session: Session or SlotSession.
+protocol SessionDriver: AnyObject {
+    /// Call once, when the session is open and ready.
+    func begin()
+    func stop(_ code: StopCode, _ reason: String)
+    /// Ends the session once the camera is idle.
+    func close()
+}
+
 enum StopCode: String {
     case raf, busy, apps, noCamera, severalCameras, open                // before anything was sent
     case model, firmware, mode, leftover                                // before the upload
     case photo                                                          // this photo cannot be developed here; the camera is fine
     case rejected, camera, timeout, lost, result, disk                  // the camera may be busy
+    case slotChanged, slotPointer, slotRefused, slotDiffers             // custom settings; the pointer is confirmed back, see SlotSession
 }
 
 struct Finished {
@@ -30,7 +40,7 @@ enum Event {
     case closed
 }
 
-final class Session {
+final class Session: SessionDriver {
     private let link: CameraLink
     private var gate: Gate
     private let save: (String, Data) -> String?        // path, content; keeps the file as .unverified
@@ -76,7 +86,8 @@ final class Session {
         if gate.isIdle || sentCount == 0 { finish() }
     }
 
-    func stop(_ code: StopCode, _ reason: String, unreadable: Bool = false) {
+    func stop(_ code: StopCode, _ reason: String) { stop(code, reason, unreadable: false) }
+    private func stop(_ code: StopCode, _ reason: String, unreadable: Bool) {
         guard !ended else { return }
         let unsure: Set<StopCode> = [.leftover, .rejected, .camera, .timeout, .result, .disk]
         finish((code, reason, unsure.contains(code) || (gate.uploadBegan && code != .photo)), mayClose: code != .timeout && !unreadable)

@@ -12,7 +12,7 @@ func blockingApps(_ identifiers: [String]) -> [String] {
 
 final class AppleLink: NSObject, CameraLink, ICDeviceBrowserDelegate, ICCameraDeviceDelegate {
     static let vendorID = 0x04CB
-    var session: Session!
+    var session: SessionDriver!
     private let browser = ICDeviceBrowser()
     private var camera: ICCameraDevice?
     private var opened = false, catalogued = false, started = false

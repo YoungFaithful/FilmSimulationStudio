@@ -1,6 +1,9 @@
 // The only place where operation codes exist: the list of allowed operations, the fixed order of steps, and the guard
 // that checks every command immediately before it is handed to macOS. Other codes cannot be expressed and are named
 // nowhere. Session open and close are left to macOS.
+//
+// A session does one of two jobs, and the job decides which commands it can send: `Gate` develops a RAF, `SlotGate`
+// reads and writes the custom settings C1 to C7. Neither can send what belongs to the other.
 import Foundation
 
 enum Op: UInt16, CaseIterable {
@@ -206,6 +209,195 @@ struct Gate {
     mutating func adoptResult(_ h: UInt32) -> Bool {
         guard triggered, result == nil, Gate.isUsableHandle(h), !seenBefore.contains(h) else { return false }
         result = h
+        return true
+    }
+}
+
+// MARK: - Custom settings
+
+let propPointer: UInt32 = 0xD18C       // the slot that name and fields refer to
+let propSlotName: UInt32 = 0xD18D
+let settingsHandle: UInt32 = 0         // the settings file of the whole camera; read only
+
+/// Why the pointer is read.
+enum PointerRead { case original, moved, beforeWrite, still, restored }
+enum SlotMoment { case before, after }
+
+enum SlotStepID: Equatable {
+    case info, mode                                                          // once
+    case pointer(PointerRead), select(UInt16), restore
+    case name(SlotMoment), field(SlotField, SlotMoment)
+    case writeName, verifyName, write(SlotField), verify(SlotField)
+    case describeSettings, downloadSettings
+}
+
+struct SlotStep {
+    let id: SlotStepID, op: Op, params: [UInt32]
+    var wait = 0.0, timeout = 10.0
+    /// The slot the pointer has to be on.
+    var slot: UInt16 = 0
+
+    static func get(_ id: SlotStepID, _ prop: UInt32, slot: UInt16 = 0, wait: Double = 0) -> SlotStep {
+        SlotStep(id: id, op: .getDevicePropValue, params: [prop], wait: wait, slot: slot)
+    }
+    static func set(_ id: SlotStepID, _ prop: UInt32, slot: UInt16 = 0) -> SlotStep {
+        SlotStep(id: id, op: .setDevicePropValue, params: [prop], slot: slot)
+    }
+}
+
+let afterPointer = 0.1, afterWrite = 0.02     // pauses in seconds, as in the tests on the camera
+
+enum SlotJob {
+    case readAll, write(SlotChange), backup
+
+    /// The complete list of commands, fixed before the first one is sent.
+    var steps: [SlotStep] {
+        func contents(_ n: UInt16, _ m: SlotMoment) -> [SlotStep] {
+            [.get(.name(m), propSlotName, slot: n)] + SlotField.allCases.map { .get(.field($0, m), $0.rawValue, slot: n) }
+        }
+        func moveTo(_ n: UInt16) -> [SlotStep] {
+            [.set(.select(n), propPointer, slot: n), .get(.pointer(.moved), propPointer, slot: n, wait: afterPointer)]
+        }
+        let start = SlotStep.get(.pointer(.original), propPointer)
+        let end = [SlotStep.set(.restore, propPointer), .get(.pointer(.restored), propPointer, wait: afterPointer)]
+        switch self {
+        case .readAll: return [start] + slotNumbers.flatMap { moveTo($0) + contents($0, .before) } + end
+        case .write(let c):
+            let n = c.slot, check = SlotStep.get(.pointer(.beforeWrite), propPointer, slot: n)
+            let name: [SlotStep] = c.writesName ? [check, .set(.writeName, propSlotName, slot: n), .get(.verifyName, propSlotName, slot: n, wait: afterWrite)] : []
+            let fields = c.writes.flatMap { [check, .set(.write($0), $0.rawValue, slot: n), .get(.verify($0), $0.rawValue, slot: n, wait: afterWrite)] }
+            return [start] + moveTo(n) + contents(n, .before) + name + fields + [.get(.pointer(.still), propPointer, slot: n)] + contents(n, .after) + end
+        case .backup:
+            return [SlotStep(id: .describeSettings, op: .getObjectInfo, params: [settingsHandle]),
+                    SlotStep(id: .downloadSettings, op: .getObject, params: [settingsHandle], timeout: 60)]
+        }
+    }
+}
+
+struct SlotGate {
+    let allowUnproven: Bool
+    private(set) var steps = [
+        SlotStep(id: .info, op: .getDeviceInfo, params: [], timeout: 5), SlotStep(id: .mode, op: .getDevicePropValue, params: [propUSBMode], timeout: 5)]
+    private(set) var job: SlotJob?
+    private(set) var position = 0
+    private(set) var unconfirmed = false, inFlight = false, closed = false
+
+    // Conditions that must have been confirmed earlier in this session.
+    var deviceConfirmed = false             // FUJIFILM X-T5 with the firmware the slots were tried on
+    var modeConfirmed = false               // USB mode is 6
+    var known: [UInt16: SlotState] = [:]    // slots read completely in this session
+    var selected: UInt16?                   // the pointer when all slots were last read
+    // Conditions of the current job.
+    var original: UInt16?                   // the pointer when the job began
+    var pointerAt: UInt16?                  // where the last reading saw the pointer; nil since it was last moved
+    var contentsConfirmed = false           // name and all 23 fields are still those the change was made for
+    var recheckedPointer = false            // the pointer was read since the last write
+    var settingsDescribed = false
+    private(set) var pointerSent = false    // the pointer may be somewhere else than at the start of the job
+    private(set) var pointerAccepted = false
+    private(set) var isRestoring = false
+    private(set) var sentWrites: [SlotStepID] = []
+
+    init(allowUnproven: Bool) { self.allowUnproven = allowUnproven }
+
+    var current: SlotStep? { position < steps.count ? steps[position] : nil }
+    var isIdle: Bool { current == nil && !unconfirmed && !inFlight && !closed }
+    var change: SlotChange? { if case .write(let c)? = job { return c } else { return nil } }
+
+    mutating func begin(_ next: SlotJob) throws {
+        guard isIdle, deviceConfirmed, modeConfirmed else { throw GuardRefusal(reason: "not ready") }
+        if case .write(let c) = next {
+            guard let selected, let read = known[c.slot] else { throw GuardRefusal(reason: "the slot was not read in this session") }
+            guard read == c.before else { throw GuardRefusal(reason: "not what was read in this session") }
+            if let problem = c.problem(selected: selected, allowUnproven: allowUnproven) { throw GuardRefusal(reason: problem) }
+        }
+        job = next
+        steps = next.steps
+        position = 0
+        original = nil; pointerAt = nil; contentsConfirmed = false; recheckedPointer = false; settingsDescribed = false
+        pointerSent = false; pointerAccepted = false; sentWrites = []
+    }
+
+    /// The only data this program can send in this job. The guard rebuilds it and compares.
+    func expectedData(_ step: SlotStep) -> Data? {
+        switch step.id {
+        case .select(let n): return Data(littleEndian(n))
+        case .restore: return original.map { Data(littleEndian($0)) }
+        case .writeName: return change?.after.name
+        case .write(let f): return change?.after.values[f].map { Data(littleEndian($0)) }
+        default: return step.op == .setDevicePropValue ? nil : Data()
+        }
+    }
+
+    /// Layer 1: can this command, with this data, be on the list at all?
+    static func isListed(code: UInt16, params: [UInt32], data: Data) -> Bool {
+        guard let op = Op(rawValue: code) else { return false }
+        switch op {
+        case .getDeviceInfo: return params.isEmpty && data.isEmpty
+        case .getDevicePropValue:
+            return params.count == 1 && data.isEmpty && ([propUSBMode, propPointer, propSlotName].contains(params[0]) || SlotField(rawValue: params[0]) != nil)
+        case .setDevicePropValue:
+            guard params.count == 1 else { return false }
+            if params[0] == propSlotName { return slotName(data).map { isWritableName($0) && Data(ptpString($0)) == data } ?? false }
+            guard let v = value16(data) else { return false }
+            return params[0] == propPointer ? slotNumbers.contains(v) : SlotField(rawValue: params[0])?.writable.contains(v) ?? false
+        case .getObjectInfo, .getObject: return params == [settingsHandle] && data.isEmpty
+        case .getObjectHandles, .deleteObject, .announceRaf, .uploadRaf: return false
+        }
+    }
+
+    /// Layers 1 to 4, as in Gate. Throws, and nothing is sent, unless every check passes.
+    mutating func authorize(code: UInt16, params: [UInt32], data: Data) throws {
+        func require(_ ok: Bool, _ reason: String) throws { if !ok { throw GuardRefusal(reason: reason) } }
+        guard SlotGate.isListed(code: code, params: params, data: data), let op = Op(rawValue: code) else {
+            throw GuardRefusal(reason: "not on the allow-list")
+        }
+        // Layer 2: conditions confirmed earlier.
+        try require(!closed, "session is already ending")
+        try require(!inFlight, "another command is still unanswered")
+        try require(!unconfirmed, "the previous step was not confirmed as good")
+        try require(op == .getDeviceInfo || deviceConfirmed, "camera not confirmed as X-T5")
+        try require(op == .getDeviceInfo || params == [propUSBMode] || modeConfirmed, "USB mode not confirmed")
+        if op == .getObject { try require(settingsDescribed, "settings file not described") }
+        if op == .setDevicePropValue { try require(original != nil, "the pointer was not read first") }
+        if op == .setDevicePropValue && params != [propPointer] {
+            guard let c = change, let selected else { throw GuardRefusal(reason: "no change was asked for") }
+            try require(pointerAt == c.slot && pointerAccepted && !isRestoring, "the pointer is not confirmed on the slot")
+            try require(contentsConfirmed && known[c.slot] == c.before, "the slot was not confirmed unchanged")
+            try require(recheckedPointer, "the pointer was not read right before")
+            if let problem = c.problem(selected: selected, allowUnproven: allowUnproven) { throw GuardRefusal(reason: problem) }
+        }
+        // Layer 3: exactly the next step.
+        guard let step = current, step.op == op, step.params == params else { throw GuardRefusal(reason: "not the next step") }
+        // Layer 4: exactly the planned data.
+        guard let expected = expectedData(step), expected == data else { throw GuardRefusal(reason: "data is not the planned data") }
+        switch step.id {
+        case .select: pointerSent = true; pointerAccepted = false; pointerAt = nil
+        case .restore: pointerAt = nil
+        case .write, .writeName:
+            try require(!sentWrites.contains(step.id), "a second write is never allowed")
+            sentWrites.append(step.id)
+            recheckedPointer = false
+        default: break
+        }
+        unconfirmed = true
+        inFlight = true
+    }
+
+    mutating func answered() { inFlight = false }
+    mutating func close() { closed = true }
+    mutating func confirm() {
+        guard unconfirmed && !inFlight else { return }
+        if case .select? = current?.id { pointerAccepted = true }
+        unconfirmed = false
+        position += 1
+    }
+    /// After certain failures the pointer is put back once, and nothing else happens. See afterFailure().
+    mutating func skipToRestore() -> Bool {
+        guard pointerSent, pointerAccepted, !isRestoring, !inFlight, !closed, let at = steps.firstIndex(where: { $0.id == .restore }), at > position else { return false }
+        isRestoring = true
+        unconfirmed = false
+        position = at
         return true
     }
 }
