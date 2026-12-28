@@ -1,6 +1,6 @@
 /**
  * The one contract between the page and the main process. `preload.ts` exposes it as `window.ft`, `ipc.ts` answers the calls.
- * A call or event that is missing on one side, or has other types there, does not compile.
+ * A name that is not in here, a call that preload.ts does not pass on, or other types on one of the sides do not compile.
  */
 import type { Look } from '../core/look.mjs';
 import type {
@@ -103,7 +103,7 @@ export type FtApi = {
   [Name in IpcCallName]: (...args: Parameters<IpcCalls[Name]>) => Promise<ReturnType<IpcCalls[Name]>>;
 } & {
   /** @returns a function that unsubscribes */
-  on<E extends IpcEventName>(event: E, callback: (payload: IpcEvents[E]) => void): () => void;
+  on: <E extends IpcEventName>(event: E, callback: (payload: IpcEvents[E]) => void) => () => void;
 };
 
 /** Everything the user can do. The page carries it out (`commands.ts`), the menus offer it (`menu.ts`). */

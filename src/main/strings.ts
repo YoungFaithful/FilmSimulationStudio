@@ -1,5 +1,33 @@
-// Texts of native dialogs, menus and folder names. The interface itself has its own list in src/renderer/i18n.js.
-const STRINGS = {
+// Texts of native dialogs, menus and folder names. The interface itself has its own list in src/renderer/i18n.ts.
+import type { CommandName } from '../shared/ipc.js';
+import type { FolderSetting } from '../shared/types.js';
+
+export interface Strings {
+  folders: Record<FolderSetting, string>;
+  deleteTitle(files: number): string;
+  deleteDetail(facts: {
+    photos: number; size: string; source: string; copies: number; /** All of them stay on this computer. */ kept: boolean; developed: number; raws: number;
+  }): string;
+  deleteConfirm: string;
+  deleteOnly: string;
+  cancel: string;
+  damagedTitle: string;
+  damagedMarks(file: string): string;
+  damagedShifts(file: string): string;
+  damagedOther(files: string[]): string;
+  damagedLooks(file: string): string;
+  /** Suggested file name. */
+  looksFile: string;
+  file: string;
+  edit: string;
+  photo: string;
+  view: string;
+  window: string;
+  help: string;
+  commands: Record<CommandName, string>;
+}
+
+const STRINGS: Record<'en' | 'de', Strings> = {
   en: {
     folders: { backupDir: 'Backup', uploadDir: 'For Google Photos', rejectsDir: 'Rejected', developDir: 'Developed' },
     deleteTitle: (files) => `Permanently delete ${files} ${files === 1 ? 'file' : 'files'} from the source?`,
@@ -72,7 +100,7 @@ const STRINGS = {
   },
 };
 
-/** @param {string} locale BCP 47 tag */
-const stringsFor = (locale) => (locale.toLowerCase().startsWith('de') ? STRINGS.de : STRINGS.en);
+/** @param locale BCP 47 tag */
+const stringsFor = (locale: string) => (locale.toLowerCase().startsWith('de') ? STRINGS.de : STRINGS.en);
 
 export { stringsFor };

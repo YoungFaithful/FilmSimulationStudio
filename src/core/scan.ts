@@ -17,6 +17,8 @@ export interface PhotoFile {
   size: number;
   mtimeMs: number;
 }
+/** A developed picture on this computer. Its name does not tell the look. */
+export interface SavedFile extends PhotoFile { look: string }
 /** A stack: everything that belongs to one shot. It has a picture, a RAW or a video, a picture and RAW often both. */
 export interface Photo {
   id: number;
@@ -29,7 +31,7 @@ export interface Photo {
   /** Pictures developed from this photo that lie next to it, newest first; also part of `files`. */
   versions: PhotoFile[];
   /** Pictures developed from this photo and saved on this computer. Not part of `files`: they are not on the source. */
-  saved?: PhotoFile[];
+  saved?: SavedFile[];
   files: PhotoFile[];
   time: number;
   shiftMin: number;

@@ -1,21 +1,27 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import type { FtApi, IpcCallName, IpcEventName, IpcEvents } from '../shared/ipc.js';
 
-const EVENTS = new Set(['progress', 'meta', 'sources', 'fullscreen', 'command', 'develop', 'developProgress', 'versions']);
+// A sandboxed preload script cannot load other files, so the names are repeated here. `satisfies` below makes sure that
+// they are those of the contract, and all of them.
+
+const EVENTS = new Set(['progress', 'meta', 'sources', 'fullscreen', 'command', 'develop', 'developProgress', 'versions'] as const satisfies IpcEventName[]);
 const CALLS = [
   'init', 'listSources', 'chooseFolder', 'scan', 'getMeta', 'setMarks', 'setTimeShift', 'setSettings', 'previewPlan', 'runPlan',
   'cancelRun', 'reveal', 'openGooglePhotos', 'openVideo', 'eject',
   'startDrag', 'cancelDrag', 'revealPhoto', 'openProjectPage', 'setMenuState', 'popupMenu',
   'developOpen', 'developRender', 'developExport', 'developCancel', 'developClose', 'developReset',
   'getLibrary', 'saveLook', 'renameLook', 'deleteLook', 'exportLooks', 'importLooks',
-];
+] as const satisfies IpcCallName[];
+type EventName = typeof EVENTS extends Set<infer Name> ? Name : never;
+type Api = Pick<FtApi, (typeof CALLS)[number]> & { on: <E extends EventName>(event: E, callback: (payload: IpcEvents[E]) => void) => () => void };
 
-const api = Object.fromEntries(CALLS.map((name) => [name, (...args) => ipcRenderer.invoke(`ft:${name}`, ...args)]));
+const api = Object.fromEntries(CALLS.map((name) => [name, (...args: unknown[]) => ipcRenderer.invoke(`ft:${name}`, ...args)])) as unknown as Api;
 
 api.on = (event, callback) => {
   if (!EVENTS.has(event)) throw new Error(`unknown event ${event}`);
-  const listener = (_event, payload) => callback(payload);
+  const listener = (_event: IpcRendererEvent, payload: IpcEvents[typeof event]) => callback(payload);
   ipcRenderer.on(`ft:${event}`, listener);
   return () => ipcRenderer.removeListener(`ft:${event}`, listener);
 };
 
-contextBridge.exposeInMainWorld('ft', api);
+contextBridge.exposeInMainWorld('ft', api satisfies FtApi);

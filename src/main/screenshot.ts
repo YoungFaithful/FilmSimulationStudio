@@ -1,3 +1,4 @@
+import type { BrowserWindow } from 'electron';
 import fs from 'node:fs/promises';
 
 const MAX_WAIT_MS = 20_000;
@@ -17,11 +18,11 @@ const WAIT_UNTIL_IDLE = `new Promise((resolve) => {
 })`;
 
 /** Development hook: waits until the loaded window is idle, runs an optional script and saves a screenshot. */
-async function takeScreenshot(window, file, script) {
+async function takeScreenshot(window: BrowserWindow, file: string, script: string | undefined) {
   const { webContents } = window;
   await webContents.executeJavaScript(WAIT_UNTIL_IDLE);
   if (script) {
-    const value = await webContents.executeJavaScript(script);
+    const value: unknown = await webContents.executeJavaScript(script);
     if (value !== undefined) console.log(typeof value === 'string' ? value : JSON.stringify(value));
     await webContents.executeJavaScript(WAIT_UNTIL_IDLE);
   }

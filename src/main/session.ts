@@ -1,26 +1,55 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { scanSource, addVersion, applyCaptureTimes, setCaptureTime, photoKey, newestFirst } from '../core/scan.js';
-import { buildPlan, isInside } from '../core/plan.js';
+import type { MetaReader } from '../core/meta.js';
+import { scanSource, addVersion, applyCaptureTimes, setCaptureTime, photoKey, newestFirst, type Photo, type PhotoFile, type SavedFile } from '../core/scan.js';
+import { buildPlan, isInside, type Plan } from '../core/plan.js';
+import type { DevelopedRecord, Store } from '../core/store.js';
 import { runPlan } from '../core/transfer.js';
 import { developedOf, parseVersion, versionId } from '../core/versions.js';
 import { listSources, eject } from '../core/volumes.js';
+import type { ScanResult, Send } from '../shared/ipc.js';
+import type { DevelopPlace, MarkChange, Meta, PhotoLite, PlanOptions, PlanPreview, Progress, RunOutcome, Settings, VersionLite } from '../shared/types.js';
+import type { Previews } from './previews.js';
 
 const META_BATCH = 48;
 const PROGRESS_INTERVAL_MS = 80;
 
+export interface OpenSource {
+  /** Number of the scan. */
+  number: number;
+  /** Real path. */
+  root: string;
+  photos: Photo[];
+  name: string;
+  /** Path of the memory card the folder is on. */
+  card: string | null;
+}
+export interface SessionDeps {
+  store: Store;
+  metaReader: Pick<MetaReader, 'read' | 'readMany' | 'shiftDates'>;
+  previews: Pick<Previews, 'warm'>;
+  /** Settings including defaults. */
+  getSettings: () => Settings;
+  send: Send;
+  /** Native dialog. */
+  confirmDelete: (plan: Plan, sourceName: string) => Promise<boolean>;
+  /** Purging old rejects, which a run has to wait for. */
+  tidied?: Promise<unknown>;
+}
+
 /** The open source folder and everything that happens to it. */
+interface Session extends SessionDeps {}
 class Session {
-  /**
-   * @param {object} deps
-   * @param {object} deps.store core store
-   * @param {object} deps.metaReader core meta reader
-   * @param {import('./previews').Previews} deps.previews
-   * @param {() => object} deps.getSettings settings including defaults
-   * @param {(event: string, payload: any) => void} deps.send pushes an event to the renderer
-   * @param {(plan: object, sourceName: string) => Promise<boolean>} deps.confirmDelete native dialog
-   */
-  constructor(deps) {
+  /** Number of the latest scan. */
+  scanNumber: number;
+  source: OpenSource | null;
+  /** Fingerprint of the plan the summary showed last. */
+  confirmedPreview: string | null;
+  previewNumber: number;
+  hashes: Map<string, Promise<string>>;
+  run: { controller: AbortController } | null;
+
+  constructor(deps: SessionDeps) {
     Object.assign(this, deps);
     this.scanNumber = 0;
     this.source = null;
@@ -30,7 +59,7 @@ class Session {
     this.run = null;
   }
 
-  async scan(root) {
+  async scan(root: string): Promise<ScanResult> {
     const number = ++this.scanNumber;
     this.source = null;
     this.hashes = new Map();
@@ -51,36 +80,36 @@ class Session {
     setImmediate(() => this.#readAhead(source));
     return {
       root: absRoot, name: source.name, card: source.card, scan: number,
-      photos: photos.map(toLite), marks: Object.fromEntries(photos.filter((p) => marks[p.key]).map((p) => [p.key, marks[p.key]])), history: this.store.getHistory(),
+      photos: photos.map(toLite), marks: Object.fromEntries(photos.filter((p) => marks[p.key]).map((p) => [p.key, marks[p.key]!])), history: this.store.getHistory(),
     };
   }
 
   /** Ids stay valid for one scan, so a request has to name the scan it belongs to. */
-  findPhoto(scan, id) {
-    if (!this.source || String(this.source.number) !== scan || !/^\d+$/.test(id)) return undefined;
+  findPhoto(scan: string | null, id: string | undefined) {
+    if (!this.source || String(this.source.number) !== scan || !/^\d+$/.test(id!)) return undefined;
     return this.source.photos[Number(id)];
   }
 
   /** Pictures developed earlier and saved on this computer, as far as they are still there. Never part of a plan. */
-  async #findSaved(photos) {
+  async #findSaved(photos: Photo[]) {
     const records = this.store.getDeveloped();
     await Promise.all(photos.filter((photo) => records[photo.key]).map(async (photo) => {
-      const found = await Promise.all(records[photo.key].map(async (record) => {
+      const found = await Promise.all(records[photo.key]!.map(async (record) => {
         const st = await fs.lstat(record.path).catch(() => null);
         return st?.isFile() && st.size === record.size && savedFile(record);
       }));
-      photo.saved = found.filter(Boolean);
+      photo.saved = found.filter(Boolean) as SavedFile[];
     }));
   }
 
   /**
    * A photo of this source was developed.
-   * @param {object} photo @param {{ path: string, size: number, mtimeMs: number, look: string }} file
-   * @param {'original' | 'folder'} place next to the original or in the folder on this computer
-   * @returns {string} id of the new picture
+   * @param file a PhotoFile when it is next to the original
+   * @param place next to the original or in the folder on this computer
+   * @returns id of the new picture
    */
-  addDeveloped(photo, file, place) {
-    if (place === 'original') addVersion(photo, file);
+  addDeveloped(photo: Photo, file: DevelopedRecord, place: DevelopPlace) {
+    if (place === 'original') addVersion(photo, file as SavedFile);
     else {
       photo.saved = [...(photo.saved || []), savedFile(file)];
       this.store.addDeveloped(photo.key, file);
@@ -89,7 +118,7 @@ class Session {
     return versionId(file);
   }
 
-  async getMeta(id) {
+  async getMeta(id: number): Promise<Meta | null> {
     const photo = this.source?.photos[id];
     if (!photo) return null;
     return this.store.getMetaCache()[photo.key] || (await this.metaReader.read(photo).catch(() => ({})));
@@ -100,7 +129,7 @@ class Session {
    * Thumbnails take a few seconds for a whole card, capture data ten times as long, and both compete for the card
    * reader. So thumbnails go first, right after the capture data of the photos on the first screen.
    */
-  async #readAhead(source) {
+  async #readAhead(source: OpenSource) {
     const current = () => this.source === source;
     if (!current()) return;
     const stills = source.photos.filter((p) => p.image);
@@ -108,22 +137,22 @@ class Session {
     const cache = this.store.getMetaCache();
     const known = source.photos.filter((p) => cache[p.key]);
     const unknown = source.photos.filter((p) => !cache[p.key]);
-    const push = (photos, metas) => {
+    const push = (photos: Photo[], metas: Meta[]) => {
       const shifts = this.store.getShifts(source.root);
       this.send('meta', photos.map((photo, i) => {
         // The ids stay as they are: the renderer sorts by time itself.
         setCaptureTime(photo, metas[i], shifts[photo.key]);
-        return { id: photo.id, meta: metas[i], time: photo.time };
+        return { id: photo.id, meta: metas[i]!, time: photo.time };
       }));
     };
-    if (known.length) push(known, known.map((p) => cache[p.key]));
+    if (known.length) push(known, known.map((p) => cache[p.key]!));
     for (let i = 0; i < unknown.length; i += META_BATCH) {
       const batch = unknown.slice(i, i + META_BATCH);
       const metas = await this.metaReader.readMany(batch);
       if (!current()) return;
       batch.forEach((photo, n) => {
         // An empty result may be a passing read error, so it is tried again next time.
-        if (Object.keys(metas[n]).length) this.store.putMeta(photo.key, metas[n]);
+        if (Object.keys(metas[n]!).length) this.store.putMeta(photo.key, metas[n]!);
       });
       push(batch, metas);
       if (i === 0) await this.previews.warm(stills, current);
@@ -132,30 +161,29 @@ class Session {
     await this.previews.warm(others, current);
   }
 
-  setMarks(changes) {
+  setMarks(changes: MarkChange[]) {
     if (!this.source) return;
     const photos = new Map(this.source.photos.map((p) => [p.key, p]));
     const known = changes.filter((c) => photos.has(c.key));
-    const outdated = known.map((c) => photoKey(photos.get(c.key))).filter((key, i) => key !== known[i].key);
+    const outdated = known.map((c) => photoKey(photos.get(c.key)!)).filter((key, i) => key !== known[i]!.key);
     this.store.setMarks(this.source.root, [...outdated.map((key) => ({ key, mark: null })), ...known]);
   }
 
   /**
    * Corrects the capture time of some photos; the card is not touched. Ids and thumbnails stay valid.
-   * @param {number[]} ids
-   * @param {number} minutes total correction, 0 removes it
-   * @returns {object[]} all photos, newest first
+   * @param minutes total correction, 0 removes it
+   * @returns all photos, newest first
    */
-  setTimeShift(ids, minutes) {
+  setTimeShift(ids: number[], minutes: number) {
     if (!this.source) throw new Error('no source is open');
     const { root, photos } = this.source;
     const cache = this.store.getMetaCache();
-    this.store.setShifts(root, ids.map((id) => ({ key: photos[id].key, minutes })));
-    for (const id of ids) setCaptureTime(photos[id], cache[photos[id].key], minutes);
+    this.store.setShifts(root, ids.map((id) => ({ key: photos[id]!.key, minutes })));
+    for (const id of ids) setCaptureTime(photos[id]!, cache[photos[id]!.key], minutes);
     return [...photos].sort(newestFirst).map(toLite);
   }
 
-  async #plan(options) {
+  async #plan(options: PlanOptions) {
     if (!this.source) throw new Error('no source is open');
     const { root, photos } = this.source;
     return buildPlan({
@@ -172,7 +200,7 @@ class Session {
     });
   }
 
-  async previewPlan(options) {
+  async previewPlan(options: PlanOptions): Promise<PlanPreview> {
     const number = ++this.previewNumber;
     this.confirmedPreview = null;
     const plan = await this.#plan(options);
@@ -180,11 +208,8 @@ class Session {
     return { ...plan.summary, blocked: plan.blocked.length > 0 };
   }
 
-  /**
-   * Runs exactly what the summary showed. Anything that deletes needs the native confirmation first.
-   * @returns {Promise<{ status: 'done' | 'cancelled' | 'changed', result?: object, saveError?: string }>}
-   */
-  async runPlan(options) {
+  /** Runs exactly what the summary showed. Anything that deletes needs the native confirmation first. */
+  async runPlan(options: PlanOptions): Promise<RunOutcome> {
     if (this.run) throw new Error('already running');
     const controller = new AbortController();
     this.run = { controller };
@@ -193,11 +218,11 @@ class Session {
       const source = this.source;
       const plan = await this.#plan(options);
       if (fingerprint(plan) !== this.confirmedPreview) return { status: 'changed' };
-      const allowDelete = plan.deletes.length > 0 && (await this.confirmDelete(plan, source.name));
+      const allowDelete = plan.deletes.length > 0 && (await this.confirmDelete(plan, source!.name));
       if (plan.deletes.length > 0 && !allowDelete) return { status: 'cancelled' };
       this.confirmedPreview = null; // the next run needs a new summary
       const result = await runPlan(plan, {
-        root: source.root,
+        root: source!.root,
         allowDelete,
         signal: controller.signal,
         onProgress: throttle((p) => this.send('progress', p), PROGRESS_INTERVAL_MS),
@@ -206,8 +231,8 @@ class Session {
         shiftDates: this.metaReader.shiftDates,
       });
       this.hashes = new Map();
-      this.store.setMarks(source.root, result.deletedKeys.map((key) => ({ key, mark: null })));
-      const saveError = await this.store.flush().then(() => undefined, (err) => err.message);
+      this.store.setMarks(source!.root, result.deletedKeys.map((key) => ({ key, mark: null })));
+      const saveError = await this.store.flush().then(() => undefined, (err: Error) => err.message);
       return { status: 'done', result, saveError };
     } finally {
       this.run = null;
@@ -227,17 +252,17 @@ class Session {
   }
 }
 
-const savedFile = ({ path: file, size, mtimeMs, look }) => {
+const savedFile = ({ path: file, size, mtimeMs, look }: DevelopedRecord): SavedFile => {
   const name = path.basename(file);
   return { path: file, name, ext: path.extname(name).slice(1).toUpperCase(), kind: 'image', size, mtimeMs, look };
 };
 
-const versionToLite = (photo) => (file) => {
+const versionToLite = (photo: Photo) => (file: PhotoFile): VersionLite => {
   const isBeside = photo.versions.includes(file);
-  return { id: versionId(file), name: file.name, look: isBeside ? parseVersion(path.parse(file.name).name, file.ext)?.look : file.look, place: isBeside ? 'original' : 'folder' };
+  return { id: versionId(file), name: file.name, look: isBeside ? parseVersion(path.parse(file.name).name, file.ext)?.look : (file as SavedFile).look, place: isBeside ? 'original' : 'folder' };
 };
 
-const toLite = (photo) => ({
+const toLite = (photo: Photo): PhotoLite => ({
   id: photo.id, key: photo.key, name: photo.name, time: photo.time, shiftMin: photo.shiftMin, size: photo.size,
   image: photo.image?.ext || null, raw: Boolean(photo.raw), video: Boolean(photo.video),
   files: photo.files.map(({ name, size, kind }) => ({ name, size, kind })),
@@ -245,16 +270,16 @@ const toLite = (photo) => ({
 });
 
 /** Two plans with the same fingerprint copy and delete exactly the same files. */
-const fingerprint = (plan) => JSON.stringify([
+const fingerprint = (plan: Plan) => JSON.stringify([
   plan.blocked,
   plan.jobs.map((j) => [j.src, j.dst, j.size, j.mtimeMs, j.shiftMin]),
   plan.deletes.map((d) => [d.path, d.size, d.mtimeMs, d.needsCopy]),
 ]);
 
 /** Passes on the first, the last and in between at most one call per interval. */
-function throttle(fn, interval) {
+function throttle(fn: (p: Progress) => void, interval: number) {
   let last = 0;
-  return (p) => {
+  return (p: Progress) => {
     const now = Date.now();
     if (now - last < interval && p.filesDone < p.filesTotal) return;
     last = now;

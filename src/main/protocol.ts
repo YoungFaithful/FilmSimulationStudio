@@ -2,10 +2,11 @@ import { protocol } from 'electron';
 import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import { Readable } from 'node:stream';
+import type { Photo, PhotoFile } from '../core/scan.js';
 import { findVersion } from '../core/versions.js';
-import { IMMUTABLE } from './previews.js';
+import { IMMUTABLE, type PreviewSize, type Previews } from './previews.js';
 
-const VIDEO_TYPES = { MOV: 'video/quicktime', MP4: 'video/mp4' };
+const VIDEO_TYPES: Record<string, string> = { MOV: 'video/quicktime', MP4: 'video/mp4' };
 
 /** Must run before the app is ready. */
 function registerScheme() {
@@ -17,24 +18,23 @@ function registerScheme() {
 /**
  * Serves ft://img/<thumb|preview|full>/<id>, ft://video/<id> and ft://develop/<token>, a picture developed by the camera. The `s` query parameter names the scan the id
  * belongs to, so an image of an earlier scan is never mistaken for the current one; `v` asks for a developed version of the photo.
- * @param {(scan: string, id: string) => object | undefined} findPhoto
- * @param {import('./previews').Previews} previews
- * @param {(token: string) => string | null} findPicture
  */
-function handleScheme(findPhoto, previews, findPicture) {
+function handleScheme(
+  findPhoto: (scan: string | null, id: string | undefined) => Photo | undefined, previews: Previews, findPicture: (token: string | undefined) => string | null,
+) {
   protocol.handle('ft', async (request) => {
     const url = new URL(request.url);
     const parts = url.pathname.split('/').filter(Boolean);
-    if (url.host === 'develop') return fs.readFile(findPicture(parts.at(-1))).then(jpeg, () => new Response(null, { status: 404 }));
+    if (url.host === 'develop') return fs.readFile(findPicture(parts.at(-1))!).then(jpeg, () => new Response(null, { status: 404 }));
     const photo = findPhoto(url.searchParams.get('s'), parts.at(-1));
     if (!photo) return new Response(null, { status: 404 });
     try {
       if (url.host === 'video' && parts.length === 1 && photo.video) return await serveVideo(photo.video, request);
-      if (url.host === 'img' && parts.length === 2 && ['thumb', 'preview', 'full'].includes(parts[0])) {
+      if (url.host === 'img' && parts.length === 2 && ['thumb', 'preview', 'full'].includes(parts[0]!)) {
         const wanted = url.searchParams.get('v');
         const version = wanted && findVersion(photo, wanted);
         if (wanted && !version) return new Response(null, { status: 404 });
-        return jpeg(await previews.get(version ? { image: version } : photo, parts[0], request.signal));
+        return jpeg(await previews.get(version ? { image: version } : photo, parts[0] as PreviewSize, request.signal));
       }
     } catch {
       return new Response(null, { status: 503 });
@@ -43,13 +43,13 @@ function handleScheme(findPhoto, previews, findPicture) {
   });
 }
 
-const jpeg = (data) => new Response(data, {
+const jpeg = (data: Buffer) => new Response(data as Buffer<ArrayBuffer>, {
   headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(data.length), 'Cache-Control': IMMUTABLE },
 });
 
-async function serveVideo(file, request) {
+async function serveVideo(file: PhotoFile, request: Request) {
   const { size } = await fs.stat(file.path);
-  const headers = { 'Content-Type': VIDEO_TYPES[file.ext] || 'video/mp4', 'Accept-Ranges': 'bytes' };
+  const headers: Record<string, string> = { 'Content-Type': VIDEO_TYPES[file.ext] || 'video/mp4', 'Accept-Ranges': 'bytes' };
   const match = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('Range') || '');
   let start = 0;
   let end = size - 1;
@@ -66,7 +66,7 @@ async function serveVideo(file, request) {
   headers['Content-Length'] = String(end - start + 1);
   const stream = createReadStream(file.path, { start, end });
   request.signal?.addEventListener('abort', () => stream.destroy());
-  return new Response(Readable.toWeb(stream), { status: headers['Content-Range'] ? 206 : 200, headers });
+  return new Response(Readable.toWeb(stream) as ReadableStream, { status: headers['Content-Range'] ? 206 : 200, headers });
 }
 
 export { registerScheme, handleScheme };

@@ -1,19 +1,47 @@
-import { dialog, ipcMain, nativeImage, powerSaveBlocker, shell } from 'electron';
+import { dialog, ipcMain, nativeImage, powerSaveBlocker, shell, type BrowserWindow, type WebFrameMain } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { filesToDrag } from '../core/drag.js';
 import library from '../core/recipe-library.json';
+import type { Photo } from '../core/scan.js';
 import { cleanFlow, DEVELOP_PLACES } from '../core/settings.js';
+import type { Store } from '../core/store.js';
 import { developedOf, findVersion } from '../core/versions.js';
 import { listSources } from '../core/volumes.js';
-import { isCommand, SEPARATOR } from './menu.js';
+import { isCommand, SEPARATOR, type Menus } from './menu.js';
+import type { InitInfo, IpcCallName, IpcCalls } from '../shared/ipc.js';
+import type { DevelopPlace, FolderSetting, PlanOptionName, PlanOptions, Settings } from '../shared/types.js';
+import type { Develop } from './develop.js';
+import type { Previews } from './previews.js';
+import type { Session } from './session.js';
+import type { Strings } from './strings.js';
+
+export interface IpcDeps {
+  window: BrowserWindow;
+  /** File path of the only page allowed to call. */
+  page: string;
+  session: Session;
+  develop: Develop;
+  previews: Previews;
+  menus: Menus;
+  store: Store;
+  getSettings: () => Settings;
+  info: () => Omit<InitInfo, 'settings'>;
+  strings: Strings;
+  /** Folders the user picked. */
+  allowedPaths: Set<string>;
+  /** Holds the one video that was last opened in another player. */
+  playbackDir: string;
+}
+/** Answers a call. The arguments have the types of the contract only once they were checked: they come from the page. */
+type Handler<Name extends IpcCallName> = (...args: Parameters<IpcCalls[Name]>) => ReturnType<IpcCalls[Name]> | Promise<ReturnType<IpcCalls[Name]>>;
 
 const GOOGLE_PHOTOS_URL = 'https://photos.google.com/';
 const PROJECT_URL = 'https://github.com/YoungFaithful/FilmSimulationStudio';
-const FOLDER_SETTINGS = ['backupDir', 'uploadDir', 'rejectsDir', 'developDir'];
+const FOLDER_SETTINGS: FolderSetting[] = ['backupDir', 'uploadDir', 'rejectsDir', 'developDir'];
 const FILM_ART = path.join(__dirname, '../../../assets/films');
-const PLAN_OPTIONS = [
+const PLAN_OPTIONS: PlanOptionName[] = [
   'backup', 'upload', 'del', 'delUnmarkedRaw', 'keepRejects', 'uploadVideos', 'backupVideos', 'uploadAsHeic',
 ];
 const LOOK_FILES = [{ name: 'JSON', extensions: ['json'] }];
@@ -21,17 +49,17 @@ const MAX_TEXT = 4096;
 const DRAG_ICON_PX = 128;
 const MAX_SHIFT_MINUTES = 14 * 24 * 60;
 
-const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isText = (v) => typeof v === 'string' && v.length <= MAX_TEXT;
-const isWithin = (v, min, max) => Number.isFinite(v) && v >= min && v <= max;
+const isObject = (v: unknown): v is object => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isText = (v: unknown): v is string => typeof v === 'string' && v.length <= MAX_TEXT;
+const isWithin = (v: unknown, min: number, max: number) => Number.isFinite(v) && (v as number) >= min && (v as number) <= max;
 
-function check(condition, what) {
+function check(condition: unknown, what: string): asserts condition {
   if (!condition) throw new TypeError(`invalid argument: ${what}`);
 }
 
-const checkId = (id) => check(Number.isInteger(id) && id >= 0, 'id');
+const checkId = (id: number) => check(Number.isInteger(id) && id >= 0, 'id');
 
-async function openPath(target) {
+async function openPath(target: string) {
   const problem = await shell.openPath(target);
   if (problem) throw new Error(problem);
 }
@@ -39,22 +67,16 @@ async function openPath(target) {
 /**
  * Every call from the renderer arrives here; nothing is trusted. In particular the renderer cannot name a folder
  * the user did not pick: paths must come from the source list or from a native folder dialog.
- * @param {object} deps
- * @param {Electron.BrowserWindow} deps.window
- * @param {string} deps.page file path of the only page allowed to call
- * @param {import('./session').Session} deps.session
- * @param {import('./develop').Develop} deps.develop
- * @param {string} deps.playbackDir holds the one video that was last opened in another player
  */
-function registerIpc({ window, page, session, develop, previews, menus, store, getSettings, info, strings, allowedPaths, playbackDir }) {
-  const handle = (name, fn) => ipcMain.handle(`ft:${name}`, (event, ...args) => {
+function registerIpc({ window, page, session, develop, previews, menus, store, getSettings, info, strings, allowedPaths, playbackDir }: IpcDeps) {
+  const handle = <Name extends IpcCallName>(name: Name, fn: Handler<Name>) => ipcMain.handle(`ft:${name}`, (event, ...args) => {
     const trusted = event.sender === window.webContents && isPage(event.senderFrame, page);
     if (!trusted) throw new Error('not allowed');
-    return fn(...args);
+    return fn(...args as Parameters<IpcCalls[Name]>);
   });
 
   /** Different ids of the open source. */
-  const checkIds = (ids) => {
+  const checkIds = (ids: number[]) => {
     const count = session.source?.photos.length || 0;
     check(Array.isArray(ids) && ids.length > 0 && ids.length <= count && new Set(ids).size === ids.length, 'ids');
     for (const id of ids) check(Number.isInteger(id) && id >= 0 && id < count, 'ids');
@@ -68,7 +90,7 @@ function registerIpc({ window, page, session, develop, previews, menus, store, g
     check(isText(title), 'title');
     check(defaultPath === undefined || defaultPath === null || isText(defaultPath), 'defaultPath');
     const { canceled, filePaths } = await dialog.showOpenDialog(window, {
-      title, message: title, defaultPath: nearestFolder(defaultPath), properties: ['openDirectory', 'createDirectory'],
+      title, message: title, defaultPath: nearestFolder(defaultPath)!, properties: ['openDirectory', 'createDirectory'],
     });
     if (canceled || !filePaths[0]) return null;
     allowedPaths.add(filePaths[0]);
@@ -108,20 +130,20 @@ function registerIpc({ window, page, session, develop, previews, menus, store, g
 
   handle('setSettings', (patch) => {
     check(isObject(patch), 'settings');
-    const clean = {};
+    const clean: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(patch)) {
-      if (FOLDER_SETTINGS.includes(key)) check(allowedPaths.has(value), key);
+      if (FOLDER_SETTINGS.includes(key as FolderSetting)) check(allowedPaths.has(value as string), key);
       else if (key === 'groupGapMinutes') check(isWithin(value, 1, 1440), key);
       else if (key === 'thumbSize') check(isWithin(value, 80, 1000), key);
       else if (key === 'developFormat') check(value === 'heif' || value === 'jpeg', key);
       else if (key === 'developAccepted') check(value === true, key);
-      else if (key === 'developPlace') check(DEVELOP_PLACES.includes(value), key);
+      else if (key === 'developPlace') check(DEVELOP_PLACES.includes(value as DevelopPlace), key);
       else if (key === 'recipePanel' || key === 'tourDone') check(typeof value === 'boolean', key);
       else if (key === 'flow') check(cleanFlow(value), key);
       else check(key === 'finishOptions', key);
       clean[key] = key === 'finishOptions' ? planOptions(value) : key === 'flow' ? cleanFlow(value) : value;
     }
-    store.setSettings(clean);
+    store.setSettings(clean as Partial<Settings>);
     return getSettings();
   });
 
@@ -148,7 +170,7 @@ function registerIpc({ window, page, session, develop, previews, menus, store, g
 
   handle('revealPhoto', (id, version) => {
     checkIds([id]);
-    const photo = session.source.photos[id];
+    const photo = session.source!.photos[id]!;
     const file = version === null ? photo.files[0] : findVersion(photo, String(version));
     check(file, 'version');
     shell.showItemInFolder(file.path);
@@ -164,18 +186,18 @@ function registerIpc({ window, page, session, develop, previews, menus, store, g
     checkIds(ids);
     check(typeof includeRaw === 'boolean', 'includeRaw');
     const own = ++drag;
-    const photos = ids.map((id) => session.source.photos[id]);
+    const photos = ids.map((id) => session.source!.photos[id]!);
     const wanted = filesToDrag(photos, { includeRaw });
     const present = await Promise.all(wanted.map((file) => fs.promises.lstat(file.path).then((st) => st.isFile() && st.size === file.size, () => false)));
     const files = wanted.filter((_file, i) => present[i]).map((file) => file.path);
-    const icon = files.length > 0 && await dragIcon(photos[0]);
+    const icon = files.length > 0 && await dragIcon(photos[0]!);
     if (!icon || own !== drag) return { files: 0, missing: wanted.length - files.length }; // the button was released meanwhile
-    window.webContents.startDrag({ file: files[0], files, icon });
+    window.webContents.startDrag({ file: files[0]!, files, icon });
     return { files: files.length, missing: wanted.length - files.length };
   });
   handle('cancelDrag', () => { drag += 1; });
 
-  async function dragIcon(photo) {
+  async function dragIcon(photo: Photo) {
     const [version] = developedOf(photo);
     const data = await previews.get(version ? { image: version } : photo, 'thumb').catch(() => null);
     const image = data ? nativeImage.createFromBuffer(data) : nativeImage.createEmpty();
@@ -183,7 +205,7 @@ function registerIpc({ window, page, session, develop, previews, menus, store, g
     return image.isEmpty() ? nativeImage.createFromBitmap(Buffer.alloc(32 * 32 * 4, 0x99), { width: 32, height: 32 }) : image.resize({ width: DRAG_ICON_PX });
   }
 
-  const isNames = (list) => Array.isArray(list) && list.length <= 200 && list.every((name) => typeof name === 'string');
+  const isNames = (list: unknown) => Array.isArray(list) && list.length <= 200 && list.every((name) => typeof name === 'string');
   handle('setMenuState', (enabled, checked) => {
     check(isNames(enabled) && isNames(checked), 'commands');
     menus.setState(enabled, checked);
@@ -194,7 +216,7 @@ function registerIpc({ window, page, session, develop, previews, menus, store, g
   });
 
   // Nothing is sent to a camera before the user has read and accepted the notice.
-  const develops = (name, fn) => handle(name, (...args) => {
+  const develops = <Name extends IpcCallName>(name: Name, fn: Handler<Name>) => handle(name, (...args) => {
     check(getSettings().developAccepted === true, 'not accepted');
     return fn(...args);
   });
@@ -257,21 +279,21 @@ function registerIpc({ window, page, session, develop, previews, menus, store, g
   });
 }
 
-function isPage(frame, page) {
+function isPage(frame: WebFrameMain | null, page: string) {
   try {
-    return fileURLToPath(frame.url) === page;
+    return fileURLToPath(frame!.url) === page;
   } catch {
     return false;
   }
 }
 
-function planOptions(options) {
+function planOptions(options: unknown): PlanOptions {
   check(isObject(options), 'options');
-  return Object.fromEntries(PLAN_OPTIONS.map((name) => [name, options[name] === true]));
+  return Object.fromEntries(PLAN_OPTIONS.map((name) => [name, (options as PlanOptions)[name] === true]));
 }
 
 /** The folder itself or its closest existing parent, so the dialog opens somewhere useful. */
-function nearestFolder(dir) {
+function nearestFolder(dir: string | null | undefined) {
   if (!dir || !path.isAbsolute(dir)) return undefined;
   while (!fs.existsSync(dir) && path.dirname(dir) !== dir) dir = path.dirname(dir);
   return dir;

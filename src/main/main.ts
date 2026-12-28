@@ -4,7 +4,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { carryOverStores } from '../core/legacy.js';
 import { createMetaReader } from '../core/meta.js';
-import { readSettings } from '../core/settings.js';
+import type { Plan } from '../core/plan.js';
+import { readSettings, type SettingsDefaults } from '../core/settings.js';
 import { createStore } from '../core/store.js';
 import { purgeOldRejects } from '../core/transfer.js';
 import { listSources } from '../core/volumes.js';
@@ -16,7 +17,9 @@ import { Previews } from './previews.js';
 import { handleScheme, registerScheme } from './protocol.js';
 import { takeScreenshot } from './screenshot.js';
 import { Session } from './session.js';
-import { stringsFor } from './strings.js';
+import { stringsFor, type Strings } from './strings.js';
+import type { Send } from '../shared/ipc.js';
+import type { DevelopErrorCode, FolderSetting } from '../shared/types.js';
 
 const SOURCE_POLL_MS = 3000;
 const PAGE = path.join(__dirname, '../renderer/index.html');
@@ -29,10 +32,10 @@ const shotFile = !app.isPackaged && env.FSS_SHOT ? path.resolve(env.FSS_SHOT) : 
 if (env.FSS_USERDATA) app.setPath('userData', path.resolve(env.FSS_USERDATA));
 registerScheme();
 
-let window = null;
+let window: BrowserWindow | null = null;
 let closing = false;
 const isSimulated = Boolean(env.FSS_FAKE_CAMERA);
-const cleanup = []; // functions to run before quitting
+const cleanup: (() => unknown)[] = []; // functions to run before quitting
 
 // Two instances would overwrite each other's marks.
 if (app.requestSingleInstanceLock()) {
@@ -55,8 +58,8 @@ async function start() {
   carryOverStores(userData);
   const store = createStore(userData);
   const pictures = path.join(app.getPath('pictures'), 'FilmSimulationStudio');
-  const defaults = {
-    ...Object.fromEntries(Object.entries(strings.folders).map(([key, name]) => [key, path.join(pictures, name)])),
+  const defaults: SettingsDefaults = {
+    ...Object.fromEntries(Object.entries(strings.folders).map(([key, name]) => [key, path.join(pictures, name)])) as Record<FolderSetting, string>,
     groupGapMinutes: 30,
     thumbSize: 240,
     developFormat: 'heif',
@@ -84,8 +87,8 @@ async function start() {
   await reportDamagedFiles(store.damagedFiles(), strings);
 
   window = createWindow();
-  const send = (event, payload) => {
-    if (!window.isDestroyed()) window.webContents.send(`ft:${event}`, payload);
+  const send: Send = (event, payload) => {
+    if (!window!.isDestroyed()) window!.webContents.send(`ft:${event}`, payload);
   };
   const tidied = purgeOldRejects(getSettings().rejectsDir).catch(() => {}); // tidying up must never keep the app from starting
   const session = new Session({
@@ -105,8 +108,8 @@ async function start() {
   registerIpc({
     window, page: PAGE, session, develop, previews, menus: createMenus({ window, strings, send }), store, getSettings, strings,
     playbackDir,
-    allowedPaths: new Set([openOnStart].filter(Boolean)),
-    info: () => ({ locale, platform: process.platform, version: app.getVersion(), openOnStart, fullscreen: window.isFullScreen(), simulatedCamera: isSimulated }),
+    allowedPaths: new Set([openOnStart].filter(Boolean) as string[]),
+    info: () => ({ locale, platform: process.platform, version: app.getVersion(), openOnStart, fullscreen: window!.isFullScreen(), simulatedCamera: isSimulated }),
   });
   window.on('enter-full-screen', () => send('fullscreen', true));
   window.on('leave-full-screen', () => send('fullscreen', false));
@@ -165,14 +168,14 @@ function createWindow() {
 }
 
 /** Development needs macOS and the helper. Unattended screenshots must never reach a real camera. */
-function whyNoCamera(binary) {
+function whyNoCamera(binary: string): DevelopErrorCode | null {
   if (process.platform !== 'darwin') return 'platform';
   if (!existsSync(binary)) return 'helper';
   return shotFile && !isSimulated ? 'screenshot' : null;
 }
 
-async function reportDamagedFiles({ marks, shifts, settings, history, copies, developed, looks }, strings) {
-  const other = [settings, history, copies, developed].filter(Boolean);
+async function reportDamagedFiles({ marks, shifts, settings, history, copies, developed, looks }: Record<string, string>, strings: Strings) {
+  const other = [settings, history, copies, developed].filter(Boolean) as string[];
   const detail = [
     marks && strings.damagedMarks(marks), shifts && strings.damagedShifts(shifts), looks && strings.damagedLooks(looks), other.length && strings.damagedOther(other),
   ].filter(Boolean).join('\n\n');
@@ -180,11 +183,11 @@ async function reportDamagedFiles({ marks, shifts, settings, history, copies, de
 }
 
 /** The last word before anything is deleted. Deliberately not part of the web page. */
-async function confirmDelete(plan, source, locale, strings) {
+async function confirmDelete(plan: Plan, source: string, locale: string, strings: Strings) {
   const { del } = plan.summary;
   const [amount, unit] = del.bytes >= 1e9 ? [del.bytes / 1e9, 'GB'] : [del.bytes / 1e6, 'MB'];
   const size = `${new Intl.NumberFormat(locale, { maximumFractionDigits: unit === 'GB' ? 1 : 0 }).format(amount)} ${unit}`;
-  const { response } = await dialog.showMessageBox(window, {
+  const { response } = await dialog.showMessageBox(window!, {
     type: 'warning',
     message: strings.deleteTitle(del.files),
     detail: strings.deleteDetail({
@@ -200,7 +203,7 @@ async function confirmDelete(plan, source, locale, strings) {
   return response === 1;
 }
 
-function pollSources(send) {
+function pollSources(send: Send) {
   let last = '';
   setInterval(async () => {
     const sources = await listSources().catch(() => null);
@@ -212,7 +215,7 @@ function pollSources(send) {
 }
 
 /** Lets a running copy finish its current file and saves everything before the app goes away. */
-async function finishAndQuit(session) {
+async function finishAndQuit(session: Session) {
   session.cancelRun();
   while (session.run) await new Promise((resolve) => setTimeout(resolve, 100));
   for (const step of cleanup) {

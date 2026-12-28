@@ -18,9 +18,12 @@ function cleanFlow(flow: unknown): Flow | null {
 /** What an earlier version, or a damaged file, may hold on top of the settings of today. */
 type StoredSettings = Partial<Settings> & { editDir?: string; finishOptions?: PlanOptions & { edit?: boolean } };
 
+/** `flow` and `developPlace` get their value in readSettings(). */
+export type SettingsDefaults = Omit<Settings, 'flow' | 'developPlace'>;
+
 /** @param stored as saved @returns complete settings; `flow` is null until the user was asked */
-function readSettings(stored: StoredSettings, defaults: Settings): Settings {
-  const settings: Settings & StoredSettings = { ...defaults, ...stored };
+function readSettings(stored: StoredSettings, defaults: SettingsDefaults): Settings {
+  const settings = { ...defaults, ...stored } as Settings & StoredSettings;
   for (const name of DROPPED) delete settings[name];
   if (isObject(settings.finishOptions)) {
     settings.finishOptions = { ...settings.finishOptions };

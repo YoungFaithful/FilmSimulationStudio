@@ -1,12 +1,14 @@
-import { app, Menu } from 'electron';
+import { app, Menu, type BrowserWindow, type MenuItemConstructorOptions } from 'electron';
+import type { CommandName, MenuEntry, Send } from '../shared/ipc.js';
+import type { Strings } from './strings.js';
 
 const SEPARATOR = '-';
 /**
- * Everything the menu bar and the context menus offer. A command is carried out by the page (src/renderer/commands.js),
+ * Everything the menu bar and the context menus offer. A command is carried out by the page (src/renderer/commands.ts),
  * which also says which commands are possible right now. `accelerator` works from the menu; `key` is a single key that
  * the page handles itself, so it is only written behind the name.
  */
-const COMMANDS = {
+const COMMANDS: Record<CommandName, { accelerator?: string; key?: string; checkbox?: boolean }> = {
   open: { accelerator: 'CmdOrCtrl+O' },
   changeSource: {},
   importLooks: {},
@@ -55,27 +57,29 @@ const COMMANDS = {
   projectPage: {},
 };
 
-const isCommand = (name) => Object.hasOwn(COMMANDS, name);
+const isCommand = (name: string): name is CommandName => Object.hasOwn(COMMANDS, name);
 
-function createMenus({ window, strings, send }) {
-  let state = { enabled: new Set(), checked: new Set() };
-  let bar = null;
+export type Menus = ReturnType<typeof createMenus>;
 
-  function item(name, popup = false) {
+function createMenus({ window, strings, send }: { window: BrowserWindow; strings: Strings; send: Send }) {
+  let state = { enabled: new Set<CommandName>(), checked: new Set<CommandName>() };
+  let bar: Menu | null = null;
+
+  function item(name: MenuEntry, popup = false): MenuItemConstructorOptions {
     if (name === SEPARATOR) return { type: 'separator' };
     const { accelerator, key, checkbox } = COMMANDS[name];
     const label = strings.commands[name];
     return {
-      id: name, accelerator, label: key ? `${label}  (${key})` : label, type: checkbox ? 'checkbox' : 'normal',
+      id: name, accelerator: accelerator!, label: key ? `${label}  (${key})` : label, type: checkbox ? 'checkbox' : 'normal',
       enabled: state.enabled.has(name), checked: Boolean(checkbox) && state.checked.has(name),
       click: () => send('command', { name, popup }),
     };
   }
-  const items = (...names) => names.map((name) => item(name));
+  const items = (...names: MenuEntry[]) => names.map((name) => item(name));
 
   function build() {
     bar = Menu.buildFromTemplate([
-      ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
+      ...(process.platform === 'darwin' ? [{ role: 'appMenu' } as const] : []),
       {
         label: strings.file,
         submenu: [
@@ -96,7 +100,7 @@ function createMenus({ window, strings, send }) {
         submenu: [
           ...items('areaSelect', 'areaLab', '-', 'grid', 'single', 'info', '-', 'recipes', 'library', 'before', '-', 'previous', 'next', 'newest', 'oldest', '-',
             'zoomIn', 'zoomOut', 'zoomFit', 'zoomFull', '-'),
-          { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' }]),
+          { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as const]),
         ],
       },
       { label: strings.window, submenu: [{ role: 'minimize' }, { role: 'zoom' }] },
@@ -107,18 +111,18 @@ function createMenus({ window, strings, send }) {
   build();
 
   return {
-    /** @param {string[]} enabled @param {string[]} checked names of commands; unknown ones have no effect */
-    setState(enabled, checked) {
+    /** Unknown names have no effect. */
+    setState(enabled: CommandName[], checked: CommandName[]) {
       state = { enabled: new Set(enabled), checked: new Set(checked) };
-      for (const name of Object.keys(COMMANDS)) {
-        const entry = bar.getMenuItemById(name);
+      for (const name of Object.keys(COMMANDS) as CommandName[]) {
+        const entry = bar!.getMenuItemById(name);
         if (!entry) continue;
         entry.enabled = state.enabled.has(name);
         if (COMMANDS[name].checkbox) entry.checked = state.checked.has(name);
       }
     },
-    /** A context menu at the pointer. @param {string[]} names commands and '-' */
-    popup(names) {
+    /** A context menu at the pointer. */
+    popup(names: MenuEntry[]) {
       Menu.buildFromTemplate(names.map((name) => item(name, true))).popup({ window });
     },
   };

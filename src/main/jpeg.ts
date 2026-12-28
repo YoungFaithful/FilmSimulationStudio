@@ -1,16 +1,14 @@
 import { segments } from '../core/jpeg.js';
 
 /** Rotation in degrees clockwise -> EXIF orientation value. */
-const ORIENTATION = { 90: 6, 180: 3, 270: 8 };
+const ORIENTATION: Record<number, number> = { 90: 6, 180: 3, 270: 8 };
 
 /**
  * The JPEGs embedded in HIF files carry no EXIF, so a browser would show portrait photos lying on their side.
  * Adding a minimal EXIF block with the orientation tag lets the browser rotate them without re-encoding.
- * @param {Buffer} jpeg
- * @param {number} rotation 0 | 90 | 180 | 270 (clockwise)
- * @returns {Buffer}
+ * @param rotation 0 | 90 | 180 | 270 (clockwise)
  */
-function withRotation(jpeg, rotation) {
+function withRotation(jpeg: Buffer, rotation: number): Buffer {
   const orientation = ORIENTATION[rotation];
   if (!orientation || jpeg.length < 4 || jpeg.readUInt16BE(0) !== 0xffd8) return jpeg;
   const app1 = Buffer.from([
@@ -26,10 +24,9 @@ function withRotation(jpeg, rotation) {
 
 /**
  * Reads the EXIF orientation of a JPEG and returns the clockwise rotation it asks for.
- * @param {Buffer} jpeg
- * @returns {number} 0 | 90 | 180 | 270
+ * @returns 0 | 90 | 180 | 270
  */
-function readRotation(jpeg) {
+function readRotation(jpeg: Buffer): number {
   const end = Math.min(jpeg.length, 128 * 1024);
   for (const { marker, pos } of segments(jpeg.subarray(0, end))) {
     if (marker === 0xda) break;
@@ -37,14 +34,14 @@ function readRotation(jpeg) {
       const tiff = pos + 10;
       if (tiff + 8 > end) return 0;
       const little = jpeg[tiff] === 0x49;
-      const u16 = (o) => (little ? jpeg.readUInt16LE(o) : jpeg.readUInt16BE(o));
-      const u32 = (o) => (little ? jpeg.readUInt32LE(o) : jpeg.readUInt32BE(o));
+      const u16 = (o: number) => (little ? jpeg.readUInt16LE(o) : jpeg.readUInt16BE(o));
+      const u32 = (o: number) => (little ? jpeg.readUInt32LE(o) : jpeg.readUInt32BE(o));
       const ifd = tiff + u32(tiff + 4);
       if (ifd + 2 > end) return 0;
       for (let i = 0, n = u16(ifd); i < n; i++) {
         const entry = ifd + 2 + i * 12;
         if (entry + 12 > end) break;
-        if (u16(entry) === 0x0112) return { 3: 180, 6: 90, 8: 270 }[u16(entry + 8)] || 0;
+        if (u16(entry) === 0x0112) return ({ 3: 180, 6: 90, 8: 270 } as Record<number, number>)[u16(entry + 8)] || 0;
       }
       return 0;
     }
