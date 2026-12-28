@@ -19,7 +19,7 @@ The code is TypeScript. `npm start` and `npm test` compile it to `out/` first; e
 
 People trust this app with the only copy of their photos.
 
-1. **Nothing that exists on the card is changed, renamed, replaced or deleted before the user confirms the pop-up.** Scanning, previews, metadata, marks and dragging never write to the source. Only `src/core/save-beside.ts` may add a file: a developed picture next to its own original, if the user chose that, under the conditions in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+1. **Nothing that exists on the card is changed, renamed, replaced or deleted before the user confirms the pop-up.** Scanning, previews, metadata, marks and dragging never write to the source. Dragging hands out copies unless the user chose the originals. Only `src/core/save-beside.ts` may add a file: a developed picture next to its own original, if the user chose that, under the conditions in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 2. **Delete is the last step and depends on verified copies.** If any copy or verification fails, nothing is deleted.
 3. **Only files listed in the confirmed plan are deleted.** Each one is checked again immediately before: inside the source, a regular file, unchanged size and modification time.
 4. **The interface never touches the file system.** It sends photo ids and options, and the main process decides.
@@ -42,6 +42,24 @@ FSS_FAKE_CAMERA=1 FSS_USERDATA=/tmp/filmsimulationstudio-test/data FSS_SOURCE=/t
 `FSS_FAKE_CAMERA` replaces a connected camera by a simulated one. `FSS_USERDATA` keeps your real marks and settings out of it. It does not change the destination folders, so choose throw-away ones in the summary before you confirm a run. Remove any real card before you start.
 
 `npm test` works only in temporary folders. To also run the tests that read real camera files, point `FSS_SAMPLES` to a folder with copies of HIF and RAF files. They only read from it.
+
+### Saving next to the original: check on a disk image
+
+Memory cards use exFAT or FAT32, which have no hard links and give every empty file the same number. The unit tests only imitate that. After a change to `src/core/save-beside.ts`, check by hand on macOS with a disk image. It is an ordinary file; never use a real card for this.
+
+```sh
+cd /tmp/filmsimulationstudio-test
+hdiutil create -size 220m -type SPARSE -fs ExFAT -volname FSSTEST card      # then again with: -fs "MS-DOS FAT32"
+mkdir -p mnt && hdiutil attach card.sparseimage -nobrowse -mountpoint "$PWD/mnt"
+mkdir -p mnt/DCIM/100_FUJI   # copy an X-T5 RAF or a sample RAF with a camera name (DSCF0001.RAF) into it
+FSS_FAKE_CAMERA=1 FSS_USERDATA="$PWD/data" FSS_SOURCE="$PWD/mnt" npm --prefix <repository> start
+```
+
+1. Under Settings choose "Onto the card, right next to the original". Develop the same photo twice with the same look. Expect `…_<look>-simulated.HIF` and `…_2.HIF`, both complete, and no `.fss-*.part` in `ls -la`.
+2. Create `DSCF0001_velvia-simulated.HIF` with some text yourself, then develop with Velvia. Expect a file with `_2`, and your text unchanged. In the app your file is a photo of its own.
+3. Quit, detach, attach and start again: the developed pictures still belong to their photo.
+4. While a picture is being developed, run `hdiutil detach -force "$PWD/mnt"`. Expect the picture in the folder on the computer with a reason. Attach again and open the folder: no `.fss-*.part` and no empty file stays.
+5. Detach the image and delete it.
 
 ## Photos
 

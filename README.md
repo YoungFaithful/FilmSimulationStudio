@@ -39,7 +39,7 @@ What gets copied:
 
 - **Every photo you did not reject counts as kept**, even if you never marked it.
 - **The RAW file of a kept photo is copied only if you mark it with "RAW".** Without the mark it simply stays on the card. A photo that exists only as RAW is always copied.
-- **Developed pictures next to the original are copied too.**
+- **Developed pictures next to the original are copied too.** The app recognises the ones it saved itself. A picture you edited, such as `DSCF1234_edit.JPG`, is a photo of its own with its own marks.
 - **Kept photos are never deleted from the card**, only rejected ones.
 - The backup is sorted into day folders such as `2026/2026-05-10/`. Existing files are never overwritten.
 
@@ -72,12 +72,14 @@ What gets copied:
 | `⌘ Enter` | Back up and clear |
 | `?` | Show these shortcuts |
 
-On Linux and Windows, use `Ctrl` instead of `⌘`. The menu bar lists every function with its shortcut.
+On Linux and Windows, use `Ctrl` instead of `⌘`. The menu bar lists every function with its shortcut, also those of steps you have hidden. The single keys of hidden steps do nothing.
+
+`X`, `P`, `U` and `F` mean the photo with the frame. If it is part of your selection, they mean the whole selection. The buttons in the grid always mean the selection. A message says what was marked, with an Undo button.
 
 ## What happens to your card, and when
 
 - **Before you confirm, nothing that is on the card is changed or deleted.** Your marks are stored on the computer.
-- **One exception adds files, and only if you choose it:** developed pictures can be saved on the card next to their original, as new files such as `DSCF2484_classic-chrome.HIF`. This is off at first. Existing files are never replaced. If the card is write-protected, too full or anything goes wrong, the picture goes to the folder on your computer and the app says so.
+- **One exception adds files, and only if you choose it:** developed pictures can be saved on the card next to their original, as new files such as `DSCF2484_classic-chrome.HIF`. This is off at first. Existing files are never replaced. If the card is write-protected, too full or anything goes wrong, the picture goes to the folder on your computer and the app says so. If the card is pulled out while a picture is being written, an unfinished file may stay on it; the app removes it the next time you open the card.
 - **Rejected photos are deleted permanently.** They do not go to the trash, because on a memory card the trash would keep the space occupied.
 - **Deleting starts only after every copy was verified.** If a single copy fails, nothing is deleted.
 - **All or nothing per photo.** A photo is the picture, its RAW file and everything developed from it. If one of these files is write-protected or has changed, all of them stay and the app tells you. Only a card that fails in the middle of deleting could leave half a photo behind.
@@ -95,6 +97,8 @@ Click "Capture time" and shift it for one photo, a selection, a group, a day or 
 FilmSimulationStudio does not upload anything itself. There are two ways:
 
 **Drag the pictures over.** Select photos, then drag the field "Drag out pictures" into the browser window with Google Photos. Of each photo the newest developed picture is taken, otherwise the HIF or JPEG. RAW files come along only if you tick "with RAW".
+
+What you drag are verified copies, so nothing can happen to the photos on the card, and a corrected capture time is included. The app makes them as soon as you select photos and shows the progress on the field. They need free space on your computer, up to 8 GB at a time, and are removed when you quit. The small button next to the field has the option **"Drag originals directly"**: faster and without copies, but if you drop the files in the Finder on the same card or in the Trash, they are **moved** off their place without this app asking. It is off at first.
 
 **Or let your browser watch a folder:**
 
@@ -217,7 +221,8 @@ FilmSimulationStudio hilft beim Sichten und Importieren von Fotos einer Fujifilm
 - **Vor Ihrer Bestätigung wird auf der Karte nichts verändert oder gelöscht.** Die Markierungen liegen nur auf dem Computer. Nur wenn Sie es so einstellen, kommen entwickelte Bilder als neue Dateien neben das Original auf die Karte.
 - **Verworfene Fotos werden endgültig gelöscht**, aber erst, wenn alle Kopien geprüft sind. Auf Wunsch bleiben sie vorher 30 Tage auf dem Computer; das ist voreingestellt.
 - **RAW-Dateien behaltener Fotos werden nur kopiert, wenn Sie sie mit „RAW“ markieren.** Sonst bleiben sie auf der Karte.
-- **Google Fotos:** Ausgewählte Bilder lassen sich direkt ins Browserfenster ziehen. Oder die App füllt einen Ordner. Diesen einmal auf photos.google.com in Chrome oder Edge unter „Ordner sichern“ auswählen.
+- **Eigene bearbeitete Bilder** wie `DSCF1234_edit.JPG` sind eigene Fotos mit eigenen Markierungen. Zum Original gehören nur Bilder, die die App selbst entwickelt hat.
+- **Google Fotos:** Ausgewählte Bilder lassen sich direkt ins Browserfenster ziehen. Gezogen werden geprüfte Kopien, die Fotos auf der Karte bleiben, wo sie sind. Wer „Originale direkt ziehen“ einschaltet, sollte die Dateien nicht im Finder auf derselben Karte oder im Papierkorb ablegen: Dann werden sie verschoben. Oder die App füllt einen Ordner. Diesen einmal auf photos.google.com in Chrome oder Edge unter „Ordner sichern“ auswählen.
 - **Fotolabor (experimentell, nur Mac):** Eine per USB angeschlossene X-T5 entwickelt ihre RAF-Dateien neu. Bisher an einer einzigen Kamera mit Firmware 4.31 erprobt. Nur mit der X-T5, inoffiziell und auf eigene Gefahr.
 - **Erster Start auf dem Mac:** macOS blockiert die App zunächst, weil sie nicht von Apple beglaubigt ist. Unter Systemeinstellungen → Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken und danach den Zugriff auf die Speicherkarte erlauben.
 

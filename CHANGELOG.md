@@ -9,11 +9,14 @@ New:
 - **Your steps:** at the first start the app asks what you want to do and shows only that. A short tour explains it. Both can be opened again. After an update the question comes once, with all steps ticked.
 - **Recipe list in the photo lab**: one click tries a recipe on the photo, arrows step through.
 - **Developed pictures next to the original** (off at first): with the look in the name, for example `DSCF2484_classic-chrome.HIF`. The app only adds a new file and never changes an existing one. If it cannot, the picture goes to the folder on the computer and you are told why.
-- **Versions**: developed pictures belong to their photo. You see them large in the app, and they are kept, rejected, backed up and deleted together with it.
-- **Drag selected pictures** into Google Photos or the Finder.
+- **Versions**: developed pictures belong to their photo. You see them large in the app, and they are kept, rejected, backed up and deleted together with it. Only pictures the app saved itself count. Your own `DSCF1234_edit.JPG` stays a photo of its own, as before.
+- **Drag selected pictures** into Google Photos or the Finder. The app hands out verified copies with the corrected capture time and shows how far they are. "Drag originals directly" is an option with a warning: the Finder can move those files off the card.
+- **Save as…** when a developed picture can be saved neither on the card nor in the folder, so that no work is lost.
+- **Hidden steps stay in the menu bar**, including dragging and the upload folder. Their single keys do nothing.
 
 Changed:
 
+- Keep, Reject, RAW and Clear always say which photos were marked, with an Undo button. With the keys the photo with the frame is meant, unless it is part of the selection.
 - "Finish…" is now called "Back up and clear…".
 - The hand-off to X RAW Studio is gone. Your "To develop" folder and its files stay where they are. RAW files marked for it earlier are still protected from "Also delete RAW files".
 - A rejected photo with developed pictures on the card is always kept on the computer for 30 days, even if you switched that off for the others.

@@ -11,15 +11,24 @@ with the camera, drag pictures into other programs, and, after one confirmation 
    app's user-data folder. There is exactly one other way to write to a source: when the user chose "next to the original"
    (`developPlace`, off by default) and has a photo developed, `save-beside.ts` **adds one new file** to the folder of that
    photo's own original. It
-   - writes only to a temporary file with a random name that it creates itself (`wx`), syncs it, reads it back and compares
-     the hash;
+   - writes only to a temporary file with a random name (`.fss-<uuid>.part`) that it creates itself (`wx`), syncs it, reads it
+     back and compares the hash;
    - gives the file its name only while no entry has it, in any letter case: by hard link, or on cards, which have none, by
-     a rename right after checking once more;
+     reserving the name with an empty file of its own (`wx`, which fails when somebody was faster) and renaming over exactly
+     that file, once it was checked to be still ours and empty. Only an error that says "no hard links" leads there;
    - refuses when the folder is not really inside the source (symlinks), when the scanned original is gone or changed, when
      the volume is write-protected or has less than the size of the picture plus 50 MB free;
-   - removes nothing but its own temporary file.
+   - removes nothing but these two files of its own. When it cannot, because the card was pulled out for example, they stay
+     on the card. Each of them is noted in `leftovers.json` before it is created, and the next scan of the folder removes
+     it: only under the noted path, only a regular file that is not larger than noted, and an empty file with a final name
+     only while the unchanged original is next to it;
+   - reports no failure once the picture has its name.
 
-   After any refusal or error the picture goes to the folder on the computer and the page says why.
+   After any refusal or error the picture goes to the folder on the computer and the page says why. That folder is checked before
+   the camera starts. If it fails as well, the picture is kept until the app quits and the user can save it elsewhere.
+
+   With "Drag originals directly" (`dragOriginals`, off by default, with a warning) the app still only reads, but the program
+   the files are dropped on can move them. Otherwise only temporary copies leave the app.
 2. **Delete is the last step and depends on verified copies.** If any copy or verification fails, nothing is deleted.
 3. **The core only deletes files it listed in the confirmed plan**, and re-checks each one (inside the source root,
    regular file, same size and modification time as scanned) immediately before `unlink`.
@@ -67,14 +76,14 @@ the packaged app use `out/`; nothing in there is edited or committed.
 |---|---|
 | `scan.ts` | Walk a source folder, ignore hidden/system entries, group files and developed versions into photos |
 | `versions.ts` | Names of developed pictures (`DSCF2484_classic-chrome.HIF`): make, recognise, sort |
-| `save-beside.ts` | Rule 1: add a developed picture next to its original. The only code that writes to a source |
+| `save-beside.ts` | Rule 1: add a developed picture next to its original, and remove what an interrupted attempt left. The only code that writes to a source |
 | `drag.ts` | Which files of a photo are dragged into other programs |
 | `settings.ts` | Stored settings with defaults; drops what earlier versions wrote and this one no longer knows |
 | `heif.ts` | Find the JPEG thumbnail items embedded in Fujifilm HIF files and return their bytes + rotation |
 | `raf.ts` | Read the RAF header and return the embedded JPEG preview bytes |
 | `meta.ts` | Capture data via ExifTool (`exiftool-vendored`): time, lens, exposure, film simulation, rating |
 | `fuji.ts` | Pure mapping from raw MakerNote values to display names (film simulation etc.) |
-| `store.ts` | Small JSON stores in the user-data folder (settings, marks, history), atomic writes |
+| `store.ts` | Small JSON stores in the user-data folder (settings, marks, history, versions, leftovers), atomic writes |
 | `legacy.ts` | Names of version 0.1.0 and the one-time carry-over of its stores |
 | `plan.ts` | Photos + marks + history + options -> plan (copy jobs, delete list, totals); reads destinations, changes nothing |
 | `transfer.ts` | Execute a plan: copy to `.part`, hash, fsync, re-read and compare, rename; then delete |
@@ -123,12 +132,15 @@ time: that is only known after metadata was read, and a key must not change unde
 Identical copies in several folders also get their relative path added, so that a mark applies to one of them only.
 Marking such a photo clears an older mark under its plain key, which would otherwise return once the duplicate is gone.
 
-**Developed versions.** A HIF or JPG named `<camera name>_<look>` or `<camera name>_<look>_<n>` belongs to the photo with that
-camera name in the same folder. A camera name is four letters, digits or underscores and four digits; `<look>` is lower
+**Developed versions.** A file on the source is a version of a photo **only if this app recorded creating it**: `versions.json` holds,
+per RAW (name, size, time), the name, size and time of each picture saved next to it. The folder is not part of it, because a card
+can be mounted elsewhere; the picture has to be in the same folder as the RAW. Everything else is a photo of its own with its own
+key and marks, whatever its name: a picture edited by the user must not be deleted together with the original. The same goes for a
+version that was changed in place, whose original is gone, or after the app's data was lost.
+Versions are named `<camera name>_<look>` or `<camera name>_<look>_<n>`. A camera name is four letters, digits or underscores and four digits; `<look>` is lower
 case, starts with a letter and has only `a-z`, `0-9` and `-`. It is the slug of the saved look or recipe when that was
 applied unchanged (the exposure does not count), else the id of the film simulation. Versions never change the key, the
-time or the name of a photo, are never its `image` and never a source for developing. Without an original in the folder such a
-file is an ordinary photo of its own. When HIF and JPG of the same name are two photos, the versions go with the one that has
+time or the name of a photo, are never its `image` and never a source for developing. When HIF and JPG of the same name are two photos, the versions go with the one that has
 the RAW. Pictures saved on this computer are remembered in `developed.json` by photo key and shown as long as the file is there.
 
 **Marks and time corrections belong to one source folder.** `marks.json` and `shifts.json` hold
@@ -161,7 +173,7 @@ plus the folders from settings (`backupDir`, `uploadDir`, `rejectsDir`).
 - "Wanted files" of a kept photo: its `image`; its `raw` when marked `raw` **or** when it has no `image`
   (a RAW-only photo is the photo); its `video` when the destination includes videos; all its `versions`.
 - **backup**: wanted files -> `backupDir/YYYY/YYYY-MM-DD/<original name>` (camera day, from `time`).
-- **upload** (Google Photos staging folder): wanted files not yet in the upload history -> `uploadDir/<name>`;
+- **upload** (Google Photos staging folder): wanted files not yet in the upload history (by name, and for a version also by the size and time of the recorded copy, because a deleted one can be developed again under the same name) -> `uploadDir/<name>`;
   with `uploadAsHeic`, `.HIF` copies are named `.HEIC` (content unchanged). Of a photo with versions only the newest one goes
   there, in place of the image, and the RAW only when it is marked.
 - **del**: all files of rejected photos, versions included. **A rejected photo with versions always needs a verified copy of
@@ -181,7 +193,8 @@ plus the folders from settings (`backupDir`, `uploadDir`, `rejectsDir`).
   a run ends. `transfer.ts` never uses them: it compares again.
 - **Copies made earlier.** Correcting the time changes the content of a file, so comparing would not recognise such a
   copy and create a ` (2)`. The store therefore records every finished copy (`copies.json`: destination, key and
-  source file name -> path, size of the original, size of the copy, shift). The plan consults this first: if the
+  source file name -> path, size and time of the original, size of the copy, shift). Records of 0.2.0 have no time of the
+  original; they are never taken for a version. The plan consults this first: if it is about exactly this original and the
   recorded file is still inside the destination folder with its recorded size, it is already there, whatever day
   folder the photo belongs to now. Only without a valid record the name and content rule applies. If `copies.json` is
   lost, corrected copies are copied once more as ` (2)`; nothing is lost.
@@ -242,10 +255,15 @@ fails between two files can still leave half a photo. Cancelling takes effect be
   shows. A choice goes to the page as the event `command`; the page reports which commands are possible and which are
   switched on (`setMenuState`). Only combinations with Cmd/Ctrl are real accelerators. Single keys are handled by the page, so
   that they never interfere with typing, and are only written behind the name.
-- **Dragging out**: the page sends photo ids; the main process picks the files (`drag.ts`), checks that they are still there
-  and calls `webContents.startDrag`. It only reads. What the receiving program does with the files is up to it.
+  Commands of a step the user has hidden stay in the menus; only their single key is off and not shown.
+- **Dragging out**: the page sends photo ids; the main process picks the files (`drag.ts`) and calls `webContents.startDrag`.
+  The receiving program can move what it gets, so it gets copies: `drag-copies.ts` makes them in the background as soon as
+  photos are ticked, in `drag` in the user-data folder, with the same code as a run (`copyVerified`: compared with the original,
+  corrected time). They have the name of the source, each in a folder of its own. All together take at most 8 GB and leave 1 GB
+  free; older ones go first, but not within 30 minutes after they were dragged. Too little space is reported and nothing is
+  copied. The folder is emptied at the start and when quitting. With `dragOriginals` the files themselves are dragged.
 - While photos are being developed, neither a run nor ejecting starts; while a run is going on, developed pictures go to the
-  folder on the computer.
+  folder on the computer. `Session` itself refuses, so every way there is covered.
 
 ### Develop
 
@@ -281,26 +299,28 @@ The types are no protection at run time: `ipc.ts` in the main process still chec
 | `ft.getMeta(id)` | `Meta` |
 | `ft.setMarks([{ key, mark }])` | `void` (a `null` mark clears it) |
 | `ft.setTimeShift(ids, minutes)` | all photos as `PhotoLite[]`, newest first (`minutes` is the total correction, 0 removes it) |
-| `ft.setSettings(patch)` | new settings; among them `flow: { cull, develop, share, backup }` (`null` until asked), `developPlace: 'folder' \| 'original'`, `recipePanel`, `tourDone` |
+| `ft.setSettings(patch)` | new settings; among them `flow: { cull, develop, share, backup }` (`null` until asked), `developPlace: 'folder' \| 'original'`, `recipePanel`, `tourDone`, `dragOriginals`, `dragOriginalsWarned` |
 | `ft.previewPlan(options)` | plan summary (counts, bytes, free space, warnings) plus `blocked: bool` |
 | `ft.runPlan(options)` | `{ status: 'done' \| 'cancelled' \| 'changed', result?, saveError? }`; `result` as from `transfer.ts`, `saveError` when history and marks could not be saved at the end; emits progress events |
 | `ft.cancelRun()` | `void` |
 | `ft.openVideo(id)` | `void`; opens a copy in the default player |
 | `ft.reveal(target)`, `ft.openGooglePhotos()`, `ft.openProjectPage()`, `ft.eject()` | `void` |
 | `ft.revealPhoto(id, version \| null)` | `void`; shows that file in the Finder |
-| `ft.startDrag(ids, includeRaw)` | `{ files, missing }`: how many files are being dragged, and how many were no longer there |
+| `ft.prepareDrag(ids, includeRaw)` | `DragState = { request, total, done, missing, problem: 'space' \| null }`; makes the copies in the background, progress in the event `drag`; without ids it stops |
+| `ft.startDrag(ids, includeRaw)` | `{ files, missing, isPreparing }`: how many files are being dragged, and how many were no longer there; `isPreparing` when the copies are not ready, then nothing is dragged |
 | `ft.cancelDrag()` | `void`; the button was released before the drag began |
 | `ft.setMenuState(enabled, checked)`, `ft.popupMenu(names)` | `void`; names of commands, unknown ones are ignored or refused |
 | `ft.developOpen(id)` | `{ asShot, model, firmware }`; wait for it before rendering the same photo |
 | `ft.developRender(id, 'preview' \| 'detail', look)` | `{ token, width, height, warnings, ms }` |
-| `ft.developExport(ids, look, 'heif' \| 'jpeg', name)` | `{ done: [{ id, file, version, place, fallback?, notes, warnings }], failed, cancelled, error? }`; `name` of the look applied unchanged, else `''`; `place` is `'original'` or `'folder'`, `fallback` why it is not next to the original (`name`, `outside`, `changed`, `readOnly`, `space`, `failed`, `busy`); emits `developProgress` |
+| `ft.developExport(ids, look, 'heif' \| 'jpeg', name)` | `{ done: [{ id, file, version, place, fallback?, isLeftBehind, notes, warnings }], failed: [{ id, name, error, kept? }], cancelled, error? }`; `name` of the look applied unchanged, else `''`; `place` is `'original'` or `'folder'`, `fallback` why it is not next to the original (`name`, `outside`, `changed`, `readOnly`, `space`, `failed`, `busy`); emits `developProgress` |
+| `ft.developSaveAs(kept)` | `{ file }`, `{ error }` or `null` when cancelled; asks where to save a picture that could be saved nowhere (`kept` from `failed`). Never on a memory card or in the source, never over an existing file |
 | `ft.developCancel()`, `ft.developClose()`, `ft.developReset()` | `void`; `Reset` only after the user restarted the camera |
 | `ft.getLibrary()` | `{ recipes, looks, art }` |
 | `ft.saveLook(name, look)`, `ft.renameLook(id, name)`, `ft.deleteLook(id)`, `ft.exportLooks()`, `ft.importLooks()` | see `looks.ts` |
-| `ft.on('progress' \| 'meta' \| 'sources' \| 'fullscreen' \| 'command' \| 'versions', cb)` | unsubscribe function; `fullscreen` carries a bool, `command` is `{ name, popup }`; `versions` a `PhotoLite` that was developed |
+| `ft.on('progress' \| 'meta' \| 'sources' \| 'fullscreen' \| 'command' \| 'drag' \| 'versions', cb)` | unsubscribe function; `fullscreen` carries a bool, `command` is `{ name, popup }`; `versions` a `PhotoLite` that was developed |
 
 `PhotoLite = { id, key, name, time, shiftMin, size, image: ext \| null, raw: bool, video: bool, files: [{ name, size, kind }],
-versions: [{ id, name, look, place: 'original' | 'folder' }] }`, versions newest first.
+versions: [{ id, name, look, place: 'original' | 'folder', isBackedUp }] }`, versions newest first.
 Develop calls return failures as `{ error: { code, reason, powerCycle } }` and outdated requests as `{ superseded: true }`.
 The events `develop` (state of the camera) and `developProgress` belong to them.
 Metadata for all photos is read in the background after a scan and pushed in batches via the `meta` event
@@ -316,8 +336,13 @@ Metadata for all photos is read in the background after a scan and pushed in bat
   (`drag-tray.ts`), back up, and at the right the next step.
 - **Selection** (`state.ts`): the circle on a photo, Cmd/Ctrl-click and Shift-click work alike in the overview and in both
   filmstrips. Clicks and arrow keys keep the selection; Esc and "Clear" end it. In the overview commands act on the selection,
-  in the single photo on the photo shown. Keep and Reject end the selection.
-- **Steps** (`setup.ts`, `hasStep()`): what the user does not need is hidden. The menu still offers it.
+  in the single photo on the photo shown. Keep and Reject end the selection. The single keys for marking mean the photo with the
+  frame when it is not part of the selection, which then stays. A message names the photo or the number of photos, with Undo.
+  A context menu is about the photo that was clicked, or the selection when it belongs to it.
+- **Steps** (`setup.ts`, `hasStep()`): what the user does not need is hidden. The menu still offers it, `share` and `upload`
+  included; the single keys of hidden steps do nothing.
+- **Focus**: Enter and Space belong to a focused button first. After a mouse click no button keeps the focus.
+- **Key names** are written for the Mac and converted by `hotkey()` elsewhere.
 - **Versions**: the newest developed picture stands for a photo until another one is chosen in the single photo.
 - **Grid**: virtualised, day headings, within a day groups split where the gap between shots exceeds a setting
   (default 30 min). Newest first.
@@ -329,7 +354,7 @@ Metadata for all photos is read in the background after a scan and pushed in bat
 - **Photo lab** (`develop.ts`, controls in `develop-panel.ts`, recipes in `recipe-list.ts`): embedded preview at once, small camera preview after a change,
   full-size render for the 100 % window once that has settled. Edits live in memory until the source changes. A recipe from the list takes the same way as
   any other change, so stepping through quickly asks the camera only for the last one. After developing, the stage shows the
-  saved file itself.
+  saved file itself. The filmstrip is limited to the chosen photos when the lab was opened with several of them.
 - **Zoom** (`zoom.ts`, for loupe and Develop): the picture is laid out once at the size that fits, then moved only by a
   transform, at most once per frame. While it moves, the class `moving` (`will-change`) keeps the browser from drawing it
   again; at rest it is drawn sharply. Scale 1 is one picture pixel per screen pixel. In Develop the full-size render for the
@@ -363,14 +388,17 @@ they are; the defaults, which are never stored, are now below `Pictures/FilmSimu
 
 ```js
 // scan.ts
-scanSource(root)                         // -> Promise<{ root, photos: Photo[] }>   sorted newest first, ids assigned
+scanSource(root, isOwnVersion?)          // -> Promise<{ root, photos: Photo[] }>   sorted newest first, ids assigned;
+                                         //    isOwnVersion(file, raw): from the store; without it nothing is a version
 applyCaptureTimes(photos, metaByKey, shiftsByKey)
                                          // -> photos, in place: sets `time` and `shiftMin`, sorts, re-assigns ids; keys stay
 setCaptureTime(photo, meta, shiftMin)    // the same for one photo, without changing order and ids
 
 // save-beside.ts
-saveBeside({ from, root, original, suffix, extension })
-                                         // -> Promise<File>; throws SaveError with a code, then nothing was left behind
+saveBeside({ from, root, original, suffix, extension, journal })
+                                         // -> Promise<File>; throws SaveError with a code, then no picture was added; what could
+                                         //    not be removed again is still in the journal
+removeLeftovers(root, entries, journal)  // -> Promise<void>; before a scan
 
 // heif.ts   (never throws on unknown layouts: returns null so the caller can fall back)
 readEmbeddedJpeg(path, minLongEdge)      // -> Promise<{ data: Buffer, width, height, rotation /* 0|90|180|270 cw */ } | null>
@@ -386,7 +414,9 @@ createMetaReader()                       // -> { read(photo): Promise<Meta>, rea
 createStore(dir)                         // -> { getSettings(), setSettings(patch), getMarks(root), setMarks(root, [{key, mark}]),
                                          //      getHistory(), addHistory(dest, key, fileNames),
                                          //      addCopy(job) /* history + record */, getCopies(), getShifts(root),
-                                         //      getDeveloped() /* { [key]: [{ path, size, mtimeMs, look }] } */, addDeveloped(key, file),
+                                         //      getDeveloped(key) /* [{ path, size, mtimeMs, look }] */, addDeveloped(key, file),
+                                         //      addVersion(raw, file), isOwnVersion(file, raw), journal /* { begin(entry), end(path) } */, getLeftovers(),
+                                         //      copyOf(dest, key, name),
                                          //      rawWantedCheck() /* -> (key) => bool, marked raw (or, up to 0.2.0, edit) under any root */,
                                          //      setShifts(root, [{key, minutes}]), damagedFiles() /* { [name]: path where it was kept } */,
                                          //      getMetaCache(), putMeta(key, meta), flush() }
