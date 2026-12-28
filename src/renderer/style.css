@@ -436,7 +436,7 @@ input[type='text'] { font: inherit; font-size: 15px; width: 100%; padding: 7px 1
 .area.active, .area.active:hover:not(:disabled) { background: #444; color: var(--white); }
 #actionbar { flex: none; min-height: 62px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 8px 14px; background: #202020; border-top: 1px solid #2c2c2c; }
 #actionbar > div { display: flex; align-items: center; gap: 7px; }
-.ab-select { flex: 1 1 0; min-width: 0; }
+.ab-select { flex: 1 1 0; min-width: min-content; }
 .ab-next { flex: 1 1 auto; justify-content: flex-end; }
 button.big { padding: 9px 15px; font-size: 14px; border-radius: 8px; }
 .selected-count { color: var(--accent); font-size: 14px; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -538,13 +538,16 @@ button.big { padding: 9px 15px; font-size: 14px; border-radius: 8px; }
 .lit { outline: 3px solid var(--white); outline-offset: 3px; border-radius: 9px; }
 
 @media (width < 1500px) { .filters .filter { padding: 4px 6px; } #toolbar { gap: 8px; } #toolbar input { width: 70px; margin: 0 2px; } .wide { display: none; } }
-@media (width < 1320px) {
-  .filter .count, .filter.zero:not(.active) { display: none; }
-  .select-hint { display: none; }
-  .dev-body.with-recipes { grid-template-columns: 192px minmax(0, 1fr) 318px; }
+@media (width < 1480px) {
+  .select-hint, .tray-handle .dim { display: none; }
   button.big { padding: 9px 11px; font-size: 13px; }
-  .tray-handle .dim, .tray-raw { display: none; }
   .tray-handle { padding: 9px 11px; }
 }
+@media (width < 1320px) {
+  .filter .count, .filter.zero:not(.active) { display: none; }
+  .dev-body.with-recipes { grid-template-columns: 192px minmax(0, 1fr) 318px; }
+}
+@media (width < 1360px) { .ab-next > button:not(.primary) { font-size: 0; gap: 0; } #actionbar { gap: 8px; } }
+@media (width < 1180px) { .select-this span, .select-this:not([hidden]) + .selected-count { display: none; } #actionbar > div { gap: 4px; } #actionbar { padding: 8px; } button.big { padding: 9px 8px; } }
 @media (width < 1120px) { .appbar-right button span, .view-switch button { font-size: 0; gap: 0; } #toolbar select { max-width: 120px; } .ab-select > button:first-of-type + .selected-count + button { display: none; } .area { min-width: 110px; } }
 .icon-more { stroke-width: 2.6; }

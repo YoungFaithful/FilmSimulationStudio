@@ -42,7 +42,8 @@ export function initActionBar() {
     if (bar.hidden) return;
     const selected = state.selection.size;
     count.textContent = selected ? t('selected', selected) : '';
-    count.hidden = none.hidden = !selected;
+    count.hidden = !selected;
+    none.hidden = !selected || isSingle;
     hint.hidden = selected > 0 || isSingle;
     tick.hidden = !isSingle;
     all.hidden = isSingle;
