@@ -1,13 +1,18 @@
 'use strict';
 
-const { dialog, ipcMain, powerSaveBlocker, shell } = require('electron');
+const { dialog, ipcMain, nativeImage, powerSaveBlocker, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');
+const { filesToDrag } = require('../core/drag');
 const library = require('../core/recipe-library.json');
+const { cleanFlow, DEVELOP_PLACES } = require('../core/settings');
+const { developedOf, findVersion } = require('../core/versions');
 const { listSources } = require('../core/volumes');
+const { isCommand, SEPARATOR } = require('./menu');
 
 const GOOGLE_PHOTOS_URL = 'https://photos.google.com/';
+const PROJECT_URL = 'https://github.com/YoungFaithful/FilmSimulationStudio';
 const FOLDER_SETTINGS = ['backupDir', 'uploadDir', 'rejectsDir', 'developDir'];
 const FILM_ART = path.join(__dirname, '../../assets/films');
 const PLAN_OPTIONS = [
@@ -15,6 +20,7 @@ const PLAN_OPTIONS = [
 ];
 const LOOK_FILES = [{ name: 'JSON', extensions: ['json'] }];
 const MAX_TEXT = 4096;
+const DRAG_ICON_PX = 128;
 const MAX_SHIFT_MINUTES = 14 * 24 * 60;
 
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -42,12 +48,19 @@ async function openPath(target) {
  * @param {import('./develop').Develop} deps.develop
  * @param {string} deps.playbackDir holds the one video that was last opened in another player
  */
-function registerIpc({ window, page, session, develop, store, getSettings, info, strings, allowedPaths, playbackDir }) {
+function registerIpc({ window, page, session, develop, previews, menus, store, getSettings, info, strings, allowedPaths, playbackDir }) {
   const handle = (name, fn) => ipcMain.handle(`ft:${name}`, (event, ...args) => {
     const trusted = event.sender === window.webContents && isPage(event.senderFrame, page);
     if (!trusted) throw new Error('not allowed');
     return fn(...args);
   });
+
+  /** Different ids of the open source. */
+  const checkIds = (ids) => {
+    const count = session.source?.photos.length || 0;
+    check(Array.isArray(ids) && ids.length > 0 && ids.length <= count && new Set(ids).size === ids.length, 'ids');
+    for (const id of ids) check(Number.isInteger(id) && id >= 0 && id < count, 'ids');
+  };
 
   handle('init', () => ({ ...info(), settings: getSettings() }));
 
@@ -104,8 +117,11 @@ function registerIpc({ window, page, session, develop, store, getSettings, info,
       else if (key === 'thumbSize') check(isWithin(value, 80, 1000), key);
       else if (key === 'developFormat') check(value === 'heif' || value === 'jpeg', key);
       else if (key === 'developAccepted') check(value === true, key);
+      else if (key === 'developPlace') check(DEVELOP_PLACES.includes(value), key);
+      else if (key === 'recipePanel' || key === 'tourDone') check(typeof value === 'boolean', key);
+      else if (key === 'flow') check(cleanFlow(value), key);
       else check(key === 'finishOptions', key);
-      clean[key] = key === 'finishOptions' ? planOptions(value) : value;
+      clean[key] = key === 'finishOptions' ? planOptions(value) : key === 'flow' ? cleanFlow(value) : value;
     }
     store.setSettings(clean);
     return getSettings();
@@ -113,6 +129,7 @@ function registerIpc({ window, page, session, develop, store, getSettings, info,
 
   handle('previewPlan', (options) => session.previewPlan(planOptions(options)));
   handle('runPlan', async (options) => {
+    if (develop.batch) throw new Error('photos are being developed'); // they may be saved on the source
     const awake = powerSaveBlocker.start('prevent-app-suspension');
     try {
       return await session.runPlan(planOptions(options));
@@ -121,14 +138,62 @@ function registerIpc({ window, page, session, develop, store, getSettings, info,
     }
   });
   handle('cancelRun', () => session.cancelRun());
-  handle('eject', () => session.eject());
+  handle('eject', () => {
+    if (develop.batch) throw new Error('photos are being developed');
+    return session.eject();
+  });
 
   handle('reveal', (target) => {
     check(FOLDER_SETTINGS.includes(`${target}Dir`), 'target');
     return openPath(getSettings()[`${target}Dir`]);
   });
 
+  handle('revealPhoto', (id, version) => {
+    checkIds([id]);
+    const photo = session.source.photos[id];
+    const file = version === null ? photo.files[0] : findVersion(photo, String(version));
+    check(file, 'version');
+    shell.showItemInFolder(file.path);
+  });
+
   handle('openGooglePhotos', () => shell.openExternal(GOOGLE_PHOTOS_URL));
+  handle('openProjectPage', () => shell.openExternal(PROJECT_URL));
+
+  // Dragging out of the window. The page names photos, never files. Reading only: what happens to the files is up to the
+  // program they are dropped on.
+  let drag = 0;
+  handle('startDrag', async (ids, includeRaw) => {
+    checkIds(ids);
+    check(typeof includeRaw === 'boolean', 'includeRaw');
+    const own = ++drag;
+    const photos = ids.map((id) => session.source.photos[id]);
+    const wanted = filesToDrag(photos, { includeRaw });
+    const present = await Promise.all(wanted.map((file) => fs.promises.lstat(file.path).then((st) => st.isFile() && st.size === file.size, () => false)));
+    const files = wanted.filter((_file, i) => present[i]).map((file) => file.path);
+    const icon = files.length > 0 && await dragIcon(photos[0]);
+    if (!icon || own !== drag) return { files: 0, missing: wanted.length - files.length }; // the button was released meanwhile
+    window.webContents.startDrag({ file: files[0], files, icon });
+    return { files: files.length, missing: wanted.length - files.length };
+  });
+  handle('cancelDrag', () => { drag += 1; });
+
+  async function dragIcon(photo) {
+    const [version] = developedOf(photo);
+    const data = await previews.get(version ? { image: version } : photo, 'thumb').catch(() => null);
+    const image = data ? nativeImage.createFromBuffer(data) : nativeImage.createEmpty();
+    // macOS refuses to drag without a picture.
+    return image.isEmpty() ? nativeImage.createFromBitmap(Buffer.alloc(32 * 32 * 4, 0x99), { width: 32, height: 32 }) : image.resize({ width: DRAG_ICON_PX });
+  }
+
+  const isNames = (list) => Array.isArray(list) && list.length <= 200 && list.every((name) => typeof name === 'string');
+  handle('setMenuState', (enabled, checked) => {
+    check(isNames(enabled) && isNames(checked), 'commands');
+    menus.setState(enabled, checked);
+  });
+  handle('popupMenu', (names) => {
+    check(isNames(names) && names.every((name) => name === SEPARATOR || isCommand(name)), 'commands');
+    menus.popup(names);
+  });
 
   // Nothing is sent to a camera before the user has read and accepted the notice.
   const develops = (name, fn) => handle(name, (...args) => {
@@ -144,12 +209,11 @@ function registerIpc({ window, page, session, develop, store, getSettings, info,
     check(slot === 'preview' || slot === 'detail', 'slot');
     return develop.render(id, slot, look);
   });
-  develops('developExport', (ids, look, format) => {
-    const count = session.source?.photos.length || 0;
-    check(Array.isArray(ids) && ids.length > 0 && ids.length <= count && new Set(ids).size === ids.length, 'ids');
-    ids.forEach(checkId);
+  develops('developExport', (ids, look, format, name) => {
+    checkIds(ids);
     check(format === 'heif' || format === 'jpeg', 'format');
-    return develop.export(ids, look, { format });
+    check(isText(name), 'name');
+    return develop.export(ids, look, { format, name });
   });
   handle('developCancel', () => develop.cancel());
   handle('developClose', () => develop.close());

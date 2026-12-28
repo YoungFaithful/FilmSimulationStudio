@@ -7,6 +7,8 @@ const path = require('node:path');
 const { DevelopQueue, CameraError } = require('../core/develop-queue');
 const { cleanLook, fitLook, HEIF_NEEDS, heifProblem, lookText, readAsShot } = require('../core/look.mjs');
 const { hashFile, isInside, nearestExisting } = require('../core/plan');
+const { saveBeside, SaveError } = require('../core/save-beside');
+const { versionSuffix } = require('../core/versions');
 const { listSources } = require('../core/volumes');
 const { CameraSession } = require('./camera-session');
 
@@ -26,6 +28,8 @@ class Develop {
    * @param {() => object | null} deps.getSource
    * @param {() => object} deps.getSettings
    * @param {{ shiftDates: (file: string, minutes: number) => Promise<void> }} deps.metaReader
+   * @param {(photo: object, file: object, place: 'original' | 'folder') => string} [deps.onSaved] returns the id of the picture
+   * @param {() => boolean} [deps.isSourceBusy] whether files of the source are being copied or deleted
    * @param {string | null} deps.unavailable reason why there is no camera access: 'platform' | 'helper' | 'screenshot'
    */
   constructor(deps) {
@@ -78,24 +82,28 @@ class Develop {
 
   /**
    * Develops photos one after the other and saves them. Progress is sent as 'developProgress'.
-   * @param {number[]} ids @param {object} look @param {{ format: 'heif' | 'jpeg' }} options
+   * Next to the original when the user chose that (`developPlace`), otherwise, or when that does not work, in the folder on
+   * this computer; `fallback` in the result then says why.
+   * @param {number[]} ids @param {object} look
+   * @param {{ format: 'heif' | 'jpeg', name?: string }} options name: of the saved look or recipe, if applied unchanged
    */
-  async export(ids, look, { format }) {
+  async export(ids, look, { format, name = '' }) {
     if (this.batch) throw new Error('Already developing');
     const style = cleanLook(look);
     const photos = ids.map((id) => this.#photo(id));
-    const folder = this.getSettings().developDir;
+    const { developDir: folder, developPlace } = this.getSettings();
+    const target = { folder, isBeside: developPlace === 'original', lookName: name };
     const result = { done: [], failed: [], cancelled: false };
     this.batch = result; // cancel() notes it there
     const progress = (photo, state) => this.send('developProgress', { id: photo.photoId, state, done: result.done.length + result.failed.length, total: photos.length });
     try {
-      await this.#checkFolder(folder);
+      if (!target.isBeside) await this.#checkFolder(folder);
       if (result.cancelled) return result;
       await Promise.all(photos.map(async (photo) => {
         try {
           const saved = await this.queue.add(photo, async (session, info) => {
             progress(photo, 'running');
-            return this.#develop(session, info, photo, style, format, folder);
+            return this.#develop(session, info, photo, style, format, target);
           });
           if (saved.superseded) return;
           result.done.push({ id: photo.photoId, ...saved });
@@ -143,7 +151,7 @@ class Develop {
   #photo(id) {
     const photo = this.findPhoto(id);
     if (!photo?.raw) throw new TypeError('invalid argument: id');
-    return { id: `${this.getSource().number}|${id}`, key: photo.key, name: photo.name, shiftMin: photo.shiftMin, raf: photo.raw.path, photoId: id };
+    return { id: `${this.getSource().number}|${id}`, key: photo.key, name: photo.name, shiftMin: photo.shiftMin, raf: photo.raw.path, photoId: id, photo, root: this.getSource().root };
   }
 
   #openSession(photo) {
@@ -160,29 +168,56 @@ class Develop {
     return session;
   }
 
-  async #develop(session, info, photo, style, format, folder) {
+  async #develop(session, info, photo, style, format, target) {
     const asShot = readAsShot(info.cells);
     const heif = format === 'heif';
     const fitted = fitLook(heif ? { 'colour-space': HEIF_NEEDS['colour-space'], ...style } : style, asShot);
     const problem = heif && heifProblem(fitted.look, asShot);
     if (problem) throw new CameraError('refused', `heif:${problem}`);
     await this.#checkSpace(this.folder);
-    await this.#checkSpace(folder);
+    if (!target.isBeside) await this.#checkSpace(target.folder);
     const extension = heif ? '.HIF' : '.JPG';
     const result = await session.render(heif ? 'full-heif' : 'full-jpeg', lookText(fitted.look), this.#newFile(extension));
     try {
-      if (photo.shiftMin) await this.metaReader.shiftDates(result.file, photo.shiftMin);
-      const name = path.basename(photo.raf).replace(/\.[^.]*$/, '') + (this.simulated ? ' (simulated)' : '');
-      const file = await saveCopy(result.file, folder, name, extension);
-      return { file, notes: fitted.notes, warnings: result.warnings };
+      const look = versionSuffix(target.lookName, fitted.look.film ?? asShot.look.film);
+      const { file, place, fallback } = await this.#save(result.file, photo, look, extension, target);
+      const version = this.onSaved?.(photo.photo, { ...file, look }, place);
+      return { file: file.path, place, fallback, version, notes: fitted.notes, warnings: result.warnings };
     } catch (error) {
+      if (error instanceof CameraError) throw error;
       throw new CameraError('photo', `saving failed: ${error.message}`); // the camera is fine
     } finally {
       await fs.rm(result.file, { force: true }).catch(() => {});
     }
   }
 
-  /** Never onto a memory card or into the folder the photos come from. */
+  /**
+   * Next to the original the picture keeps the time of the camera clock, like all files there: a correction is written into
+   * the copies when they are made. In the folder it is a finished copy and gets the corrected time now.
+   */
+  async #save(from, photo, look, extension, target) {
+    let fallback;
+    if (target.isBeside) {
+      try {
+        if (this.isSourceBusy?.()) throw new SaveError('busy');
+        const suffix = this.simulated ? `${look}-simulated` : look;
+        return { file: await saveBeside({ from, root: photo.root, original: photo.photo.raw, suffix, extension }), place: 'original' };
+      } catch (error) {
+        if (!(error instanceof SaveError)) throw error;
+        fallback = error.code;
+        this.logStream?.write(`not saved next to the original: ${error.code}\n`);
+      }
+      await this.#checkFolder(target.folder);
+      await this.#checkSpace(target.folder);
+    }
+    if (photo.shiftMin) await this.metaReader.shiftDates(from, photo.shiftMin);
+    const name = path.basename(photo.raf).replace(/\.[^.]*$/, '') + (this.simulated ? ' (simulated)' : '');
+    const file = await saveCopy(from, target.folder, name, extension);
+    const { size, mtimeMs } = await fs.lstat(file);
+    return { file: { path: file, size, mtimeMs }, place: 'folder', fallback };
+  }
+
+  /** The folder on this computer is never on a memory card or where the photos come from. */
   async #checkFolder(folder) {
     try {
       const existing = await nearestExisting(folder);

@@ -2,10 +2,11 @@
 
 const { contextBridge, ipcRenderer } = require('electron');
 
-const EVENTS = new Set(['progress', 'meta', 'sources', 'fullscreen', 'command', 'develop', 'developProgress']);
+const EVENTS = new Set(['progress', 'meta', 'sources', 'fullscreen', 'command', 'develop', 'developProgress', 'versions']);
 const CALLS = [
   'init', 'listSources', 'chooseFolder', 'scan', 'getMeta', 'setMarks', 'setTimeShift', 'setSettings', 'previewPlan', 'runPlan',
   'cancelRun', 'reveal', 'openGooglePhotos', 'openVideo', 'eject',
+  'startDrag', 'cancelDrag', 'revealPhoto', 'openProjectPage', 'setMenuState', 'popupMenu',
   'developOpen', 'developRender', 'developExport', 'developCancel', 'developClose', 'developReset',
   'getLibrary', 'saveLook', 'renameLook', 'deleteLook', 'exportLooks', 'importLooks',
 ];

@@ -1,17 +1,19 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, dialog, session: electronSession } = require('electron');
+const { app, BrowserWindow, dialog, session: electronSession } = require('electron');
 const { existsSync } = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { carryOverStores } = require('../core/legacy');
 const { createMetaReader } = require('../core/meta');
+const { readSettings } = require('../core/settings');
 const { createStore } = require('../core/store');
 const { purgeOldRejects } = require('../core/transfer');
 const { listSources } = require('../core/volumes');
 const { Develop } = require('./develop');
 const { ImageHelper } = require('./helper');
 const { registerIpc } = require('./ipc');
+const { createMenus } = require('./menu');
 const { Previews } = require('./previews');
 const { handleScheme, registerScheme } = require('./protocol');
 const { takeScreenshot } = require('./screenshot');
@@ -61,8 +63,9 @@ async function start() {
     thumbSize: 240,
     developFormat: 'heif',
     developAccepted: false,
+    recipePanel: true,
   };
-  const getSettings = () => ({ ...defaults, ...store.getSettings() });
+  const getSettings = () => readSettings(store.getSettings(), defaults);
 
   // Permission requests, pop-ups and navigation have no place in this app.
   electronSession.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
@@ -96,17 +99,17 @@ async function start() {
     findPhoto: (id) => session.source?.photos[id], getSource: () => session.source,
     loadHalt: () => (isSimulated ? null : store.getSettings().cameraHalt),
     saveHalt: (cameraHalt) => { if (!isSimulated) store.setSettings({ cameraHalt }); },
+    onSaved: (photo, file, place) => session.addDeveloped(photo, file, place), isSourceBusy: () => Boolean(session.run),
     simulated: isSimulated, unavailable: whyNoCamera(developHelper),
   });
   await develop.prepare();
   handleScheme((scan, id) => session.findPhoto(scan, id), previews, (token) => develop.findPicture(token));
   registerIpc({
-    window, page: PAGE, session, develop, store, getSettings, strings,
+    window, page: PAGE, session, develop, previews, menus: createMenus({ window, strings, send }), store, getSettings, strings,
     playbackDir,
     allowedPaths: new Set([openOnStart].filter(Boolean)),
     info: () => ({ locale, platform: process.platform, version: app.getVersion(), openOnStart, fullscreen: window.isFullScreen(), simulatedCamera: isSimulated }),
   });
-  Menu.setApplicationMenu(buildMenu(strings, send));
   window.on('enter-full-screen', () => send('fullscreen', true));
   window.on('leave-full-screen', () => send('fullscreen', false));
   pollSources(send);
@@ -147,7 +150,7 @@ function createWindow() {
     show: false,
     backgroundColor: '#1a1a1a',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
-    trafficLightPosition: { x: 14, y: 14 },
+    trafficLightPosition: { x: 16, y: 19 },
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -170,8 +173,8 @@ function whyNoCamera(binary) {
   return shotFile && !isSimulated ? 'screenshot' : null;
 }
 
-async function reportDamagedFiles({ marks, shifts, settings, history, copies, looks }, strings) {
-  const other = [settings, history, copies].filter(Boolean);
+async function reportDamagedFiles({ marks, shifts, settings, history, copies, developed, looks }, strings) {
+  const other = [settings, history, copies, developed].filter(Boolean);
   const detail = [
     marks && strings.damagedMarks(marks), shifts && strings.damagedShifts(shifts), looks && strings.damagedLooks(looks), other.length && strings.damagedOther(other),
   ].filter(Boolean).join('\n\n');
@@ -188,6 +191,7 @@ async function confirmDelete(plan, source, locale, strings) {
     message: strings.deleteTitle(del.files),
     detail: strings.deleteDetail({
       photos: del.photos, size, source, copies: plan.jobs.length, kept: plan.deletes.every((d) => d.needsCopy),
+      developed: plan.summary.keptDeveloped,
       raws: plan.deletes.filter((d) => d.reason === 'unmarkedRaw').length,
     }),
     buttons: [strings.cancel, plan.jobs.length ? strings.deleteConfirm : strings.deleteOnly],
@@ -221,27 +225,4 @@ async function finishAndQuit(session) {
     }
   }
   app.quit();
-}
-
-function buildMenu(strings, send) {
-  const command = (label, name, accelerator) => ({ label, accelerator, click: () => send('command', name) });
-  return Menu.buildFromTemplate([
-    ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
-    {
-      label: strings.file,
-      submenu: [
-        command(strings.openFolder, 'open', 'CmdOrCtrl+O'),
-        command(strings.shiftTime, 'shift'),
-        command(strings.finish, 'finish', 'CmdOrCtrl+Return'),
-        { type: 'separator' },
-        { role: process.platform === 'darwin' ? 'close' : 'quit' },
-      ],
-    },
-    {
-      label: strings.view,
-      submenu: [command(strings.develop, 'develop'), command(strings.library, 'library'), { type: 'separator' }, { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' }])],
-    },
-    { label: strings.window, submenu: [{ role: 'minimize' }, { role: 'zoom' }] },
-    { label: strings.help, submenu: [command(strings.shortcuts, 'help')] },
-  ]);
 }

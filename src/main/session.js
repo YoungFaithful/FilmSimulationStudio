@@ -1,9 +1,11 @@
 'use strict';
 
 const path = require('node:path');
-const { scanSource, applyCaptureTimes, setCaptureTime, photoKey, newestFirst } = require('../core/scan');
+const fs = require('node:fs/promises');
+const { scanSource, addVersion, applyCaptureTimes, setCaptureTime, photoKey, newestFirst } = require('../core/scan');
 const { buildPlan, isInside } = require('../core/plan');
 const { runPlan } = require('../core/transfer');
+const { developedOf, parseVersion, versionId } = require('../core/versions');
 const { listSources, eject } = require('../core/volumes');
 
 const META_BATCH = 48;
@@ -35,6 +37,7 @@ class Session {
     this.source = null;
     this.hashes = new Map();
     const [{ root: absRoot, photos }, sources] = await Promise.all([scanSource(root), listSources()]);
+    await this.#findSaved(photos);
     if (number !== this.scanNumber) throw new Error('superseded by a newer scan');
     const cache = this.store.getMetaCache();
     applyCaptureTimes(photos, cache, this.store.getShifts(absRoot));
@@ -58,6 +61,34 @@ class Session {
   findPhoto(scan, id) {
     if (!this.source || String(this.source.number) !== scan || !/^\d+$/.test(id)) return undefined;
     return this.source.photos[Number(id)];
+  }
+
+  /** Pictures developed earlier and saved on this computer, as far as they are still there. Never part of a plan. */
+  async #findSaved(photos) {
+    const records = this.store.getDeveloped();
+    await Promise.all(photos.filter((photo) => records[photo.key]).map(async (photo) => {
+      const found = await Promise.all(records[photo.key].map(async (record) => {
+        const st = await fs.lstat(record.path).catch(() => null);
+        return st?.isFile() && st.size === record.size && savedFile(record);
+      }));
+      photo.saved = found.filter(Boolean);
+    }));
+  }
+
+  /**
+   * A photo of this source was developed.
+   * @param {object} photo @param {{ path: string, size: number, mtimeMs: number, look: string }} file
+   * @param {'original' | 'folder'} place next to the original or in the folder on this computer
+   * @returns {string} id of the new picture
+   */
+  addDeveloped(photo, file, place) {
+    if (place === 'original') addVersion(photo, file);
+    else {
+      photo.saved = [...(photo.saved || []), savedFile(file)];
+      this.store.addDeveloped(photo.key, file);
+    }
+    if (this.source?.photos.includes(photo)) this.send('versions', toLite(photo));
+    return versionId(file);
   }
 
   async getMeta(id) {
@@ -198,10 +229,21 @@ class Session {
   }
 }
 
+const savedFile = ({ path: file, size, mtimeMs, look }) => {
+  const name = path.basename(file);
+  return { path: file, name, ext: path.extname(name).slice(1).toUpperCase(), kind: 'image', size, mtimeMs, look };
+};
+
+const versionToLite = (photo) => (file) => {
+  const isBeside = photo.versions.includes(file);
+  return { id: versionId(file), name: file.name, look: isBeside ? parseVersion(path.parse(file.name).name, file.ext)?.look : file.look, place: isBeside ? 'original' : 'folder' };
+};
+
 const toLite = (photo) => ({
   id: photo.id, key: photo.key, name: photo.name, time: photo.time, shiftMin: photo.shiftMin, size: photo.size,
   image: photo.image?.ext || null, raw: Boolean(photo.raw), video: Boolean(photo.video),
   files: photo.files.map(({ name, size, kind }) => ({ name, size, kind })),
+  versions: developedOf(photo).map(versionToLite(photo)),
 });
 
 /** Two plans with the same fingerprint copy and delete exactly the same files. */

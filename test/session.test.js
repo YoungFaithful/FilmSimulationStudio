@@ -11,21 +11,22 @@ const { linkFolder, noFolderPermissions, tempDir, writeFile, tree } = require('.
 const CARD = ['BAD.HIF', 'BAD.RAF', 'GOOD.HIF', 'GOOD.RAF'];
 const OPTIONS = { backup: true, del: true, keepRejects: true };
 
-async function setup(t, { confirm = true } = {}) {
+async function setup(t, { confirm = true, card = CARD } = {}) {
   let store = null;
   t.after(() => store?.flush()); // before the folder is removed: the store writes with a delay
   const base = await tempDir(t);
   const root = path.join(base, 'card');
   const userData = path.join(base, 'user-data');
-  for (const f of CARD) await writeFile(path.join(root, f));
+  for (const f of card) await writeFile(path.join(root, f));
   store = createStore(userData);
   const confirmed = [];
+  const sent = [];
   const session = new Session({
     store,
     metaReader: { read: async () => ({}), readMany: async (photos) => photos.map(() => ({})), shiftDates: async () => {} },
     previews: { warm: async () => {} },
     getSettings: () => ({ backupDir: path.join(base, 'backup'), rejectsDir: path.join(base, 'rejects') }),
-    send: () => {},
+    send: (name, payload) => sent.push([name, payload]),
     confirmDelete: async (plan) => {
       confirmed.push(plan.deletes.map((d) => path.relative(root, d.path)).sort());
       return confirm;
@@ -34,7 +35,7 @@ async function setup(t, { confirm = true } = {}) {
   const { photos } = await session.scan(root);
   const mark = (name, value) => session.setMarks([{ key: photos.find((p) => p.name === name).key, mark: value }]);
   const outside = async () => (await tree(base)).filter((f) => /^(backup|rejects)/.test(f));
-  return { base, root, userData, store, session, mark, confirmed, outside };
+  return { base, root, userData, store, session, mark, confirmed, outside, sent, photos };
 }
 
 test('a mark that changes after the summary stops the run', async (t) => {
@@ -160,4 +161,50 @@ test('a run waits until old rejects are tidied up', async (t) => {
   assert.deepEqual(await outside(), []);
   finish();
   assert.equal((await run).result.copied, 2);
+});
+
+test('a picture developed after the scan belongs to its photo: shown at once, rejected, copied and deleted with it', async (t) => {
+  const { root, session, sent, photos, confirmed, outside } = await setup(t, { card: ['DSCF0001.HIF', 'DSCF0001.RAF'] });
+  const [photo] = session.source.photos;
+  const file = await writeFile(path.join(session.source.root, 'DSCF0001_velvia.HIF'), 'developed');
+  const { size, mtimeMs } = await fs.lstat(file);
+  const id = session.addDeveloped(photo, { path: file, name: 'DSCF0001_velvia.HIF', ext: 'HIF', kind: 'image', size, mtimeMs, look: 'velvia' }, 'original');
+  const [name, payload] = sent.at(-1);
+  assert.deepEqual([name, payload.id, payload.key, payload.versions], ['versions', 0, photos[0].key, [{ id, name: 'DSCF0001_velvia.HIF', look: 'velvia', place: 'original' }]]);
+  assert.ok(!JSON.stringify(payload).includes(root), 'the page gets no paths');
+  session.setMarks([{ key: photo.key, mark: { reject: true } }]);
+  await session.previewPlan({ del: true, keepRejects: false });
+  const { result } = await session.runPlan({ del: true, keepRejects: false });
+  assert.deepEqual(confirmed, [['DSCF0001.HIF', 'DSCF0001.RAF', 'DSCF0001_velvia.HIF']]);
+  assert.deepEqual([result.deleted, await tree(root)], [3, []]);
+  assert.equal((await outside()).filter((f) => f.includes('DSCF0001')).length, 3);
+});
+
+test('a picture developed between summary and confirmation asks for a new summary', async (t) => {
+  const { root, session } = await setup(t, { card: ['DSCF0001.HIF', 'DSCF0001.RAF'] });
+  const [photo] = session.source.photos;
+  session.setMarks([{ key: photo.key, mark: { reject: true } }]);
+  await session.previewPlan(OPTIONS);
+  const file = await writeFile(path.join(session.source.root, 'DSCF0001_velvia.HIF'), 'developed');
+  const { size, mtimeMs } = await fs.lstat(file);
+  session.addDeveloped(photo, { path: file, name: 'DSCF0001_velvia.HIF', ext: 'HIF', kind: 'image', size, mtimeMs, look: 'velvia' }, 'original');
+  assert.deepEqual(await session.runPlan(OPTIONS), { status: 'changed' });
+  assert.equal((await tree(root)).length, 3);
+});
+
+test('pictures saved on the computer are found again after a rescan, but are never part of a plan', async (t) => {
+  const { base, root, session } = await setup(t, { card: ['DSCF0001.RAF'] });
+  const kept = await writeFile(path.join(base, 'developed/DSCF0001.HIF'), 'developed');
+  const gone = await writeFile(path.join(base, 'developed/DSCF0001 (2).HIF'), 'developed too');
+  for (const file of [kept, gone]) {
+    const { size, mtimeMs } = await fs.lstat(file);
+    session.addDeveloped(session.source.photos[0], { path: file, size, mtimeMs, look: 'acros' }, 'folder');
+  }
+  await fs.rm(gone);
+  const { photos: [photo] } = await session.scan(root);
+  assert.deepEqual(photo.versions.map((v) => [v.name, v.place, v.look]), [['DSCF0001.HIF', 'folder', 'acros']]);
+  session.setMarks([{ key: photo.key, mark: { reject: true } }]);
+  await session.previewPlan(OPTIONS);
+  await session.runPlan(OPTIONS);
+  assert.deepEqual(await tree(path.join(base, 'developed')), ['DSCF0001.HIF']);
 });

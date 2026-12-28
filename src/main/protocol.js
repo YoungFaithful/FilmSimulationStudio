@@ -4,6 +4,7 @@ const { protocol } = require('electron');
 const { createReadStream } = require('node:fs');
 const fs = require('node:fs/promises');
 const { Readable } = require('node:stream');
+const { findVersion } = require('../core/versions');
 const { IMMUTABLE } = require('./previews');
 
 const VIDEO_TYPES = { MOV: 'video/quicktime', MP4: 'video/mp4' };
@@ -17,7 +18,7 @@ function registerScheme() {
 
 /**
  * Serves ft://img/<thumb|preview|full>/<id>, ft://video/<id> and ft://develop/<token>, a picture developed by the camera. The `s` query parameter names the scan the id
- * belongs to, so an image of an earlier scan is never mistaken for the current one.
+ * belongs to, so an image of an earlier scan is never mistaken for the current one; `v` asks for a developed version of the photo.
  * @param {(scan: string, id: string) => object | undefined} findPhoto
  * @param {import('./previews').Previews} previews
  * @param {(token: string) => string | null} findPicture
@@ -32,7 +33,10 @@ function handleScheme(findPhoto, previews, findPicture) {
     try {
       if (url.host === 'video' && parts.length === 1 && photo.video) return await serveVideo(photo.video, request);
       if (url.host === 'img' && parts.length === 2 && ['thumb', 'preview', 'full'].includes(parts[0])) {
-        return jpeg(await previews.get(photo, parts[0], request.signal));
+        const wanted = url.searchParams.get('v');
+        const version = wanted && findVersion(photo, wanted);
+        if (wanted && !version) return new Response(null, { status: 404 });
+        return jpeg(await previews.get(version ? { image: version } : photo, parts[0], request.signal));
       }
     } catch {
       return new Response(null, { status: 503 });

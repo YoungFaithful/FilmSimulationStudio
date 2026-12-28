@@ -5,11 +5,12 @@ const STRINGS = {
   en: {
     folders: { backupDir: 'Backup', uploadDir: 'For Google Photos', rejectsDir: 'Rejected', developDir: 'Developed' },
     deleteTitle: (files) => `Permanently delete ${files} ${files === 1 ? 'file' : 'files'} from the source?`,
-    deleteDetail: ({ photos, size, source, copies, kept, raws }) =>
+    deleteDetail: ({ photos, size, source, copies, kept, developed, raws }) =>
       `${photos} ${photos === 1 ? 'photo' : 'photos'}, ${size}, from “${source}”.\n\n` +
       (raws ? `This includes ${raws === 1 ? '1 RAW file of a photo' : `${raws} RAW files of photos`} you are keeping. ` : '') +
       (copies ? `First ${copies} ${copies === 1 ? 'file is' : 'files are'} copied and verified. If any copy fails, nothing is deleted. ` : '') +
-      (kept ? 'The files to be deleted stay on this computer for 30 days. ' : 'No copy of the rejected photos is kept. ') +
+      (kept ? 'The files to be deleted stay on this computer for 30 days. '
+        : developed ? 'Only photos with developed pictures stay on this computer for 30 days, no copy of the others is kept. ' : 'No copy of the rejected photos is kept. ') +
       'Deleting cannot be undone.',
     deleteConfirm: 'Copy and delete',
     deleteOnly: 'Delete',
@@ -19,18 +20,32 @@ const STRINGS = {
     damagedShifts: (file) => `Your saved capture-time corrections were reset. The unreadable file was kept:\n${file}`,
     damagedOther: (files) => `Your settings or the record of earlier copies and uploads were reset. Please check your folders; photos you already imported may be offered again. Unreadable files were kept:\n${files.join('\n')}`,
     damagedLooks: (file) => `Your saved looks could not be read, the list starts empty. The unreadable file was kept:\n${file}`,
-    develop: 'Develop', library: 'Recipe library', looksFile: 'FilmSimulationStudio looks',
-    file: 'File', view: 'View', window: 'Window', help: 'Help',
-    openFolder: 'Open folder…', shiftTime: 'Adjust capture time…', finish: 'Finish…', shortcuts: 'Keyboard shortcuts',
+    looksFile: 'FilmSimulationStudio looks',
+    file: 'File', edit: 'Edit', photo: 'Photo', view: 'View', window: 'Window', help: 'Help',
+    commands: {
+      open: 'Open card or folder…', changeSource: 'Close card or folder', importLooks: 'Import looks…', exportLooks: 'Export looks…',
+      folders: 'Choose folders…', settings: 'Settings…', flow: 'What do you want to do?…', finish: 'Back up and clear card…',
+      undo: 'Undo', redo: 'Redo', selectAll: 'Select all', selectNone: 'Clear selection',
+      toggleSelect: 'Select or deselect photo', copyLook: 'Copy look', pasteLook: 'Apply copied look to selection', saveLook: 'Save look…',
+      resetLook: 'Reset to as shot', keep: 'Keep', reject: 'Reject', clearMarks: 'Clear mark',
+      takeRaw: 'Take RAW along', develop: 'Open in photo lab', developPhoto: 'Develop photo', developSelection: 'Develop selection with this look…',
+      shift: 'Correct capture time…', reveal: 'Show in Finder', areaSelect: 'Select', areaLab: 'Photo lab',
+      grid: 'Overview', single: 'Single photo', info: 'Capture data', recipes: 'Recipe list',
+      library: 'Recipe library', previous: 'Previous photo', next: 'Next photo', newest: 'Newest photo',
+      oldest: 'Oldest photo', zoomIn: 'Zoom in', zoomOut: 'Zoom out', zoomFit: 'Fit in window',
+      zoomFull: '100 %', before: 'Show before', tour: 'Quick guide', help: 'Keyboard shortcuts',
+      safety: 'Notes on camera safety', projectPage: 'Project page',
+    },
   },
   de: {
     folders: { backupDir: 'Backup', uploadDir: 'Für Google Fotos', rejectsDir: 'Verworfen', developDir: 'Entwickelt' },
     deleteTitle: (files) => `${files} ${files === 1 ? 'Datei' : 'Dateien'} endgültig von der Quelle löschen?`,
-    deleteDetail: ({ photos, size, source, copies, kept, raws }) =>
+    deleteDetail: ({ photos, size, source, copies, kept, developed, raws }) =>
       `${photos} ${photos === 1 ? 'Foto' : 'Fotos'}, ${size}, aus „${source}“.\n\n` +
       (raws ? `Darunter ${raws === 1 ? 'ist 1 RAW-Datei eines Fotos, das' : `sind ${raws} RAW-Dateien von Fotos, die`} Sie behalten. ` : '') +
       (copies ? `Vorher ${copies === 1 ? 'wird 1 Datei' : `werden ${copies} Dateien`} kopiert und geprüft. Schlägt eine Kopie fehl, wird nichts gelöscht. ` : '') +
-      (kept ? 'Die gelöschten Dateien bleiben 30 Tage auf diesem Computer. ' : 'Von den verworfenen Fotos bleibt keine Kopie. ') +
+      (kept ? 'Die gelöschten Dateien bleiben 30 Tage auf diesem Computer. '
+        : developed ? 'Nur Fotos mit entwickelten Bildern bleiben 30 Tage auf diesem Computer, von den anderen bleibt keine Kopie. ' : 'Von den verworfenen Fotos bleibt keine Kopie. ') +
       'Das Löschen lässt sich nicht rückgängig machen.',
     deleteConfirm: 'Kopieren und löschen',
     deleteOnly: 'Löschen',
@@ -40,9 +55,22 @@ const STRINGS = {
     damagedShifts: (file) => `Ihre gespeicherten Zeitkorrekturen wurden zurückgesetzt. Die unlesbare Datei wurde aufbewahrt:\n${file}`,
     damagedOther: (files) => `Ihre Einstellungen oder das Verzeichnis früherer Kopien und Uploads wurden zurückgesetzt. Bitte prüfen Sie Ihre Ordner; bereits importierte Fotos werden eventuell erneut angeboten. Unlesbare Dateien wurden aufbewahrt:\n${files.join('\n')}`,
     damagedLooks: (file) => `Ihre gespeicherten Looks konnten nicht gelesen werden, die Liste beginnt leer. Die unlesbare Datei wurde aufbewahrt:\n${file}`,
-    develop: 'Entwickeln', library: 'Rezept-Bibliothek', looksFile: 'FilmSimulationStudio Looks',
-    file: 'Datei', view: 'Darstellung', window: 'Fenster', help: 'Hilfe',
-    openFolder: 'Ordner öffnen…', shiftTime: 'Aufnahmezeit anpassen…', finish: 'Abschließen…', shortcuts: 'Tastenkürzel',
+    looksFile: 'FilmSimulationStudio Looks',
+    file: 'Datei', edit: 'Bearbeiten', photo: 'Foto', view: 'Darstellung', window: 'Fenster', help: 'Hilfe',
+    commands: {
+      open: 'Karte oder Ordner öffnen…', changeSource: 'Karte oder Ordner schließen', importLooks: 'Looks importieren…', exportLooks: 'Looks exportieren…',
+      folders: 'Ordner wählen…', settings: 'Einstellungen…', flow: 'Was möchten Sie tun?…', finish: 'Sichern und Karte aufräumen…',
+      undo: 'Widerrufen', redo: 'Wiederholen', selectAll: 'Alle auswählen', selectNone: 'Auswahl aufheben',
+      toggleSelect: 'Foto aus- oder abwählen', copyLook: 'Look kopieren', pasteLook: 'Kopierten Look auf Auswahl anwenden', saveLook: 'Look sichern…',
+      resetLook: 'Zurücksetzen wie aufgenommen', keep: 'Behalten', reject: 'Verwerfen', clearMarks: 'Markierung entfernen',
+      takeRaw: 'RAW mitnehmen', develop: 'Im Fotolabor öffnen', developPhoto: 'Foto entwickeln', developSelection: 'Auswahl mit diesem Look entwickeln…',
+      shift: 'Aufnahmezeit korrigieren…', reveal: 'Im Finder zeigen', areaSelect: 'Auswählen', areaLab: 'Fotolabor',
+      grid: 'Übersicht', single: 'Einzelbild', info: 'Aufnahmedaten', recipes: 'Rezeptliste',
+      library: 'Rezept-Bibliothek', previous: 'Vorheriges Foto', next: 'Nächstes Foto', newest: 'Neuestes Foto',
+      oldest: 'Ältestes Foto', zoomIn: 'Vergrößern', zoomOut: 'Verkleinern', zoomFit: 'Einpassen',
+      zoomFull: '100 %', before: 'Vorher zeigen', tour: 'Kurze Einführung', help: 'Tastenkürzel',
+      safety: 'Hinweise zur Kamera', projectPage: 'Projektseite',
+    },
   },
 };
 

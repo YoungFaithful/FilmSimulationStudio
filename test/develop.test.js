@@ -9,7 +9,8 @@ const { existsSync } = require('node:fs');
 const path = require('node:path');
 const { CameraSession } = require('../src/main/camera-session');
 const { Develop, saveCopy } = require('../src/main/develop');
-const { linkFile, tempDir } = require('./helpers/files');
+const { versionId } = require('../src/core/versions');
+const { linkFile, noFolderPermissions, tempDir } = require('./helpers/files');
 
 const BINARY = path.join(__dirname, '../native/macos/build/filmsimulationstudio-develop');
 const options = { skip: !existsSync(BINARY) && 'helper not built' };
@@ -241,4 +242,70 @@ test('without hard links, a file that appears during the copy is not replaced', 
   assert.equal(await saveCopy(from, dir, 'A', '.JPG'), path.join(dir, 'A (2).JPG'));
   assert.equal(await fs.readFile(path.join(dir, 'A.JPG'), 'utf8'), 'other');
   assert.deepEqual((await fs.readdir(dir)).sort(), ['A (2).JPG', 'A.JPG', 'from']);
+});
+
+// ---- Next to the original --------------------------------------------------------------------------------------------
+
+/** Like setUp(), but with the originals as a scan describes them. */
+async function setUpBeside(t, deps = {}) {
+  const saved = [];
+  const all = await setUp(t, { deps: { onSaved: (photo, file, place) => { saved.push([photo.name, path.basename(file.path), file.look, place]); return versionId(file); }, ...deps } });
+  all.settings.developPlace = 'original';
+  all.source.root = await fs.realpath(all.root);
+  for (const photo of all.photos) {
+    const file = path.join(all.source.root, path.basename(photo.raw.path));
+    const { size, mtimeMs } = await fs.lstat(file);
+    photo.raw = { path: file, size, mtimeMs };
+  }
+  const added = async () => (await fs.readdir(all.root)).filter((f) => !/^DSCF000\d\.RAF$/.test(f)).sort();
+  const inFolder = () => fs.readdir(all.settings.developDir).catch(() => []);
+  return { ...all, saved, added, inFolder };
+}
+
+test('next to the original: named after the look applied unchanged, else after the film', options, async (t) => {
+  const { develop, added, inFolder, saved } = await setUpBeside(t);
+  const named = await develop.export([0, 1], { film: 'velvia' }, { format: 'heif', name: 'Küste am Morgen' });
+  assert.deepEqual(named.done.map((d) => [d.place, d.fallback, d.version.length]), [['original', undefined, 16], ['original', undefined, 16]]);
+  await develop.export([0], { film: 'velvia' }, { format: 'jpeg' });
+  await develop.export([0], { film: 'velvia', shadow: '1' }, { format: 'jpeg' });
+  await develop.export([0], {}, { format: 'jpeg' }); // as shot: its own film
+  assert.deepEqual(await added(), ['DSCF0000_kueste-am-morgen.HIF', 'DSCF0000_provia.JPG', 'DSCF0000_velvia.JPG', 'DSCF0000_velvia_2.JPG', 'DSCF0001_kueste-am-morgen.HIF']);
+  assert.deepEqual(await inFolder(), [], 'the folder on the computer is not needed');
+  assert.deepEqual(saved[0], ['DSCF0000', 'DSCF0000_kueste-am-morgen.HIF', 'kueste-am-morgen', 'original']);
+});
+
+test('when the card cannot be written to, the picture goes to the folder and the page is told why', options, async (t) => {
+  const { develop, added, inFolder, saved, photos } = await setUpBeside(t, { isSourceBusy: () => busy });
+  let busy = true;
+  const reasonOf = async () => (await develop.export([0], {}, { format: 'jpeg' })).done.map((d) => [d.place, d.fallback]);
+  assert.deepEqual(await reasonOf(), [['folder', 'busy']]);
+  busy = false;
+  photos[0].raw = { ...photos[0].raw, size: 1 };
+  assert.deepEqual(await reasonOf(), [['folder', 'changed']]);
+  assert.deepEqual([await added(), (await inFolder()).length, saved.map((s) => s[3])], [[], 2, ['folder', 'folder']]);
+});
+
+test('a write-protected card: nothing is lost, nothing is left on it', { skip: options.skip || noFolderPermissions }, async (t) => {
+  const { develop, added, inFolder, root } = await setUpBeside(t);
+  await fs.chmod(root, 0o555);
+  const result = await develop.export([0], {}, { format: 'jpeg' }).finally(() => fs.chmod(root, 0o755));
+  assert.deepEqual(result.done.map((d) => [d.place, d.fallback]), [['folder', 'readOnly']]);
+  assert.deepEqual([await added(), await inFolder()], [[], ['DSCF0000.JPG']]);
+});
+
+test('next to the original the time of the camera clock stays, in the folder it is corrected', options, async (t) => {
+  const shifted = [];
+  const { develop, photos, settings } = await setUpBeside(t, { metaReader: { shiftDates: async (file, minutes) => shifted.push(minutes) } });
+  photos[0].shiftMin = 60;
+  await develop.export([0], {}, { format: 'jpeg' });
+  assert.deepEqual(shifted, [], 'the correction is written when the file is copied');
+  settings.developPlace = 'folder';
+  await develop.export([0], {}, { format: 'jpeg' });
+  assert.deepEqual(shifted, [60]);
+});
+
+test('a simulated picture next to an original says so in its name', options, async (t) => {
+  const { develop, added } = await setUpBeside(t, { simulated: true });
+  await develop.export([0], { film: 'acros' }, { format: 'jpeg' });
+  assert.deepEqual(await added(), ['DSCF0000_acros-simulated.JPG']);
 });

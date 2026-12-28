@@ -84,6 +84,9 @@ async function copyInto(handle, from, fsp) {
     const hash = await hashFile(from, fsp, async (chunk) => {
       for (let done = 0; done < chunk.length;) done += (await handle.write(chunk, done, chunk.length - done)).bytesWritten;
     });
+    // Cards store times in steps of two seconds. With such a time the file looks the same after it is read from there again.
+    const time = Math.floor(Date.now() / 2000) * 2;
+    await handle.utimes(time, time);
     await handle.sync();
     return hash;
   } finally {

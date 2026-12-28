@@ -44,6 +44,7 @@ for (const [name, io] of [['with hard links', {}], ['like a memory card, without
     assert.deepEqual([file.name, file.ext, file.kind, file.size], ['DSCF0001_velvia.HIF', 'HIF', 'image', 17]);
     assert.equal(await fs.readFile(file.path, 'utf8'), 'developed picture');
     await assertOnlyAdded('DSCF0001_velvia.HIF');
+    assert.equal(file.mtimeMs % 2000, 0, 'a time that a memory card can store');
     const [photo] = (await scanSource(root)).photos;
     assert.deepEqual(photo.versions, [file], 'the next scan finds exactly this file');
   });
