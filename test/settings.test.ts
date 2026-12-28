@@ -16,7 +16,7 @@ test('settings of version 0.2.0 with the folder for X RAW Studio still load, and
   await writeFile(path.join(dir, 'data/settings.json'), JSON.stringify({ editDir, backupDir: '/mine', finishOptions: { backup: false, edit: true } }));
   const store = createStore(path.join(dir, 'data'));
   const settings = readSettings(store.getSettings(), DEFAULTS);
-  assert.deepEqual(settings, { ...DEFAULTS, backupDir: '/mine', finishOptions: { backup: false }, flow: null, dragOriginals: false });
+  assert.deepEqual(settings, { ...DEFAULTS, backupDir: '/mine', finishOptions: { backup: false }, flow: null, dragOriginals: false, dragWithoutLocation: false });
   store.setSettings({ developFormat: 'jpeg' });
   await store.flush();
   assert.deepEqual(store.damagedFiles(), {});
@@ -40,4 +40,12 @@ test('the originals are dragged only after a clear yes', () => {
   for (const [stored, expected] of [[undefined, false], [true, true], ['yes', false], [1, false], [false, false]]) {
     assert.equal(readSettings({ dragOriginals: stored } as unknown as Parameters<typeof readSettings>[0], {} as Parameters<typeof readSettings>[1]).dragOriginals, expected);
   }
+});
+
+test('nothing is sent before the user was asked, and originals cannot be dragged without their location', () => {
+  assert.equal('onlineMaps' in readSettings({}, DEFAULTS), false);
+  assert.equal('onlineMaps' in readSettings({ onlineMaps: 'yes' as never }, DEFAULTS), false);
+  assert.equal(readSettings({ onlineMaps: false }, DEFAULTS).onlineMaps, false);
+  assert.equal(readSettings({ dragWithoutLocation: true }, DEFAULTS).dragWithoutLocation, true);
+  assert.equal(readSettings({ dragWithoutLocation: true, dragOriginals: true }, DEFAULTS).dragWithoutLocation, false);
 });

@@ -2,6 +2,7 @@
  * The words of this app as types: photos, marks, plans, settings, looks, camera events. Types only, so that the main process,
  * the preload script and the page can all use this file. What only the core knows (paths, for example) is in `src/core`.
  */
+import type { Location, LocationEdit } from '../core/location.mjs';
 import type { Look, SettingKey } from '../core/look.mjs';
 
 // ---- Photos ------------------------------------------------------------------------------------------------------
@@ -65,6 +66,10 @@ export interface Meta {
   driveMode?: string;
   /** Position within a burst, 0 = no burst. */
   sequence?: number;
+  /** Where the photo was taken; `null`: the file does not say. Missing in what earlier versions read. */
+  location?: Location | null;
+  /** Name of the place, when the file itself carries one. */
+  place?: string;
 }
 
 /** Where a developed picture is: next to the original, or in the folder on this computer. */
@@ -81,6 +86,13 @@ export interface VersionLite {
 }
 
 /** A photo as the page sees it, see "Data shapes" in docs/ARCHITECTURE.md. */
+/** Why there is no map, place or name. `off`: the user has not agreed. `throttled`: asked too often, later again. */
+export type MapsProblem = 'off' | 'unavailable' | 'invalid' | 'busy' | 'network' | 'throttled' | 'notFound' | 'cancelled' | 'timeout' | 'write' | 'failed';
+export type MapAnswer<Result> = (Result & { problem?: never }) | ({ [Key in keyof Result]?: never } & { problem: MapsProblem });
+/** Where in the page a map is shown. */
+export type MapSlot = 'details' | 'picker';
+export interface FoundPlace { name: string; /** Address. */ detail: string; location: Location }
+
 export interface PhotoLite {
   /** Position in the scan; only valid together with its number. */
   id: number;
@@ -91,6 +103,8 @@ export interface PhotoLite {
   time: number;
   /** Correction of the camera clock in minutes, 0 when none. */
   shiftMin: number;
+  /** What the photographer decided about the location; `null`: nothing. */
+  location: LocationEdit | null;
   size: number;
   /** Extension of the picture in upper case. */
   image: string | null;
@@ -135,6 +149,10 @@ export interface Settings extends DestFolders {
   dragOriginals: boolean;
   /** The warning about that was read. */
   dragOriginalsWarned?: boolean;
+  /** Copies for dragging carry no location. Excludes `dragOriginals`. */
+  dragWithoutLocation?: boolean;
+  /** Maps, place names and search from Apple. Missing until the user was asked; nothing is sent then. */
+  onlineMaps?: boolean;
   tourDone?: boolean;
   /** `null` until the user was asked. */
   flow: Flow | null;
@@ -159,7 +177,7 @@ export interface DragState {
 // ---- Plan and run ------------------------------------------------------------------------------------------------
 
 export type PlanOptionName =
-  'backup' | 'upload' | 'del' | 'delUnmarkedRaw' | 'keepRejects' | 'uploadVideos' | 'backupVideos' | 'uploadAsHeic';
+  'backup' | 'upload' | 'del' | 'delUnmarkedRaw' | 'keepRejects' | 'uploadVideos' | 'backupVideos' | 'uploadAsHeic' | 'uploadWithoutLocation';
 /** What the user ticked in the summary; missing means no. */
 export type PlanOptions = Partial<Record<PlanOptionName, boolean>>;
 
@@ -184,6 +202,8 @@ export interface PlanSummary extends Record<Dest, DestSummary> {
   del: { photos: number; files: number; bytes: number };
   /** Copies that this run corrects, and earlier ones made with another correction. */
   shifted: { photos: number; files: number; outdated: number };
+  /** The same for changed and removed locations. Copies are `outdated` also when they have a location and should have none. */
+  located: { photos: number; files: number; outdated: number };
   /** Photos that get a copy because they have developed pictures, although `keepRejects` is off. */
   keptDeveloped: number;
   warnings: PlanWarning[];
@@ -226,7 +246,7 @@ export type History = Record<'upload' | 'backup', Record<string, string[]>>;
 export type DevelopErrorCode =
   | 'apps' | 'busy' | 'noCamera' | 'severalCameras' | 'open' | 'model' | 'firmware' | 'mode' | 'raf' | 'photo' | 'disk' | 'refused' | 'timeout' | 'camera' | 'lost'
   | 'leftover' | 'rejected' | 'result'
-  | 'space' | 'folder' | 'save' | 'time' | 'helper' | 'platform' | 'screenshot';
+  | 'space' | 'folder' | 'save' | 'time' | 'location' | 'helper' | 'platform' | 'screenshot';
 
 /** Errors reach the page as data. Any other error of the system passes its own code on. */
 export interface DevelopError {

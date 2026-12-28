@@ -4,6 +4,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { cleanEdit, editKey, type LocationEdit } from './location.mjs';
 import { createLooks } from './looks.js';
 import { wallClockToTime } from './wall-clock.js';
 import type { Dest, History, Mark, MarkChange, Marks, Meta, SavedLook, Settings } from '../shared/types.js';
@@ -20,6 +21,8 @@ export interface CopyRecord {
   size: number;
   /** Minutes by which the dates inside the copy were corrected. */
   shiftMin: number;
+  /** The location that was written into it, as editKey(). Missing when it has that of the original. */
+  location?: string;
 }
 /** [dest][key][file name on the source] */
 export type Copies = Partial<Record<Dest, Record<string, Record<string, CopyRecord>>>>;
@@ -48,23 +51,25 @@ type Files = [
   developed: JsonFile<Record<string, DevelopedRecord[]>>,
   versions: JsonFile<Record<string, FileIdentity[]>>,
   leftovers: JsonFile<{ files?: Leftover[] }>,
+  locations: JsonFile<PerRoot<LocationEdit>>,
 ];
 export type Store = ReturnType<typeof createStore>;
 
 const WRITE_DELAY_MS = 200;
 const MARK_FLAGS: (keyof Mark)[] = ['reject', 'keep', 'raw', 'edit']; // 'edit' is no longer set (until 0.2.0: hand-off to X RAW Studio), but still protects the RAW
 
-type CopyToRecord = Pick<CopiedJob, 'dest' | 'key' | 'name' | 'dst' | 'size' | 'mtimeMs' | 'copySize' | 'shiftMin'>;
+type CopyToRecord = Pick<CopiedJob, 'dest' | 'key' | 'name' | 'dst' | 'size' | 'mtimeMs' | 'copySize' | 'shiftMin' | 'location'>;
 
 function createStore(dir: string) {
   fs.mkdirSync(dir, { recursive: true });
   const damaged: Record<string, string> = {};
   const open = (name: string) => jsonFile(path.join(dir, `${name}.json`), (keptAs) => { damaged[name] = keptAs; });
-  const files = ['settings', 'marks', 'history', 'shifts', 'copies', 'meta-cache', 'looks', 'developed', 'versions', 'leftovers'].map(open) as Files;
-  const [settings, marks, history, shifts, copies, metaCache, looks, developed, versions, leftovers] = files;
+  const files = ['settings', 'marks', 'history', 'shifts', 'copies', 'meta-cache', 'looks', 'developed', 'versions', 'leftovers', 'locations'].map(open) as Files;
+  const [settings, marks, history, shifts, copies, metaCache, looks, developed, versions, leftovers, locations] = files;
   refreshTimes(metaCache.data);
   dropFlatFormat(marks);
   dropFlatFormat(shifts);
+  dropFlatFormat(locations);
 
   const store = {
     ...createLooks(looks),
@@ -103,10 +108,10 @@ function createStore(dir: string) {
      * original, so later plans cannot recognise it by its content and look it up here.
      * @param job as passed to onCopied by runPlan()
      */
-    addCopy({ dest, key, name, dst, size, mtimeMs, copySize, shiftMin = 0 }: CopyToRecord) {
+    addCopy({ dest, key, name, dst, size, mtimeMs, copySize, shiftMin = 0, location }: CopyToRecord) {
       store.addHistory(dest, key, [name]);
       const byKey = (copies.data[dest] ??= {});
-      (byKey[key] ??= {})[name] = { dst, sourceSize: size, sourceMtimeMs: mtimeMs, size: copySize, shiftMin };
+      (byKey[key] ??= {})[name] = { dst, sourceSize: size, sourceMtimeMs: mtimeMs, size: copySize, shiftMin, ...(location && { location: editKey(location) }) };
       copies.changed();
     },
     getCopies: () => structuredClone(copies.data),
@@ -154,6 +159,16 @@ function createStore(dir: string) {
         if (minutes !== null && !Number.isInteger(minutes)) throw new TypeError(`Not a number of minutes: ${minutes}`);
       }
       patchRoot(shifts, root, changes.map(({ key, minutes }) => [key, minutes]));
+    },
+
+    /** Changed and removed locations by photo key, in one source folder. */
+    getLocations: (root: string): Record<string, LocationEdit> => Object.fromEntries(Object.entries(locations.data[root] ?? {})
+      .flatMap(([key, value]) => { const edit = cleanEdit(value); return edit ? [[key, edit]] : []; })),
+    /** @param root source folder @param edit null clears */
+    setLocations(root: string, keys: string[], edit: LocationEdit | null) {
+      const clean = cleanEdit(edit);
+      if (edit && !clean) throw new TypeError('Not a location');
+      patchRoot(locations, root, keys.map((key) => [key, clean]));
     },
 
     /** By photo key. The live object, not a copy: treat as read-only. */

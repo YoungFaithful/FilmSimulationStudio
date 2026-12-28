@@ -31,6 +31,8 @@ function readSettings(stored: StoredSettings, defaults: SettingsDefaults): Setti
   } else delete settings.finishOptions;
   settings.flow = cleanFlow(settings.flow);
   settings.dragOriginals = settings.dragOriginals === true; // nothing but a clear yes hands out the originals
+  settings.dragWithoutLocation = settings.dragWithoutLocation === true && !settings.dragOriginals; // the originals have it
+  if (typeof settings.onlineMaps !== 'boolean') delete settings.onlineMaps; // not asked yet: nothing is sent
   if (!DEVELOP_PLACES.includes(settings.developPlace)) settings.developPlace = 'folder';
   return settings;
 }

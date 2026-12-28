@@ -1,6 +1,7 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import type { MetaReader } from '../core/meta.js';
+import { editKey, type LocationEdit } from '../core/location.mjs';
+import type { CopyEditor, MetaReader } from '../core/meta.js';
 import { scanSource, addVersion, applyCaptureTimes, setCaptureTime, photoKey, newestFirst, type Photo, type PhotoFile, type SavedFile } from '../core/scan.js';
 import { buildPlan, isCopyOf, isInside, type Plan } from '../core/plan.js';
 import { removeLeftovers } from '../core/save-beside.js';
@@ -27,7 +28,7 @@ export interface OpenSource {
 }
 export interface SessionDeps {
   store: Store;
-  metaReader: Pick<MetaReader, 'read' | 'readMany' | 'shiftDates'>;
+  metaReader: Pick<MetaReader, 'read' | 'readMany'> & CopyEditor;
   previews: Pick<Previews, 'warm'>;
   /** Settings including defaults. */
   getSettings: () => Settings;
@@ -72,6 +73,8 @@ class Session {
     if (number !== this.scanNumber) throw new Error('superseded by a newer scan');
     const cache = this.store.getMetaCache();
     applyCaptureTimes(photos, cache, this.store.getShifts(absRoot));
+    const locations = this.store.getLocations(absRoot);
+    for (const photo of photos) photo.location = locations[photo.key];
     const card = sources.find((s) => s.isCard && isInside(s.path, absRoot));
     const source = {
       number, root: absRoot, photos,
@@ -129,7 +132,8 @@ class Session {
   async getMeta(id: number): Promise<Meta | null> {
     const photo = this.source?.photos[id];
     if (!photo) return null;
-    return this.store.getMetaCache()[photo.key] || (await this.metaReader.read(photo).catch(() => ({})));
+    const cached = this.store.getMetaCache()[photo.key];
+    return isComplete(cached) ? cached : this.metaReader.read(photo).catch(() => cached ?? {});
   }
 
   /**
@@ -143,8 +147,8 @@ class Session {
     const stills = source.photos.filter((p) => p.image);
     const others = source.photos.filter((p) => !p.image);
     const cache = this.store.getMetaCache();
-    const known = source.photos.filter((p) => cache[p.key]);
-    const unknown = source.photos.filter((p) => !cache[p.key]);
+    const known = source.photos.filter((p) => isComplete(cache[p.key]));
+    const unknown = source.photos.filter((p) => !isComplete(cache[p.key]));
     const push = (photos: Photo[], metas: Meta[]) => {
       const shifts = this.store.getShifts(source.root);
       this.send('meta', photos.map((photo, i) => {
@@ -156,11 +160,12 @@ class Session {
     if (known.length) push(known, known.map((p) => cache[p.key]!));
     for (let i = 0; i < unknown.length; i += META_BATCH) {
       const batch = unknown.slice(i, i + META_BATCH);
-      const metas = await this.metaReader.readMany(batch);
+      const read = await this.metaReader.readMany(batch);
+      const metas = read.map((meta, n) => (Object.keys(meta).length ? meta : cache[batch[n]!.key] ?? meta));
       if (!current()) return;
       batch.forEach((photo, n) => {
         // An empty result may be a passing read error, so it is tried again next time.
-        if (Object.keys(metas[n]!).length) this.store.putMeta(photo.key, metas[n]!);
+        if (Object.keys(read[n]!).length) this.store.putMeta(photo.key, metas[n]!);
       });
       push(batch, metas);
       if (i === 0) await this.previews.warm(stills, current);
@@ -191,6 +196,18 @@ class Session {
     return [...photos].sort(newestFirst).map((photo) => this.#toLite(photo));
   }
 
+  /**
+   * Changes or removes the location of some photos; the card is not touched.
+   * @param edit null: what the camera wrote counts again @returns these photos
+   */
+  setLocation(ids: number[], edit: LocationEdit | null) {
+    if (!this.source) throw new Error('no source is open');
+    const photos = ids.map((id) => this.source!.photos[id]!);
+    this.store.setLocations(this.source.root, photos.map((photo) => photo.key), edit);
+    for (const photo of photos) photo.location = edit ?? undefined;
+    return photos.map((photo) => this.#toLite(photo));
+  }
+
   async #plan(options: PlanOptions) {
     if (!this.source) throw new Error('no source is open');
     const { root, photos } = this.source;
@@ -201,6 +218,8 @@ class Session {
       history: this.store.getHistory(),
       copies: this.store.getCopies(),
       shifts: this.store.getShifts(root),
+      locations: this.store.getLocations(root),
+      originalLocation: (key) => this.store.getMetaCache()[key]?.location,
       settings: this.getSettings(),
       options,
       isRawWanted: this.store.rawWantedCheck(),
@@ -238,6 +257,7 @@ class Session {
         onCopied: (job) => this.store.addCopy(job),
         beforeDelete: () => this.store.flush(),
         shiftDates: this.metaReader.shiftDates,
+        ...(this.metaReader.writeLocation && { writeLocation: this.metaReader.writeLocation }),
       });
       this.hashes = new Map();
       this.store.setMarks(source!.root, result.deletedKeys.map((key) => ({ key, mark: null })));
@@ -263,7 +283,7 @@ class Session {
 
   #toLite(photo: Photo): PhotoLite {
     return {
-      id: photo.id, key: photo.key, name: photo.name, time: photo.time, shiftMin: photo.shiftMin, size: photo.size,
+      id: photo.id, key: photo.key, name: photo.name, time: photo.time, shiftMin: photo.shiftMin, location: photo.location ?? null, size: photo.size,
       image: photo.image?.ext || null, raw: Boolean(photo.raw), video: Boolean(photo.video),
       files: photo.files.map(({ name, size, kind }) => ({ name, size, kind })),
       versions: developedOf(photo).map((file) => this.#versionToLite(photo, file)),
@@ -278,6 +298,9 @@ class Session {
   }
 }
 
+/** What versions up to 0.3.0 read says nothing about the location, so it is read again once. */
+const isComplete = (meta: Meta | undefined): meta is Meta => meta?.location !== undefined;
+
 const savedFile = ({ path: file, size, mtimeMs, look }: DevelopedRecord): SavedFile => {
   const name = path.basename(file);
   return { path: file, name, ext: path.extname(name).slice(1).toUpperCase(), kind: 'image', size, mtimeMs, look };
@@ -286,7 +309,7 @@ const savedFile = ({ path: file, size, mtimeMs, look }: DevelopedRecord): SavedF
 /** Two plans with the same fingerprint copy and delete exactly the same files. */
 const fingerprint = (plan: Plan) => JSON.stringify([
   plan.blocked,
-  plan.jobs.map((j) => [j.src, j.dst, j.size, j.mtimeMs, j.shiftMin]),
+  plan.jobs.map((j) => [j.src, j.dst, j.size, j.mtimeMs, j.shiftMin, editKey(j.location)]),
   plan.deletes.map((d) => [d.path, d.size, d.mtimeMs, d.needsCopy]),
 ]);
 
