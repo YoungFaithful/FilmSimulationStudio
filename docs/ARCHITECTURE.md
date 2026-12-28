@@ -304,7 +304,7 @@ The types are no protection at run time: `ipc.ts` in the main process still chec
 | `ft.getMeta(id)` | `Meta` |
 | `ft.setMarks([{ key, mark }])` | `void` (a `null` mark clears it) |
 | `ft.setTimeShift(ids, minutes)` | all photos as `PhotoLite[]`, newest first (`minutes` is the total correction, 0 removes it) |
-| `ft.setSettings(patch)` | new settings; among them `flow: { cull, develop, share, backup }` (`null` until asked), `developPlace: 'folder' \| 'original'`, `recipePanel`, `tourDone`, `dragOriginals`, `dragOriginalsWarned` |
+| `ft.setSettings(patch)` | new settings; among them `flow: { cull, develop, share, backup }` (`null` until asked), `developPlace: 'folder' \| 'original'`, `recipePanel` (recipes or controls at the side of the photo lab), `labGroups` (open groups there), `detailOpen` (large 100 % window), `seenHints`, `tourDone`, `dragOriginals`, `dragOriginalsWarned` |
 | `ft.previewPlan(options)` | plan summary (counts, bytes, free space, warnings) plus `blocked: bool` |
 | `ft.runPlan(options)` | `{ status: 'done' \| 'cancelled' \| 'changed', result?, saveError? }`; `result` as from `transfer.ts`, `saveError` when history and marks could not be saved at the end; emits progress events |
 | `ft.cancelRun()` | `void` |
@@ -338,8 +338,12 @@ Metadata for all photos is read in the background after a scan and pushed in bat
   the recipe library). The selection stays when changing between them.
 - **Nothing is for the keyboard only.** `commands.ts` holds every action once, with what makes it possible; buttons, menu bar,
   context menus and keys run the same commands.
-- **Action bar** (`actionbar.ts`) below overview and single photo: selection, Keep and Reject, the drag field
-  (`drag-tray.ts`), back up, and at the right the next step.
+- **A control appears where and when it means something.** The rules are in `visible.ts`, without the DOM: a filter is offered
+  only when it separates photos, the action bar offers only what fits the photos. There is no container for leftovers ("More",
+  "Advanced"): a function without a place next to its object needs a better idea or stays in the menu bar.
+- **Action bar** (`actionbar.ts`) below overview and single photo: at the left what it is about, then Keep and Reject as one
+  decision (a second click takes it back), the drag field (`drag-tray.ts`), and at the right one filled button, the next step.
+- **Hints** are shown until the function was used once (`needsHint()`); the help dialog repeats them.
 - **Selection** (`state.ts`): the circle on a photo, Cmd/Ctrl-click and Shift-click work alike in the overview and in both
   filmstrips. Clicks and arrow keys keep the selection; Esc and "Clear" end it. In the overview commands act on the selection,
   in the single photo on the photo shown. Keep and Reject end the selection. The single keys for marking mean the photo with the
@@ -351,13 +355,15 @@ Metadata for all photos is read in the background after a scan and pushed in bat
 - **Key names** are written for the Mac and converted by `hotkey()` elsewhere.
 - **Versions**: the newest developed picture stands for a photo until another one is chosen in the single photo.
 - **Grid**: virtualised, day headings, within a day groups split where the gap between shots exceeds a setting
-  (default 30 min). Newest first.
+  (default 30 min). Newest first. The line above the grid is the heading of the day at the top; the clock in a day heading corrects the capture time.
+  The info panel of the single photo (`info.ts`) consists of sections; a new one about the photo belongs there.
 - **Loupe**: one photo fullscreen, filmstrip, neighbours preloaded in browsing direction, full resolution loaded
   after a short dwell and for zoom.
 - **Keys**: arrows browse, Home/End newest and oldest photo, `S` select, `X`/Delete reject and advance, `P` keep and advance, `U` clear, `F` RAW flag,
   Space/`Z` zoom, `+`/`-`/`0` zoom in, out and fit, Enter/Esc switch grid and loupe, `I` info, `T` adjust capture time, Cmd/Ctrl+`Z` undo, Cmd/Ctrl+Shift+`Z` redo, `?` help.
   While a folder is being scanned, keys, time correction and Finish are blocked.
-- **Photo lab** (`develop.ts`, controls in `develop-panel.ts`, recipes in `recipe-list.ts`): embedded preview at once, small camera preview after a change,
+- **Photo lab** (`develop.ts`, controls in `develop-panel.ts`, recipes in `recipe-list.ts`): the panel at the right shows recipes or controls, never both, so the
+  picture keeps its size. Groups are named by task (`GROUPS` in `look-text.ts`). Embedded preview at once, small camera preview after a change,
   full-size render for the 100 % window once that has settled. Edits live in memory until the source changes. A recipe from the list takes the same way as
   any other change, so stepping through quickly asks the camera only for the last one. After developing, the stage shows the
   saved file itself. Pictures that could be saved nowhere are listed in `state.unsaved`, apart from the photos, and offered in the

@@ -22,7 +22,7 @@ These screenshots use a simulated camera: the developed picture in them is the u
 | **Back up and clear** | **Correct the capture time** |
 | ![Summary before anything is copied or deleted](docs/screenshots/finish.jpg) | ![Correcting a camera clock that was wrong](docs/screenshots/time-correction.jpg) |
 | **Photo lab** | **Recipe library** |
-| ![RAW development with a list of recipes, film simulations, white balance, tone and a 100 % window](docs/screenshots/develop.jpg) | ![Shelf of film canisters with recipes](docs/screenshots/library.jpg) |
+| ![RAW development with film simulations, light and colour next to a large picture](docs/screenshots/develop.jpg) | ![Shelf of film canisters with recipes](docs/screenshots/library.jpg) |
 
 ## How it works
 
@@ -30,7 +30,7 @@ The first time, the app asks what you want to do and shows only that: sort out p
 
 1. **Insert the card.** Use a card reader. If a card is already inserted when you start FilmSimulationStudio, it opens by itself. Otherwise pick it from the list, or open any folder.
 2. **Look through and select.** The newest photos come first, grouped by day and by pauses between shots. Click the circle on a photo to select it. The bar at the bottom shows what you can do with the selection.
-3. **Keep or reject**, with the buttons or with `P` and `X`. "RAW" takes the RAW file along.
+3. **Keep or reject**, with the buttons or with `P` and `X`. Click the same button again to take it back. "Back up RAW" takes the RAW file along.
 4. **Develop** RAF files in the photo lab, if you like.
 5. **Drag pictures out** into your browser or a folder.
 6. **Back up and clear…** A summary shows what will be copied where, and what will be deleted. You can switch off each part. Cancel is preselected. If anything is to be deleted, the system asks once more. Every copy is read back and compared with the original. Deleting is the last step.
@@ -38,7 +38,7 @@ The first time, the app asks what you want to do and shows only that: sort out p
 What gets copied:
 
 - **Every photo you did not reject counts as kept**, even if you never marked it.
-- **The RAW file of a kept photo is copied only if you mark it with "RAW".** Without the mark it simply stays on the card. A photo that exists only as RAW is always copied.
+- **The RAW file of a kept photo is copied only if you mark it with "Back up RAW".** Without the mark it simply stays on the card. A photo that exists only as RAW is always copied.
 - **Developed pictures next to the original are copied too.** The app recognises the ones it saved itself. A picture you edited, such as `DSCF1234_edit.JPG`, is a photo of its own with its own marks.
 - **Kept photos are never deleted from the card**, only rejected ones.
 - The backup is sorted into day folders such as `2026/2026-05-10/`. Existing files are never overwritten.
@@ -66,7 +66,7 @@ What gets copied:
 | `+` `-` `0` | Zoom in, zoom out, fit (single photo, photo lab) |
 | `I` | Capture data (single photo) |
 | `D` | Open in the photo lab |
-| `R`, `↑` `↓` | Recipe list, step through recipes (photo lab) |
+| `R`, `↑` `↓` | Recipes or Adjust, step through recipes (photo lab) |
 | `L` | Recipe library |
 | `B` (hold) | Before / after (photo lab) |
 | `⌘ Enter` | Back up and clear |
@@ -121,9 +121,9 @@ In the photo lab, your camera develops a RAF from the computer or card reader ag
 
 1. Set the camera's USB mode to "USB RAW CONV./BACKUP RESTORE" and connect it by cable. It needs no card for this.
 2. Quit Preview, Photos, Image Capture and X RAW Studio completely, with `⌘ Q`. Closing the window is not enough. They hold on to the camera.
-3. Select photos and click "Develop these photos".
+3. Select photos and click "Develop 3 photos".
 
-The list on the left tries a recipe with one click; the arrows step through. Every change is rendered by the camera as a small preview, followed by a 100 % detail. Pinch, or double-click the picture, to zoom into it; the zoom stays while you change the look. Double-click a slider to reset it. Select several photos in the filmstrip to give them all the same look, one after another. The result is shown right there.
+The panel at the right has two sides: **Recipes** tries a ready-made look with one click, and the arrow keys step through; **Adjust** has the single settings, grouped as film, light, colour, detail and output. A closed group shows its values in one line, and a dot when you changed something. Every change is rendered by the camera as a small preview, followed by a 100 % sample in the corner of the picture; click it to enlarge it. Pinch, or double-click the picture, to zoom into it; the zoom stays while you change the look. Double-click a slider to reset it. Select several photos in the filmstrip to give them all the same look, one after another. The result is shown right there.
 
 You choose where the results go: into a folder on your computer, or on the card next to the original. There the name tells the look, for example `DSCF2484_classic-chrome.HIF`, and the app shows all versions as one photo.
 
@@ -225,7 +225,7 @@ FilmSimulationStudio hilft beim Sichten und Importieren von Fotos einer Fujifilm
 
 - **Vor Ihrer Bestätigung wird auf der Karte nichts verändert oder gelöscht.** Die Markierungen liegen nur auf dem Computer. Nur wenn Sie es so einstellen, kommen entwickelte Bilder als neue Dateien neben das Original auf die Karte.
 - **Verworfene Fotos werden endgültig gelöscht**, aber erst, wenn alle Kopien geprüft sind. Auf Wunsch bleiben sie vorher 30 Tage auf dem Computer; das ist voreingestellt.
-- **RAW-Dateien behaltener Fotos werden nur kopiert, wenn Sie sie mit „RAW“ markieren.** Sonst bleiben sie auf der Karte.
+- **RAW-Dateien behaltener Fotos werden nur kopiert, wenn Sie sie mit „RAW mitsichern“ markieren.** Sonst bleiben sie auf der Karte.
 - **Eigene bearbeitete Bilder** wie `DSCF1234_edit.JPG` sind eigene Fotos mit eigenen Markierungen. Zum Original gehören nur Bilder, die die App selbst entwickelt hat.
 - **Google Fotos:** Ausgewählte Bilder lassen sich direkt ins Browserfenster ziehen. Gezogen werden geprüfte Kopien, die Fotos auf der Karte bleiben, wo sie sind. Wer „Originale direkt ziehen“ einschaltet, sollte die Dateien nicht im Finder auf derselben Karte oder im Papierkorb ablegen: Dann werden sie verschoben. Oder die App füllt einen Ordner. Diesen einmal auf photos.google.com in Chrome oder Edge unter „Ordner sichern“ auswählen.
 - **Fotolabor (experimentell, nur Mac):** Eine per USB angeschlossene X-T5 entwickelt ihre RAF-Dateien neu. Bisher an einer einzigen Kamera mit Firmware 4.31 erprobt, dort ohne Fehler, auch mit allen 26 Rezepten der Bibliothek als Vorschau. Nur mit der X-T5, inoffiziell und auf eigene Gefahr.
