@@ -6,6 +6,7 @@ import { h, icon, type Child } from './dom.js';
 import { createTray } from './drag-tray.js';
 import { hotkey } from './format.js';
 import { t } from './i18n.js';
+import { canPasteTo } from './location-state.js';
 import { photoLine } from './loupe.js';
 import { hintDone, markOf, needsHint, on, selectedPhotos, state, type PagePhoto } from './state.js';
 import { hasExtraRaw, isTakenBack } from './decision.js';
@@ -34,11 +35,14 @@ export function initActionBar() {
   const key = (name: string) => h('kbd', { ariaHidden: 'true' }, hotkey(name));
   const drop = commandButton('drop', '.mark-drop', [icon('reject'), t('drop'), key('⌫')], t('dropHint'));
   const raw = commandButton('keepRaw', '.mark-raw', [icon('disk'), t('keepRaw'), key('R')], t('keepRawHint'));
-  const tray = createTray(() => (state.selection.size ? selectedPhotos() : [state.current].filter(Boolean) as PagePhoto[]), () => state.selection.size > 0);
+  const paste = commandButton('locationPaste', '', [icon('pin'), h('span')], t('locationPasteHint'));
+  /** In the overview the selection, in the single photo the one on the screen, whatever is selected: for the whole bar. */
+  const meant = () => (state.mode === 'loupe' ? [state.current].filter(Boolean) as PagePhoto[] : selectedPhotos());
+  const tray = createTray(meant, () => state.mode === 'grid');
   const finish = commandButton('finish', '.primary', t('finish'), t('finishHint'), '⌘↩');
   const develop = commandButton('develop', '.primary', h('span'), t('developKey'), 'D');
-  const buttons = [all, none, drop, raw, finish, develop];
-  bar.append(h('div.ab-select', null, count, none, all, hint, photoLine), h('div.ab-next', null, drop, raw, tray.element, finish, develop));
+  const buttons = [all, none, drop, raw, paste, finish, develop];
+  bar.append(h('div.ab-select', null, count, none, all, hint, photoLine), h('div.ab-next', null, drop, raw, paste, tray.element, finish, develop));
 
   function draw() {
     const isSingle = state.mode === 'loupe';
@@ -46,8 +50,8 @@ export function initActionBar() {
     if (bar.hidden) return;
     const selected = state.selection.size;
     if (selected) hintDone('select');
-    const about = isSingle ? [state.current].filter(Boolean) as PagePhoto[] : selectedPhotos();
-    const { actions } = barContent(about, state.settings.flow, isSingle && state.photos.some(hasExtraRaw));
+    const about = meant();
+    const { actions } = barContent(about, state.settings.flow, isSingle && state.photos.some(hasExtraRaw), !isSingle && canPasteTo(about));
     count.textContent = selected ? t('selected', selected) : '';
     count.hidden = none.hidden = isSingle || !selected;
     all.hidden = isSingle || selected > 0;
@@ -56,6 +60,8 @@ export function initActionBar() {
     bar.classList.toggle('is-single', isSingle);
     drop.hidden = !actions.includes('drop');
     raw.hidden = !actions.includes('keepRaw');
+    paste.hidden = !actions.includes('pasteLocation');
+    paste.lastChild!.textContent = t('locationPasteTo', about.length);
     tray.element.hidden = !actions.includes('drag');
     finish.hidden = !actions.includes('finish');
     develop.hidden = !actions.includes('develop');
@@ -63,6 +69,7 @@ export function initActionBar() {
     drop.ariaPressed = String(isTakenBack(about.map(markOf), 'dropped'));
     raw.ariaPressed = String(isTakenBack(raws.map(markOf), 'raw'));
     tray.update();
+    finish.textContent = t(isSingle ? 'finishCard' : 'finish'); // beside buttons about one photo
     develop.lastChild!.textContent = about.length > 1 ? t('developThese', about.length) : t('developThis');
     for (const button of buttons) button.disabled = !isPossible(button.action);
     raw.disabled ||= !raws.length;
@@ -70,6 +77,6 @@ export function initActionBar() {
     drop.title = `${t('dropHint')} (${hotkey('⌫')})`;
     syncMenu();
   }
-  for (const event of ['photos', 'view', 'marks', 'selection', 'current', 'mode', 'versions', 'settings'] as const) on(event, draw);
+  for (const event of ['photos', 'view', 'marks', 'selection', 'current', 'mode', 'versions', 'settings', 'shifts', 'copied'] as const) on(event, draw);
   return draw;
 }

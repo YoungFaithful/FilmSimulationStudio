@@ -45,6 +45,17 @@ test('every text the page asks for exists, and every command has a name in the m
   }
 });
 
+test('one key or shortcut means one thing', () => {
+  const menu = readFileSync(path.join(SOURCES, 'main/menu.ts'), 'utf8');
+  const table = menu.slice(menu.indexOf('const COMMANDS'), menu.indexOf('const isCommand'));
+  const keys = [...table.matchAll(/(?:accelerator|key): '([^']+)'/g)].map((m) => m[1]!);
+  assert.ok(keys.length > 25);
+  assert.deepEqual(keys.filter((key, i) => keys.indexOf(key) !== i), []);
+  const page = readFileSync(path.join(SOURCES, 'renderer/app.ts'), 'utf8');
+  assert.match(page, /const COMMAND_KEYS[^;]+ r: 'keepRaw'/);
+  assert.doesNotMatch(/const LAB_KEYS.*/.exec(page)![0], / r: /, 'R is "Keep RAW", and means nothing else in the photo lab');
+});
+
 /** setLocale() also notes the language in the page, which does not exist here. */
 function setLocaleQuietly(setLocale: (tag: string) => void, locale: string) {
   globalThis.document = { documentElement: {} } as Document;

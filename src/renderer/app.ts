@@ -32,7 +32,7 @@ const FILTER_LABELS = {
   all: 'filterAll', rejected: 'filterRejected', raw: 'filterRaw', developed: 'filterDeveloped', video: 'filterVideo', new: 'filterNew',
 } as const;
 const LAB_MENU: MenuEntry[] = [
-  'developPhoto', 'developSelection', '-', 'copyLook', 'pasteLook', 'saveLook', 'resetLook', '-', 'toggleSelect', 'selectAll', 'selectNone', '-', 'recipes', 'before', 'reveal',
+  'developPhoto', 'developSelection', '-', 'copyLook', 'pasteLook', 'saveLook', 'resetLook', '-', 'toggleSelect', 'selectAll', 'selectNone', '-', 'recipes', 'adjust', 'before', 'reveal',
 ];
 
 let sources: Source[] = [];
@@ -329,7 +329,7 @@ const COMMAND_KEYS: Record<string, CommandName> = {
   Backspace: 'drop', Delete: 'drop', r: 'keepRaw',
   x: 'drop', f: 'keepRaw', // the keys until 0.3.0
 };
-const LAB_KEYS: Record<string, CommandName> = { ArrowLeft: 'previous', ArrowRight: 'next', s: 'toggleSelect', l: 'library', r: 'recipes', z: 'zoomFull' };
+const LAB_KEYS: Record<string, CommandName> = { ArrowLeft: 'previous', ArrowRight: 'next', s: 'toggleSelect', l: 'library', z: 'zoomFull' };
 /** Single keys of a step the user has hidden do nothing. The menu still has these commands. */
 const COMMAND_STEPS: Partial<Record<CommandName, FlowStep>> = { drop: 'cull', keepRaw: 'cull', develop: 'develop', library: 'develop' };
 const isHidden = (name: CommandName) => !inLab() && Boolean(COMMAND_STEPS[name]) && !hasStep(COMMAND_STEPS[name]!);
@@ -343,7 +343,7 @@ function runKey(name: CommandName) {
 }
 
 /** Holding one of these down must not run through the card. */
-const ONCE: CommandName[] = ['drop', 'keepRaw', 'toggleSelect', 'recipes'];
+const ONCE: CommandName[] = ['drop', 'keepRaw', 'toggleSelect'];
 
 function onKey(event: KeyboardEvent) {
   if (document.querySelector('dialog[open]')) {

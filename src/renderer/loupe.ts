@@ -328,7 +328,7 @@ function renderDetails() {
   title.replaceChildren(h('span.name', null, shown.name), h(`button.link.time${shown.shiftMin ? '.is-shifted' : ''}`, { title: t('shiftButton'), onclick: () => { if (can('shift')) openTimeShift(); } }, formatStamp(shown.time)));
   film.replaceChildren(...filmLine(meta).map((part, i) => h(i ? 'span.film-detail' : 'span.film-name', null, part)));
   exposure.textContent = exposureLine(meta).join('  ·  ');
-  if (infoVisible) panel.replaceChildren(locationGroup(shown), ...infoPanel(shown, meta));
+  if (infoVisible) panel.replaceChildren(...infoPanel(shown, meta, locationGroup(shown)));
   if (meta || shown.metaRequested) return;
   // The background run may not have reached this photo yet.
   const photo = shown;

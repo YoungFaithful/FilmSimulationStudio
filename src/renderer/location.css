@@ -1,9 +1,7 @@
 /* The place a photo was taken */
-.badge-pin { color: #8c9aa5; }
-.location-group .location-name { display: block; color: var(--white); font-weight: 600; user-select: text; }
-.location-group .location-name:empty { display: none; }
-.location-coordinates { user-select: text; cursor: text; font-variant-numeric: tabular-nums; }
-.location-group p { margin-bottom: 6px; }
+.badge-pin { color: var(--dim); }
+.location-group dd { font-variant-numeric: tabular-nums; }
+.location-group dl + p { margin-top: 5px; }
 .location-group .map { margin: 8px 0 10px; }
 .location-group > .link { padding-left: 0; }
 .location-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
@@ -15,6 +13,7 @@
 .map-surface img { position: absolute; inset: 0; width: 100%; height: 100%; }
 .map-pin { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; }
 .map-pin .icon { position: absolute; left: -14px; top: -26px; width: 28px; height: 28px; fill: #e5484d; stroke: #fff; stroke-width: 1; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 60%)); }
+.map-pin.is-found .icon { fill: #fff; stroke: #333; opacity: 0.8; }
 .map-message { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 12px; text-align: center; background: rgb(20 20 20 / 80%); }
 .map-zoom { position: absolute; right: 8px; top: 8px; display: grid; gap: 4px; }
 .map-credit { position: absolute; left: 6px; bottom: 6px; display: flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 4px; background: rgb(0 0 0 / 62%); color: #e6e6e6; font-size: 11px; }
@@ -29,9 +28,11 @@
 .location-line { display: flex; align-items: center; gap: 6px; min-height: 36px; color: var(--dim); }
 .location-line strong { color: var(--white); font-weight: 600; font-variant-numeric: tabular-nums; }
 .location-line.is-problem { color: var(--amber); }
+.location-line.is-next { color: var(--white); font-weight: 600; }
 .location-results { display: grid; max-height: 180px; overflow-y: auto; margin-top: 8px; padding: 4px; border: 1px solid var(--line); border-radius: 7px; background: #1f1f1f; }
 .location-results > p { padding: 6px 8px; }
 .location-results button { justify-content: flex-start; text-align: left; white-space: normal; }
 .location-results button > span { display: grid; }
 .online ul { display: grid; gap: 6px; margin: 8px 0 14px; padding-left: 20px; }
-.explain .choice + .choice { margin-top: 0; }
+.explain .choices { margin: 12px 0 14px; }
+.explain .choices .choice { margin: 0 -8px; }

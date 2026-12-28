@@ -10,7 +10,7 @@ import { h, icon, onDrag, openDialog, type Child, type IconName, type Props } fr
 import { createTray, type Toast, type Tray } from './drag-tray.js';
 import { canister } from './films.js';
 import { changeFolder, shortPath } from './finish.js';
-import { exposureLine } from './format.js';
+import { exposureLine, hotkey } from './format.js';
 import { t } from './i18n.js';
 import { lookSheet, settingName, type GroupName, type LibraryEntry } from './look-text.js';
 import { askName } from './prompt.js';
@@ -150,8 +150,8 @@ export function initDevelop(options: { toast: Toast }) {
     title: t('beforeHint'), onpointerdown: () => showBefore(true), onpointerup: release, onpointerleave: release, onpointercancel: release,
   }, t('before'));
   const tab = (sign: IconName, label: string, hint: string, isRecipes: boolean) =>
-    h('button', { title: hint, onclick: () => { if (state.settings.recipePanel !== isRecipes) run('recipes'); } }, icon(sign), label);
-  recipesButton = tab('film', t('library'), `${t('recipesHint')} (R)`, true);
+    h('button', { title: `${hint} (${hotkey(isRecipes ? '⌘3' : '⌘4')})`, onclick: () => run(isRecipes ? 'recipes' : 'adjust') }, icon(sign), label);
+  recipesButton = tab('film', t('library'), t('recipesHint'), true);
   adjustButton = tab('develop', t('adjust'), t('adjustHint'), false);
   lookButtons.append(h('button.quiet', { title: t('resetAllHint'), onclick: () => replaceLook({}) }, icon('reset'), t('resetAll')), h('button.quiet', { onclick: saveCurrentLook }, icon('film'), t('saveLook')));
   recipeList = createRecipeList({ onPick: (look, entry) => applyLook(look, entry, { quiet: true }), onLibrary: () => setMode('library') });
@@ -211,7 +211,8 @@ export function initDevelop(options: { toast: Toast }) {
   }, true);
   defineCommands({
     develop: { when: () => state.mode !== 'develop' && state.view.some((p) => p.raw), run: openLab },
-    recipes: { when: () => state.mode === 'develop', isOn: () => state.settings.recipePanel, run: toggleRecipes },
+    recipes: { when: () => state.mode === 'develop', isOn: () => state.settings.recipePanel, run: () => showRecipes(true) },
+    adjust: { when: () => state.mode === 'develop', isOn: () => !state.settings.recipePanel, run: () => showRecipes(false) },
     before: { when: () => state.mode === 'develop' && Boolean(photo), isOn: () => showsBefore, run: () => showBefore(!showsBefore) },
     developPhoto: { when: isReady, run: developCurrent },
     developSelection: { when: () => isReady() && selected().length > 0, run: openBatch },
@@ -241,10 +242,12 @@ async function loadLooks() {
   recipeList.setEntries(looks, recipes);
 }
 
-async function toggleRecipes() {
-  state.settings.recipePanel = !state.settings.recipePanel;
+/** The two sides of the panel. @param value false: the single settings */
+async function showRecipes(value: boolean) {
+  if (state.settings.recipePanel === value) return;
+  state.settings.recipePanel = value;
   drawRecipes();
-  await ft.setSettings({ recipePanel: state.settings.recipePanel });
+  await ft.setSettings({ recipePanel: value });
 }
 
 function toggleDetail() {

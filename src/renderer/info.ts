@@ -4,10 +4,10 @@ import { formatAperture, formatBytes, formatComp, formatFocal, formatShutter, fo
 import { t, tv } from './i18n.js';
 import { isBackedUp, isStaged, type PagePhoto } from './state.js';
 
-type Row = [label: string, value: string | number | false | undefined];
+export type Row = [label: string, value: string | number | false | undefined];
 
-/** Content of the info panel for one photo. */
-export function infoPanel(photo: PagePhoto, meta: Meta = {}) {
+/** Content of the info panel for one photo. @param location the group from location.ts */
+export function infoPanel(photo: PagePhoto, meta: Meta = {}, location: HTMLElement) {
   const signed = (v: number | undefined) => v !== undefined && `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)}`;
   const camera = [meta.make && !String(meta.model).includes(meta.make) ? meta.make : '', meta.model].filter(Boolean).join(' ');
   const focal = meta.focal && meta.focal35 && meta.focal35 !== meta.focal
@@ -40,7 +40,7 @@ export function infoPanel(photo: PagePhoto, meta: Meta = {}) {
       [t('iSize'), meta.width && `${meta.width} × ${meta.height}`],
       [t('iRating'), meta.rating! > 0 && '★'.repeat(Math.min(5, meta.rating!))],
     ]),
-    // A further section about the photo, such as its location, goes here.
+    location,
     section(t('iFiles'), [...photo.files.map((f) => [f.name, formatBytes(f.size)] as Row), ...photo.versions.filter((v) => v.place === 'folder').map((v) => [v.name, t('inFolder')] as Row)]),
     section(t('iHistory'), [
       [t('backedUp'), isBackedUp(photo) && '✓'],
@@ -52,7 +52,6 @@ export function infoPanel(photo: PagePhoto, meta: Meta = {}) {
 function section(title: string, rows: Row[]) {
   const filled = rows.filter(([, value]) => value || value === 0);
   if (!filled.length) return null;
-  return h('section', null,
-    h('h3', null, title),
-    h('dl', null, filled.map(([label, value]) => [h('dt', null, label), h('dd', null, String(value))])));
+  return h('section', null, h('h3', null, title), rowList(filled));
 }
+export const rowList = (rows: Row[]) => h('dl', null, rows.map(([label, value]) => [h('dt', null, label), h('dd', null, String(value))]));

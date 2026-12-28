@@ -18,6 +18,8 @@ export interface StateEvents {
   mode: Mode;
   shifts: void;
   selection: void;
+  /** A location was copied. */
+  copied: void;
   /** A photo was developed. */
   versions: PagePhoto;
   settings: void;

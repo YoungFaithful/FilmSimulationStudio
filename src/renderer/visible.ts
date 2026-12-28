@@ -19,22 +19,24 @@ export function shownFilters(counts: Record<FilterName, number>, active: FilterN
   return useful.length ? ['all', ...useful] : [];
 }
 
-export type BarAction = 'drop' | 'keepRaw' | 'drag' | 'finish' | 'develop';
+export type BarAction = 'drop' | 'keepRaw' | 'pasteLocation' | 'drag' | 'finish' | 'develop';
 export interface BarContent { actions: BarAction[]; /** The one filled button. */ primary: 'develop' | 'finish' | null }
 
 /**
  * What the bar offers. Everything but `finish` is about photos, so in the overview it needs a selection; `finish` is about the
  * whole card and only steps aside for the development of the chosen photos.
  * @param keepsPlace offers "Keep RAW" for a photo without a RAW file too: while walking through the photos the buttons must not move
+ * @param canPaste a location was copied that these photos do not have yet
  * @param photos what the actions would be about: the selection, or the photo on the screen; none in the overview without a selection
  */
-export function barContent(photos: Pick<PhotoLite, 'image' | 'raw'>[], flow: Flow | null, keepsPlace = false): BarContent {
+export function barContent(photos: Pick<PhotoLite, 'image' | 'raw'>[], flow: Flow | null, keepsPlace = false, canPaste = false): BarContent {
   const isAbout = photos.length > 0;
   const primary = isAbout && has(flow, 'develop') && photos.some((p) => p.raw) ? 'develop' : has(flow, 'backup') ? 'finish' : null;
   const actions: (BarAction | false | null)[] = [
     isAbout && has(flow, 'cull') && 'drop',
     // The mark decides what is backed up. A photo that is only a RAW file is backed up anyway.
     isAbout && has(flow, 'cull') && has(flow, 'backup') && (keepsPlace || photos.some(hasExtraRaw)) && 'keepRaw',
+    isAbout && canPaste && 'pasteLocation',
     isAbout && has(flow, 'share') && 'drag',
     primary,
   ];

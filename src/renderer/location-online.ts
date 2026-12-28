@@ -1,5 +1,5 @@
 // Maps and place names from Apple are only used after the user agreed here. The main process checks that again.
-import { h, icon, openDialog } from './dom.js';
+import { h, openDialog } from './dom.js';
 import { t } from './i18n.js';
 import { emit, state } from './state.js';
 
@@ -29,10 +29,10 @@ export const onlineChoice = (redraw: () => void) => hasMaps() && [
     if (e.target.checked) await askOnline();
     else await save({ onlineMaps: false });
     redraw();
-  } }), icon('pin'), h('span', null, h('strong', null, t('onlineSetting')), h('span.dim', null, t('onlineSettingText')))),
+  } }), h('span', null, h('strong', null, t('onlineSetting')), h('span.dim', null, t('onlineSettingText')))),
 ];
 
-/** For the options of dragging, there and in the settings. */
+/** Where dragging is explained, and in the settings. */
 export const dragLocationChoice = (redraw: () => void) => h('label.choice', null,
   h('input', { type: 'checkbox', checked: Boolean(state.settings.dragWithoutLocation), onchange: (e) => save({ dragWithoutLocation: e.target.checked }).then(redraw) }),
-  h('span', null, h('strong', null, t('dragWithoutLocation')), h('span.dim', null, t('dragWithoutLocationText'))));
+  h('span', null, h('strong', null, t('dragWithoutLocation')), h('span.dim', null, t(state.settings.dragOriginals ? 'dragWithoutLocationSwitch' : 'dragWithoutLocationText'))));

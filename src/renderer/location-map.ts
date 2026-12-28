@@ -1,4 +1,4 @@
-// A piece of Apple's map with a pin. It is a picture; moving and zooming ask for the next one, and meanwhile the old one moves along.
+// A piece of Apple's map with a pin, or a pale one where the search found something. It is a picture; moving and zooming ask for the next one, and meanwhile the old one moves along.
 import { locationAt, MAX_ZOOM, MIN_ZOOM, pointOf, type Location, type MapView } from '../core/location.mjs';
 import type { MapSlot } from '../shared/types.js';
 import { h, icon, onDrag } from './dom.js';
@@ -17,10 +17,11 @@ export type LocationMap = ReturnType<typeof createMap>;
 export function createMap({ slot, width, height, delayMs, onPick }: { slot: MapSlot; width: number; height: number; delayMs: number; onPick?: (location: Location) => void }) {
   const picture = h('img', { alt: '', draggable: false, hidden: true });
   const pinMark = h('div.map-pin', { hidden: true }, icon('pin'));
+  const foundMark = h('div.map-pin.is-found', { hidden: true }, icon('pin'));
   const message = h('div.map-message', { hidden: true });
   // The pictures come without it, and Apple asks for its name and its sources next to every map.
   const credit = h('div.map-credit', null, h('span', null, 'Apple Maps'), h('button.link', { type: 'button', onclick: () => ft.openMapsLegal() }, t('mapLegal')));
-  const surface = h('div.map-surface', onPick ? { title: t('mapHint') } : null, picture, pinMark);
+  const surface = h('div.map-surface', onPick ? { title: t('mapHint') } : null, picture, foundMark, pinMark);
   const element = h('div.map', null, surface, message,
     onPick && h('div.map-zoom', null,
       h('button.icon-only', { type: 'button', title: t('mapIn'), aria: t('mapIn'), onclick: () => zoomBy(1) }, icon('plus')),
@@ -32,6 +33,7 @@ export function createMap({ slot, width, height, delayMs, onPick }: { slot: MapS
   let view: MapView | null = null;
   let shown: MapView | null = null; // what the picture shows
   let pin: Location | null = null;
+  let found: Location | null = null;
   let timer: ReturnType<typeof setTimeout> | 0 = 0;
   let request = 0;
 
@@ -40,12 +42,13 @@ export function createMap({ slot, width, height, delayMs, onPick }: { slot: MapS
   }
 
   function draw() {
-    pinMark.hidden = !pin || !view;
-    if (!view) return;
-    if (pin) {
-      const { x, y } = pointOf(view, pin);
-      place(pinMark, x, y);
+    for (const [mark, location] of [[pinMark, pin], [foundMark, found]] as const) {
+      mark.hidden = !location || !view;
+      if (!location || !view) continue;
+      const { x, y } = pointOf(view, location);
+      place(mark, x, y);
     }
+    if (!view) return;
     if (shown) {
       const { x, y } = pointOf(view, shown);
       place(picture, x, y, 2 ** (view.zoom - shown.zoom));
@@ -81,10 +84,12 @@ export function createMap({ slot, width, height, delayMs, onPick }: { slot: MapS
     draw();
   }
 
-  function show(next: MapView, nextPin: Location | null) {
+  /** @param nextFound a place that is shown but not chosen */
+  function show(next: MapView, nextPin: Location | null, nextFound: Location | null = null) {
     const isSame = view && view.latitude === next.latitude && view.longitude === next.longitude && view.zoom === next.zoom;
     view = next;
     pin = nextPin;
+    found = nextFound;
     if (shown && !isSame && !onPick) { // another photo: its map must never show the place of the last one
       shown = null;
       picture.hidden = true;
@@ -120,6 +125,7 @@ export function createMap({ slot, width, height, delayMs, onPick }: { slot: MapS
       if (!view || moved >= CLICK_PX) return;
       const box = element.getBoundingClientRect();
       pin = locationAt(view, event.clientX - box.left - box.width / 2, event.clientY - box.top - box.height / 2);
+      found = null;
       draw();
       onPick(pin);
     });

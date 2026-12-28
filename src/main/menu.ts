@@ -48,7 +48,8 @@ const COMMANDS: Record<CommandName, { accelerator?: string; key?: string; checkb
   grid: { key: 'Esc' },
   single: { key: '↩' },
   info: { key: 'I', checkbox: true },
-  recipes: { key: 'R', checkbox: true },
+  recipes: { accelerator: 'CmdOrCtrl+3', checkbox: true },
+  adjust: { accelerator: 'CmdOrCtrl+4', checkbox: true },
   library: { key: 'L', step: 'develop' },
   previous: { key: '←' },
   next: { key: '→' },
@@ -87,8 +88,9 @@ function createMenus({ window, strings, send, flow }: { window: BrowserWindow; s
   const items = (...names: MenuEntry[]) => names.map((name) => item(name));
 
   const LOCATION: MenuEntry[] = ['locationSet', 'locationCopy', 'locationPaste', 'locationRemove', 'locationReset'];
-  /** Together in one submenu, wherever they are offered. */
-  const locationMenu = (popup = false): MenuItemConstructorOptions[] => [{ label: strings.location, submenu: LOCATION.map((name) => item(name, popup)) }];
+  /** Together in one submenu, wherever they are offered. A context menu has only what is possible for its photos. */
+  const locationMenu = (popup = false): MenuItemConstructorOptions[] =>
+    [{ label: strings.location, submenu: LOCATION.filter((name) => !popup || state.enabled.has(name as CommandName)).map((name) => item(name, popup)) }];
 
   function build() {
     bar = Menu.buildFromTemplate([
@@ -111,7 +113,7 @@ function createMenus({ window, strings, send, flow }: { window: BrowserWindow; s
       {
         label: strings.view,
         submenu: [
-          ...items('areaSelect', 'areaLab', '-', 'grid', 'single', 'info', '-', 'recipes', 'library', 'before', 'noLocation', '-', 'previous', 'next', 'newest', 'oldest', '-',
+          ...items('areaSelect', 'areaLab', '-', 'grid', 'single', 'info', '-', 'recipes', 'adjust', 'library', 'before', 'noLocation', '-', 'previous', 'next', 'newest', 'oldest', '-',
             'zoomIn', 'zoomOut', 'zoomFit', 'zoomFull', '-'),
           { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as const]),
         ],

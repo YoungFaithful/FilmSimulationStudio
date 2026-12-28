@@ -136,7 +136,7 @@ export type CommandName =
   | 'open' | 'changeSource' | 'importLooks' | 'exportLooks' | 'folders' | 'settings' | 'flow' | 'finish' | 'upload' | 'share' | 'undo' | 'redo' | 'selectAll' | 'selectNone' | 'toggleSelect'
   | 'copyLook' | 'pasteLook' | 'saveLook' | 'resetLook' | 'drop' | 'keepRaw' | 'develop' | 'developPhoto' | 'developSelection' | 'shift'
   | 'locationSet' | 'locationCopy' | 'locationPaste' | 'locationRemove' | 'locationReset' | 'noLocation'
-  | 'reveal' | 'areaSelect' | 'areaLab' | 'grid' | 'single' | 'info' | 'recipes' | 'library' | 'previous' | 'next' | 'newest' | 'oldest' | 'zoomIn' | 'zoomOut'
+  | 'reveal' | 'areaSelect' | 'areaLab' | 'grid' | 'single' | 'info' | 'recipes' | 'adjust' | 'library' | 'previous' | 'next' | 'newest' | 'oldest' | 'zoomIn' | 'zoomOut'
   | 'zoomFit' | 'zoomFull' | 'before' | 'tour' | 'help' | 'safety' | 'projectPage';
 /** A command or a separator line. */
 export type MenuEntry = CommandName | '-';

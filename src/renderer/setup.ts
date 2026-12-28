@@ -71,8 +71,8 @@ export function openSettings() {
       h('h3', null, t('flowTitle')), questions(draw, true),
       h('h3', null, t('grid')), h('label.destination', null, h('span', null, t('gap')), h('span'), gapSelect),
       hasStep('share') && h('h3', null, t('dragTitle')),
-      hasStep('share') && originalsChoice(h('input', { type: 'checkbox', checked: state.settings.dragOriginals, onchange: (e) => setDragOriginals(e.target.checked).then(draw) })),
       hasStep('share') && dragLocationChoice(draw),
+      hasStep('share') && originalsChoice(h('input', { type: 'checkbox', checked: state.settings.dragOriginals, onchange: (e) => setDragOriginals(e.target.checked).then(draw) })),
       ...(onlineChoice(draw) || []),
       h('h3', null, t('destinations')), folder('developDir'), folder('backupDir'), folder('uploadDir'), folder('rejectsDir'),
     ].filter(Boolean) as HTMLElement[]);
