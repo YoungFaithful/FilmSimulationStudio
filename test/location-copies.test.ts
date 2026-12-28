@@ -1,6 +1,7 @@
 /** Changed and removed locations from plan to copy, with a fake in place of ExifTool. The same rules as for corrected times. */
 import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs, { type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
@@ -14,7 +15,7 @@ import { runPlan, type RunParams } from '../src/core/transfer.js';
 import { DragCopies, type DragDeps } from '../src/main/drag-copies.js';
 import type { Dest, DestFolders, Mark, PlanOptions } from '../src/shared/types.js';
 import { DEFAULT_TIME, tempDir, tree, writeFile } from './helpers/files.js';
-import { JPEG, sampleRaf, withSecondPicture } from './helpers/pictures.js';
+import { JPEG, sampleMov, sampleRaf, withSecondPicture, withTimedData } from './helpers/pictures.js';
 
 const GATE = { latitude: 52.5163, longitude: 13.3777 };
 const OPERA = { latitude: -33.8568, longitude: 151.2153 };
@@ -37,12 +38,15 @@ async function setup(t: TestContext, { edits = { A: GATE }, shifts = {}, marks =
   for (const [name, edit] of Object.entries(edits)) store.setLocations(root, [keyOf(name)], edit);
   store.setShifts(root, Object.entries(shifts).map(([name, minutes]) => ({ key: keyOf(name), minutes })));
   const originals: Record<string, Location | null> = {};
-  const plan = (options: PlanOptions) => {
+  const plan = async (options: PlanOptions) => {
     applyCaptureTimes(photos, {}, store.getShifts(root));
-    return buildPlan({
+    const p = await buildPlan({
       root, photos, marks: byKey(marks), settings, options, history: store.getHistory(), copies: store.getCopies(),
       shifts: store.getShifts(root), locations: store.getLocations(root), originalLocation: (key) => originals[key],
+      saysLocation: async (file, edit) => (await fs.readFile(file, 'utf8')).endsWith(` at ${editKey(edit)}`),
     });
+    for (const repair of p.repairs) store.repairCopy(repair);
+    return p;
   };
   const run = (p: Plan, params: Partial<RunParams> = {}) => runPlan(p, {
     root, allowDelete: true, shiftDates: fakeShift, writeLocation: fakeWrite, onCopied: (job) => store.addCopy(job), ...params,
@@ -75,7 +79,7 @@ test('plan: every file of the photo carries the edit, kept rejects never do', as
   const of = (dest: Dest) => p.jobs.filter((j) => j.dest === dest).map((j) => [j.name, editKey(j.location)]).sort();
   const wanted = [['A.HIF', editKey(GATE)], ['A.RAF', editKey(GATE)], ['C.HIF', 'none']];
   assert.deepEqual([of('backup'), of('upload'), of('rejects')], [wanted, wanted, [['B.HIF', '']]]);
-  assert.deepEqual(p.summary.located, { photos: 2, files: 6, outdated: 0, refreshable: 0, left: 0 });
+  assert.deepEqual(p.summary.located, { photos: 2, files: 6, outdated: 0, refreshable: 0, left: 0, lost: 0 });
 });
 
 test('run: copies get the location, kept rejects and the card do not; the time of the file stays', async (t) => {
@@ -149,7 +153,7 @@ test('second run: copies with a location are recognised although their size diff
   const again = await plan(ALL);
   assert.deepEqual(again.jobs.filter((j) => j.dest !== 'rejects'), []);
   assert.equal(again.summary.backup.skipped, 3);
-  assert.deepEqual(again.summary.located, { photos: 0, files: 0, outdated: 0, refreshable: 0, left: 0 });
+  assert.deepEqual(again.summary.located, { photos: 0, files: 0, outdated: 0, refreshable: 0, left: 0, lost: 0 });
 });
 
 test('changing the location later leaves existing copies alone and reports them', async (t) => {
@@ -211,13 +215,13 @@ test('with the real ExifTool: copies carry the edits, the card is byte for byte 
   assert.deepEqual(await hashes(), before);
 });
 
-test('a place that cannot be taken out: no copy without location, neither for the upload nor for dragging', async (t) => {
+for (const kind of ['picture', 'video']) test(`a place that cannot be taken out of a ${kind}: no copy without location, neither for the upload nor for dragging`, async (t) => {
   const reader = createMetaReader();
   t.after(() => reader.close());
   const second = await writeFile(path.join(await tempDir(t), 'second.JPG'), JPEG);
   await reader.writeLocation(second, GATE);
-  const picture = withSecondPicture(JPEG, await fs.readFile(second));
-  const { base, root, photos, plan, run } = await setup(t, { edits: {}, marks: {}, content: (name) => (name === 'A.HIF' ? picture : JPEG) });
+  const stubborn = kind === 'video' ? withTimedData(sampleMov(), 'meta') : withSecondPicture(JPEG, await fs.readFile(second));
+  const { base, root, photos, plan, run } = await setup(t, { edits: {}, marks: {}, content: (name) => (name === 'A.HIF' ? stubborn : JPEG) });
   const { shiftDates, writeLocation } = reader;
   const result = await run(await plan({ upload: true, uploadWithoutLocation: true }), { shiftDates, writeLocation });
   assert.deepEqual([result.failed.map((f) => path.basename(f.path)), (await outside(base)).filter((f) => f.includes('/A'))], [['A.HIF'], []]);
@@ -232,25 +236,28 @@ test('a place that cannot be taken out: no copy without location, neither for th
 // ---- Developed pictures --------------------------------------------------------------------------------------------
 
 /** One photo without a location of its own. While it had the location `developedAt`, a picture was developed next to it. */
-async function setUpDeveloped(t: TestContext, developedAt: Location, original: Location | null = null) {
+async function setUpDeveloped(t: TestContext, developedAt: Location, original: Location | null | 'unknown' = null) {
+  const known = original === 'unknown' ? undefined : original;
   const reader = createMetaReader();
+  let store: Store | null = null;
+  t.after(() => store?.flush()); // before the folder is removed
   const base = await tempDir(t);
   const card = path.join(base, 'card');
   for (const [name, content] of [['DSCF0001.JPG', JPEG], ['DSCF0001.RAF', sampleRaf()], ['DSCF0001_velvia.JPG', JPEG]] as const) await writeFile(path.join(card, name), content);
-  if (original) await reader.writeLocation(path.join(card, 'DSCF0001.JPG'), original);
+  if (known) await reader.writeLocation(path.join(card, 'DSCF0001.JPG'), known);
   await reader.writeLocation(path.join(card, 'DSCF0001_velvia.JPG'), developedAt);
   for (const name of await tree(card)) await fs.utimes(path.join(card, name), DEFAULT_TIME, DEFAULT_TIME);
   const { root, photos } = await scanSource(card, () => true);
-  const store = createStore(path.join(base, 'user-data'));
-  t.after(async () => { await store.flush(); await reader.close(); });
+  store = createStore(path.join(base, 'user-data'));
+  t.after(() => reader.close());
   const settings = { backupDir: path.join(base, 'backup'), uploadDir: path.join(base, 'upload'), rejectsDir: path.join(base, 'rejects') };
   const locationIn = async (file: string) => (await reader.read({ files: [{ path: file, ext: 'JPG' }], image: { path: file } } as never)).location;
   const plan = (options: PlanOptions) => buildPlan({
-    root, photos, settings, options, history: store.getHistory(), copies: store.getCopies(), locations: store.getLocations(root), originalLocation: () => original,
+    root, photos, settings, options, history: store.getHistory(), copies: store.getCopies(), locations: store.getLocations(root), originalLocation: () => known,
   });
   const run = async (options: PlanOptions) => runPlan(await plan(options), { root, shiftDates: reader.shiftDates, writeLocation: reader.writeLocation, onCopied: (job) => store.addCopy(job) });
   const drag = async (more: Partial<DragDeps> = {}) => {
-    const copies = new DragCopies({ folder: path.join(base, 'drag'), onState: () => {}, metaReader: reader, originalLocation: () => original, ...more });
+    const copies = new DragCopies({ folder: path.join(base, 'drag'), onState: () => {}, metaReader: reader, originalLocation: () => known, ...more });
     const items = itemsToDrag(photos);
     copies.prepare(items, root);
     await copies.working;
@@ -272,6 +279,34 @@ test('a picture developed before the location was reset: every copy has the loca
   }
 });
 
+test('the original cannot be read and nothing was written into the developed picture: its copies are plain copies', async (t) => {
+  for (const written of [undefined, '']) {
+    const { base, card, photos, plan, run, drag } = await setUpDeveloped(t, GATE, 'unknown');
+    photos[0].versions[0].writtenLocation = written;
+    const developed = await fs.readFile(path.join(card, 'DSCF0001_velvia.JPG'));
+    const p = await plan({ backup: true, upload: true });
+    assert.deepEqual([p.jobs.filter((j) => j.location), p.summary.located.lost], [[], 0]);
+    await run({ backup: true, upload: true });
+    for (const file of [path.join(base, 'upload/DSCF0001_velvia.JPG'), path.join(base, DAY, 'DSCF0001_velvia.JPG'), await drag()]) assert.deepEqual(await fs.readFile(file), developed);
+  }
+});
+
+test('the original cannot be read, but a location was written into the developed picture: its copies have none, and the summary counts them', async (t) => {
+  const { base, photos, store, root, key, plan, run, drag, locationIn } = await setUpDeveloped(t, GATE, 'unknown');
+  const lost = async (options: PlanOptions) => (await plan(options)).summary.located.lost;
+  photos[0].versions[0].writtenLocation = editKey(GATE);
+  assert.deepEqual([await lost({ backup: true }), await lost({ backup: true, upload: true }), await lost({ upload: true, uploadWithoutLocation: true })], [1, 2, 0], 'not when it was asked for');
+  assert.equal(await locationIn(await drag()), null);
+  await run({ backup: true });
+  assert.equal(await locationIn(path.join(base, DAY, 'DSCF0001_velvia.JPG')), null);
+  assert.equal(await lost({ backup: true }), 0, 'only copies this run makes');
+  photos[0].versions[0].writtenLocation = 'none';
+  assert.equal(await lost({ upload: true }), 0, 'there was nothing to lose');
+  photos[0].versions[0].writtenLocation = editKey(GATE);
+  store.setLocations(root, [key], OPERA);
+  assert.equal(await lost({ upload: true }), 0, 'the photo has a location of its own');
+});
+
 // ---- Uploaded before -----------------------------------------------------------------------------------------------
 
 test('a location that changes after the upload: the earlier copy is reported, also when all are to have none', async (t) => {
@@ -289,11 +324,11 @@ test('an earlier upload that is still in the folder can be replaced: only when a
   await run(await plan({ upload: true }));
   store.setLocations(root, [keyOf('A')], NONE);
   const asked = await plan({ upload: true });
-  assert.deepEqual([asked.summary.located, asked.jobs, asked.summary.upload.files], [{ photos: 0, files: 0, outdated: 1, refreshable: 1, left: 0 }, [], 0]);
+  assert.deepEqual([asked.summary.located, asked.jobs, asked.summary.upload.files], [{ photos: 0, files: 0, outdated: 1, refreshable: 1, left: 0, lost: 0 }, [], 0]);
   await run(asked);
   assert.equal(await read('upload/A.HIF'), `content of A.HIF at ${editKey(GATE)}`, 'not without being asked');
   const p = await plan({ upload: true, refreshUploads: true });
-  assert.deepEqual([p.summary.located, p.summary.upload.files], [{ photos: 1, files: 1, outdated: 0, refreshable: 1, left: 0 }, 1]);
+  assert.deepEqual([p.summary.located, p.summary.upload.files], [{ photos: 1, files: 1, outdated: 0, refreshable: 1, left: 0, lost: 0 }, 1]);
   assert.deepEqual((await run(p)).failed, []);
   assert.equal(await read('upload/A.HIF'), 'content of A.HIF at none');
   assert.deepEqual(await outside(base), ['upload/A.HIF', 'upload/B.HIF', 'upload/C.HIF'], 'in its place, not next to it');
@@ -313,11 +348,90 @@ test('an earlier upload that somebody changed is never replaced, and one that ha
   await fs.writeFile(files[0], same);
   await fs.rm(files[1]);
   const p = await plan({ upload: true, refreshUploads: true });
-  assert.deepEqual([p.jobs.map((j) => j.name), p.summary.located], [['C.HIF'], { photos: 1, files: 1, outdated: 2, refreshable: 1, left: 1 }]);
+  assert.deepEqual([p.jobs.map((j) => j.name), p.summary.located], [['C.HIF'], { photos: 1, files: 1, outdated: 2, refreshable: 1, left: 1, lost: 0 }]);
   await fs.writeFile(files[2], 'changed after the summary');
   const result = await run(p);
   assert.deepEqual([result.failed.length, await read('upload/A.HIF'), await read('upload/C.HIF')], [1, same, 'changed after the summary']);
   assert.deepEqual(await outside(base), ['upload/A.HIF', 'upload/C.HIF'], 'nothing else is left behind');
+});
+
+/** A was uploaded at the gate and is to have no location now. */
+async function setUpUploaded(t: TestContext) {
+  const all = await setup(t, { marks: {} });
+  await all.run(await all.plan({ upload: true }));
+  all.store.setLocations(all.root, [all.keyOf('A')], NONE);
+  const copy = path.join(all.base, 'upload/A.HIF');
+  return { ...all, copy, record: () => all.store.getCopies().upload![all.keyOf('A')]!['A.HIF']! };
+}
+const REFRESH = { upload: true, refreshUploads: true };
+
+test('an edit that keeps size and time of the earlier copy is still noticed: before the summary, and after it', async (t) => {
+  const { copy, record, plan, run } = await setUpUploaded(t);
+  const before = await fs.readFile(copy, 'utf8');
+  assert.equal(record().hash, createHash('sha256').update(before).digest('hex'), 'of the finished copy, not of the original');
+  const edit = async (text: string) => {
+    const { mtime } = await fs.stat(copy);
+    await fs.writeFile(copy, text);
+    await fs.utimes(copy, mtime, mtime);
+  };
+  const p = await plan(REFRESH);
+  assert.equal(p.jobs.length, 1);
+  const edited = before.replace('content', 'CONTENT');
+  await edit(edited);
+  assert.deepEqual([(await run(p)).failed.length, await fs.readFile(copy, 'utf8')], [1, edited]);
+  const later = await plan(REFRESH);
+  assert.deepEqual([later.jobs, later.summary.located.refreshable, later.summary.located.outdated], [[], 0, 1]);
+});
+
+test('an earlier copy without a hash in its record is never replaced', async (t) => {
+  const { base, store, plan, record, copy } = await setUpUploaded(t);
+  await store.flush();
+  const file = path.join(base, 'user-data/copies.json');
+  await fs.writeFile(file, (await fs.readFile(file, 'utf8')).replace(/,"hash":"[0-9a-f]+"/g, ''));
+  const old = createStore(path.join(base, 'user-data'));
+  store.getCopies = old.getCopies;
+  assert.deepEqual([record().hash, (await fs.stat(copy)).mtimeMs], [undefined, record().mtimeMs], 'otherwise it is the one we made');
+  const p = await plan(REFRESH);
+  assert.deepEqual([p.jobs, p.summary.located.refreshable, p.summary.located.outdated], [[], 0, 1]);
+  assert.equal((await plan({ upload: true })).summary.located.refreshable, 0, 'nor is that offered');
+});
+
+test('an earlier copy with tags or a comment from the Finder counts as changed', { skip: process.platform !== 'darwin' && 'only macOS has them' }, async (t) => {
+  for (const name of ['com.apple.metadata:_kMDItemUserTags', 'com.apple.metadata:kMDItemFinderComment', 'com.example.note']) {
+    const { copy, plan, run } = await setUpUploaded(t);
+    const text = await fs.readFile(copy, 'utf8');
+    const p = await plan(REFRESH);
+    assert.equal(p.jobs.length, 1);
+    execFileSync('/usr/bin/xattr', ['-w', name, 'mine', copy]);
+    assert.deepEqual([(await run(p)).failed.length, await fs.readFile(copy, 'utf8')], [1, text], name);
+    assert.deepEqual([(await plan(REFRESH)).jobs, execFileSync('/usr/bin/xattr', ['-p', name, copy], { encoding: 'utf8' }).trim()], [[], 'mine']);
+  }
+  const { copy, plan, run } = await setUpUploaded(t);
+  execFileSync('/usr/bin/xattr', ['-w', 'com.apple.quarantine', '0081;0;x;', copy]);
+  assert.deepEqual((await run(await plan(REFRESH))).failed, [], 'what the system itself notes does not count');
+  assert.match(await fs.readFile(copy, 'utf8'), / at none$/);
+});
+
+test('a crash between replacing a copy and noting it: the copy is asked, and the record is put right', async (t) => {
+  const { copy, store, root, keyOf, plan, run, record } = await setUpUploaded(t);
+  await run(await plan(REFRESH), { onCopied: () => {} }); // never noted
+  assert.match(await fs.readFile(copy, 'utf8'), / at none$/);
+  assert.equal(record().location, editKey(GATE));
+  const p = await plan({ upload: true });
+  assert.deepEqual([p.summary.located.outdated, p.repairs.length, p.jobs], [0, 1, []]);
+  assert.deepEqual([record().location, record().size, record().hash, record().mtimeMs], ['none', (await fs.stat(copy)).size, undefined, undefined], 'nobody knows for certain that it is ours, so it is never replaced');
+  assert.deepEqual([(await plan({ upload: true })).summary.located.outdated, (await plan({ upload: true })).repairs], [0, []]);
+  store.setLocations(root, [keyOf('A')], OPERA);
+  const later = await plan(REFRESH);
+  assert.deepEqual([later.summary.located.outdated, later.jobs], [1, []]);
+});
+
+test('a copy of another size that says something else stays outdated, and its record as it is', async (t) => {
+  const { copy, plan, record } = await setUpUploaded(t);
+  const before = record();
+  await fs.writeFile(copy, 'cropped by somebody');
+  const p = await plan({ upload: true });
+  assert.deepEqual([p.summary.located.outdated, p.repairs, record()], [1, [], before]);
 });
 
 test('a copy that changes while its replacement is made is not replaced', async (t) => {

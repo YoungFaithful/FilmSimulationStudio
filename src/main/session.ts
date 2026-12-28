@@ -28,7 +28,7 @@ export interface OpenSource {
 }
 export interface SessionDeps {
   store: Store;
-  metaReader: Pick<MetaReader, 'read' | 'readMany'> & CopyEditor;
+  metaReader: Pick<MetaReader, 'read' | 'readMany'> & Partial<Pick<MetaReader, 'saysLocation'>> & CopyEditor;
   previews: Pick<Previews, 'warm'>;
   /** Settings including defaults. */
   getSettings: () => Settings;
@@ -227,7 +227,7 @@ class Session {
     if (!this.source) throw new Error('no source is open');
     const { root, photos } = this.source;
     if (options.backup || options.upload) await this.readOriginals(photos);
-    return buildPlan({
+    const plan = await buildPlan({
       root,
       photos,
       marks: this.store.getMarks(root),
@@ -236,11 +236,14 @@ class Session {
       shifts: this.store.getShifts(root),
       locations: this.store.getLocations(root),
       originalLocation: (key) => this.originalLocation({ key }),
+      saysLocation: this.metaReader.saysLocation,
       settings: this.getSettings(),
       options,
       isRawWanted: this.store.rawWantedCheck(),
       hashes: this.hashes,
     });
+    for (const repair of plan.repairs) this.store.repairCopy(repair);
+    return plan;
   }
 
   async previewPlan(options: PlanOptions): Promise<PlanPreview> {
@@ -325,7 +328,7 @@ const savedFile = ({ path: file, size, mtimeMs, look, writtenLocation }: Develop
 /** Two plans with the same fingerprint copy and delete exactly the same files. */
 const fingerprint = (plan: Plan) => JSON.stringify([
   plan.blocked,
-  plan.jobs.map((j) => [j.src, j.dst, j.size, j.mtimeMs, j.shiftMin, editKey(j.location), j.replaces?.mtimeMs]),
+  plan.jobs.map((j) => [j.src, j.dst, j.size, j.mtimeMs, j.shiftMin, editKey(j.location), j.replaces?.hash]),
   plan.deletes.map((d) => [d.path, d.size, d.mtimeMs, d.needsCopy]),
 ]);
 

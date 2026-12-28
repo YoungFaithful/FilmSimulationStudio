@@ -44,4 +44,4 @@ export const onlineChoice = (redraw: () => void) => [
 /** Where dragging is explained, and in the settings. */
 export const dragLocationChoice = (redraw: () => void) => h('label.choice', null,
   h('input', { type: 'checkbox', checked: Boolean(state.settings.dragWithoutLocation), onchange: (e) => save({ dragWithoutLocation: e.target.checked }).then(redraw) }),
-  h('span', null, h('strong', null, t('dragWithoutLocation')), h('span.dim', null, t(state.settings.dragOriginals ? 'dragWithoutLocationSwitch' : 'dragWithoutLocationText'))));
+  h('span', null, h('strong', null, t('dragWithoutLocation')), h('span.dim', null, t(state.settings.dragOriginals ? 'dragWithoutLocationSwitch' : 'dragWithoutLocationText'), ' ', t('videoTracks'))));

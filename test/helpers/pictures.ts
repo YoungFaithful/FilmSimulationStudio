@@ -64,6 +64,13 @@ function sampleMov(...more: Buffer[]) {
   return Buffer.concat([start, data, atom('moov', atom('mvhd', u32(0, seconds, seconds, 1000, 1000, 0x10000), Buffer.from([1, 0]), zeros(10), matrix, zeros(24), u32(2)), track, ...(more.length ? [atom('udta', ...more)] : []))]);
 }
 
+/** `video` with one more track, as action cameras and phones use for the way they took. @param kind its handler type */
+function withTimedData(video: Buffer, kind: string) {
+  const at = video.lastIndexOf('moov') - 4;
+  const track = atom('trak', atom('mdia', atom('hdlr', u32(0), Buffer.from(`mhlr${kind}`, 'latin1'), zeros(13))));
+  return Buffer.concat([video.subarray(0, at), u32(video.readUInt32BE(at) + track.length), video.subarray(at + 4), track]);
+}
+
 /** `first` with `second` behind it, as phones store a second picture (MPF). ExifTool reads what is in there but cannot change it. */
 function withSecondPicture(first: Buffer, second: Buffer) {
   const list = zeros(82);
@@ -81,4 +88,4 @@ function withSecondPicture(first: Buffer, second: Buffer) {
   return Buffer.concat([first.subarray(0, 2), Buffer.from([0xff, 0xe2, 0, list.length + 6]), Buffer.from('MPF\0', 'latin1'), list, first.subarray(2), second]);
 }
 
-export { JPEG, withSecondPicture, fujiPlace, sampleRaf, sampleMov };
+export { JPEG, withSecondPicture, fujiPlace, sampleRaf, sampleMov, withTimedData };

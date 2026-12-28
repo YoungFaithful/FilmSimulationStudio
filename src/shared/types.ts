@@ -230,6 +230,8 @@ export interface PlanSummary extends Record<Dest, DestSummary> {
     refreshable: number;
     /** Of the outdated ones: those that have left the upload folder, so that only Google Photos can correct them. */
     left: number;
+    /** Copies of developed pictures that get no location, because the original cannot be read and so nobody knows what it says today. */
+    lost: number;
   };
   /** Photos that get a copy because they have developed pictures, although `keepRejects` is off. */
   keptDeveloped: number;

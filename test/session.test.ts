@@ -359,3 +359,23 @@ test('a developed picture without an edit gets the location of the original, whi
   await session.runPlan({ backup: true });
   assert.deepEqual(written, [GATE]);
 });
+
+test('a replaced copy the app could not note any more: the summary puts the record right, also for the next start', async (t) => {
+  const { base, userData, store, session, photos } = await setup(t, { card: ['GOOD.HIF'] });
+  const settings = session.getSettings();
+  session.getSettings = () => ({ ...settings, uploadDir: path.join(base, 'upload') });
+  session.metaReader.writeLocation = async (file) => fs.appendFile(file, ' without');
+  await session.previewPlan({ upload: true });
+  await session.runPlan({ upload: true });
+  session.setLocations([{ id: photos[0].id, edit: { removed: true } }]);
+  const { addCopy } = store;
+  store.addCopy = () => {}; // as if it had crashed
+  assert.equal((await session.previewPlan({ upload: true, refreshUploads: true })).located.files, 1);
+  assert.equal((await session.runPlan({ upload: true, refreshUploads: true }) as Outcome).result.copied, 1);
+  store.addCopy = addCopy;
+  assert.equal((await session.previewPlan({ upload: true })).located.outdated, 1, 'nobody can ask the copy');
+  session.metaReader.saysLocation = async (file) => (await fs.readFile(file, 'utf8')).endsWith(' without');
+  assert.equal((await session.previewPlan({ upload: true })).located.outdated, 0);
+  await store.flush();
+  assert.equal(createStore(userData).copyOf('upload', photos[0].key, 'GOOD.HIF')!.location, 'none');
+});

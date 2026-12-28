@@ -89,20 +89,30 @@ function createMetaReader() {
    * Writes another location into `file`, in place, or removes everything that says where it was taken. Checks the result: the
    * wanted location is the only one that can be read from the file (or none can), all dates and the picture data are the same.
    * Rejects otherwise; the file is then unusable. An old altitude and the names of city and country go with the old location.
+   * A video with data recorded along the way cannot be freed of its location: 'locationInVideo'.
    * In pictures the time of the GPS fix stays unless the location is removed. A file that says the right thing already is left as it is.
    */
   async function writeLocation(file: string, edit: LocationEdit) {
     const location = edit.removed ? null : cleanLocation(edit);
     if (!location && !edit.removed) throw new TypeError('Not a location');
-    const { FileType: type }: RawTags = await getWriter().readRaw(file, { readArgs: ['-FileType'] });
-    const isVideo = type === 'MOV' || type === 'MP4';
+    const isVideo = isVideoType(await typeOf(getWriter(), file));
     const readPlace = () => getWriter().readRaw(file, { readArgs: placeArgs(isVideo) }) as Promise<RawTags>;
     const old = await readPlace();
+    if (!location && isVideo && (await hasTimedData(getWriter(), file))) throw new Error('locationInVideo');
     if (saysOnly(old, location)) return;
     const before = await readDates(file);
     const writeArgs = location && !isVideo ? [...clearArgs(old), ...pictureArgs(location)] : [...PLACE_TAGS.map((t) => `-${t}=`), ...(location ? videoArgs(location) : [])];
     await getWriter().write(file, {}, { writeArgs: ['-overwrite_original', '-api', 'LargeFileSupport=1', ...writeArgs] });
     assertLocated(await readPlace(), location, before, await readDates(file));
+  }
+
+  /** Whether `file` says the place of this edit and no other. False when it cannot be read. */
+  async function saysLocation(file: string, edit: LocationEdit) {
+    const type = await typeOf(exiftool, file);
+    const isVideo = isVideoType(type);
+    if (!isVideo && !PICTURE_TYPES.has(type)) return false;
+    const tags = await exiftool.readRaw(file, { readArgs: placeArgs(isVideo) }) as RawTags;
+    return saysOnly(tags, edit.removed ? null : edit) && !(edit.removed && isVideo && (await hasTimedData(exiftool, file)));
   }
 
   async function readDates(file: string): Promise<FileDates> {
@@ -124,7 +134,21 @@ function createMetaReader() {
     return Promise.all(photos.map((p) => read(p).catch(() => ({}))));
   }
 
-  return { read, readMany, shiftDates, writeLocation, close: () => Promise.all([exiftool.end(), writer?.end()]) };
+  return { read, readMany, shiftDates, writeLocation, saysLocation, close: () => Promise.all([exiftool.end(), writer?.end()]) };
+}
+
+/** @returns undefined for a file ExifTool does not know */
+const typeOf = async (tool: ExifTool, file: string) => (await tool.readRaw(file, { readArgs: ['-FileType'] }) as RawTags)['FileType'];
+const isVideoType = (type: unknown) => type === 'MOV' || type === 'MP4';
+const PICTURE_TYPES = new Set<unknown>(['JPEG', 'HEIC', 'HEIF', 'RAF']); // ExifTool takes any other text for a TXT
+
+/**
+ * Whether a video has data recorded along the way, often a GPS track. ExifTool can neither remove that nor show it without reading the
+ * whole file, but it says so in a warning, which it keeps to itself when minor errors are ignored.
+ */
+async function hasTimedData(tool: ExifTool, file: string) {
+  const tags = await tool.readRaw(file, { readArgs: ['-a', '-G1', '-api', 'LargeFileSupport=1', '-Warning'], ignoreMinorErrors: false });
+  return JSON.stringify(tags).includes('ExtractEmbedded');
 }
 
 /** Throws unless every date moved by exactly `minutes` and the picture data is the same. */

@@ -123,7 +123,7 @@ export function createTray(photosOf: () => PagePhoto[], isChosen: () => boolean 
       if (isPreparing) {
         start(true); // to hear how far it is
         notify(t(progress?.problem ? PROBLEM_TEXT[progress.problem][1] : 'trayWait'), progress?.problem ? 'reject' : '', 5000);
-      } else if (missing) notify(t('trayMissing', missing), 'reject', 5000);
+      } else if (missing) notify(t(state.settings.dragWithoutLocation ? 'trayNotCleaned' : 'trayMissing', missing), 'reject', 5000);
       else if (files) notify(t('trayDragging', files));
     },
   }, icon('dragOut'), h('span', null, title, line));

@@ -6,6 +6,7 @@
 import fs, { type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { constants } from 'node:fs';
+import { hasFinderMarks } from './finder-marks.js';
 import { OLD_REJECTS_LIST } from './legacy.js';
 import { isInside, dayName, hashFile, unlessMissing, DESTS } from './plan.js';
 import type { LocationEdit } from './location.mjs';
@@ -22,7 +23,7 @@ const KEEP_REJECTS_DAYS = 30;
 const DAY = /^\d{4}-\d\d-\d\d$/;
 
 /** A finished copy. `shiftMin` and `location` are only set if the correction really is in the copy. */
-export type CopiedJob = Job & { copySize: number; /** Missing when the file existed before. */ copyMtimeMs?: number };
+export type CopiedJob = Job & { copySize: number; /** Missing when the file existed before. */ copyMtimeMs?: number; /** SHA-256 of the copy, missing likewise. */ copyHash?: string };
 
 export interface RunParams {
   /** The scanned source folder; nothing outside of it is ever deleted. */
@@ -156,7 +157,7 @@ async function copyAll(jobs: Job[], run: Run) {
       const outcome = await copyVerified(job, run, (bytes) => report(index, bytes));
       if (job.dest === 'rejects') run.verifiedRejects.add(job.src);
       await run.onCopied?.(await describeCopy(job, outcome, run.fsp));
-      if (outcome === 'copied') result.copied += 1;
+      if (outcome.hash) result.copied += 1;
       else if (!job.verifyOnly) result.skipped += 1; // verifyOnly jobs are already in the plan's skipped count
     } catch (err) {
       result.failed.push({ path: job.src, error: (err as Error).message });
@@ -167,18 +168,21 @@ async function copyAll(jobs: Job[], run: Run) {
   shouldStop(run); // aborting during the last copy must still prevent the deletion
 }
 
-async function describeCopy(job: Job, outcome: 'copied' | 'existed', fsp: Fsp): Promise<CopiedJob> {
+async function describeCopy(job: Job, { hash }: Outcome, fsp: Fsp): Promise<CopiedJob> {
   const { shiftMin, location, ...rest } = job;
   const { size, mtimeMs } = await fsp.lstat(job.dst);
   const copy = { ...rest, copySize: size };
   // A file that existed was found identical to the original, so it holds the uncorrected time and location.
-  return outcome === 'copied' ? { ...copy, copyMtimeMs: mtimeMs, ...(shiftMin && { shiftMin }), ...(location && { location }) } : copy;
+  return hash ? { ...copy, copyMtimeMs: mtimeMs, copyHash: hash, ...(shiftMin && { shiftMin }), ...(location && { location }) } : copy;
 }
+
+/** `hash`: SHA-256 of the finished copy. Without one the file existed before. */
+interface Outcome { hash?: string }
 
 /** Copies one file so that the final name only ever appears with complete, verified content. @param onBytes can stop the copy by throwing */
 async function copyVerified(
   job: Job, { fsp, root, today, shiftDates, writeLocation }: Pick<Run, 'fsp' | 'root' | 'today' | 'shiftDates'> & Partial<Pick<Run, 'writeLocation'>>, onBytes: (bytes: number) => void,
-): Promise<'copied' | 'existed'> {
+): Promise<Outcome> {
   const folder = path.dirname(job.dst);
   await fsp.mkdir(folder, { recursive: true });
   if (isInside(await fsp.realpath(root), await fsp.realpath(folder))) throw new Error(`Destination lies on the source: ${folder}`);
@@ -194,22 +198,25 @@ async function copyVerified(
       const entry = (await readRejectsList(folder)).get(path.basename(job.dst));
       if (entry && isUnchanged(entry, await fsp.lstat(job.dst))) await listReject(job.dst, today, fsp);
     }
-    return 'existed';
+    return {};
   }
 
   const part = partOf(job);
   const target = await fsp.open(part, 'wx');
+  let hash: string;
   try {
-    let expected: string;
     try {
-      expected = await copyInto(target, job, fsp, onBytes);
+      hash = await copyInto(target, job, fsp, onBytes);
       await target.utimes(new Date(), new Date(job.mtimeMs));
       await target.sync();
     } finally {
       await target.close();
     }
-    if ((await hashFile(part, fsp)) !== expected) throw new Error('The copy differs from the original');
-    if (isEdited(job)) await editCopy(part, job, fsp, shiftDates, writeLocation);
+    if ((await hashFile(part, fsp)) !== hash) throw new Error('The copy differs from the original');
+    if (isEdited(job)) {
+      await editCopy(part, job, fsp, shiftDates, writeLocation);
+      hash = await hashFile(part, fsp);
+    }
     if (job.replaces) {
       await checkReplaced(job, fsp); // editing a video can take minutes
       await fsp.rename(part, job.dst);
@@ -223,15 +230,20 @@ async function copyVerified(
   // Only files on this list are ever purged. A crash before this line leaves one file too many, never one too few.
   if (job.dest === 'rejects') await listReject(job.dst, today, fsp);
   await syncFolder(folder, fsp);
-  return 'copied';
+  return { hash };
 }
 
-/** An earlier copy is replaced only while it is still exactly the file this app wrote: what somebody changed or put there stays. */
+/**
+ * An earlier copy is replaced only while it is still exactly the file this app wrote: what somebody changed, tagged or put there stays.
+ * Size and time alone do not tell, because editors can keep both.
+ */
 async function checkReplaced(job: Job, fsp: Fsp) {
-  const existing = await unlessMissing(fsp.lstat(job.dst));
-  if (!existing?.isFile() || existing.size !== job.replaces!.size || existing.mtimeMs !== job.replaces!.mtimeMs || (await isSameFile(job.src, job.dst, fsp))) {
-    throw new Error(`The earlier copy was changed or is gone: ${job.dst}`);
-  }
+  const { size, mtimeMs, hash } = job.replaces!;
+  const changed = () => new Error(`The earlier copy was changed or is gone: ${job.dst}`);
+  const before = await unlessMissing(fsp.lstat(job.dst));
+  if (!before?.isFile() || before.size !== size || before.mtimeMs !== mtimeMs || (await isSameFile(job.src, job.dst, fsp)) || (await hasFinderMarks(job.dst))) throw changed();
+  // Last, so that nothing but the rename follows. The change time also tells of a tag that was given while the file was read.
+  if ((await hashFile(job.dst, fsp, undefined, (st) => { if (st.ctimeMs !== before.ctimeMs) throw changed(); })) !== hash) throw changed();
 }
 
 /** Changes the verified copy, never the original. Both functions check their own result. */

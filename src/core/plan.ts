@@ -10,14 +10,15 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { hasFinderMarks } from './finder-marks.js';
 import { editKey, isSameResult, type Location, type LocationEdit } from './location.mjs';
 import { totalSize } from './scan.js';
-import { developedOf, editForCopy } from './versions.js';
+import { developedOf, editForCopy, losesLocation } from './versions.js';
 import { shiftTime } from './wall-clock.js';
 import type { Stats } from 'node:fs';
 import type { Dest, DestFolders, DestSummary, FileKind, History, Mark, Marks, PlanOptions, PlanProblem, PlanSummary, PlanWarning } from '../shared/types.js';
 import type { Photo, PhotoFile } from './scan.js';
-import type { Copies, CopyRecord } from './store.js';
+import type { Copies, CopyRecord, CopyRepair } from './store.js';
 
 /** The functions of node:fs/promises. Tests replace some of them. */
 export type Fsp = typeof fs;
@@ -41,7 +42,7 @@ export interface Job {
   /** Becomes the modification time of a copy with `shiftMin`. */
   correctedTime?: number;
   /** The copy takes the place of one this app made earlier, as long as that is still this file. */
-  replaces?: { size: number; mtimeMs: number };
+  replaces?: { size: number; mtimeMs: number; /** SHA-256 */ hash: string };
 }
 export interface Delete {
   key: string;
@@ -60,6 +61,8 @@ export interface Plan {
   deletes: Delete[];
   /** Why the plan cannot be carried out. */
   blocked: PlanWarning[];
+  /** For store.repairCopy(). */
+  repairs: CopyRepair[];
   summary: PlanSummary;
 }
 interface Item { photo: Photo; file: PhotoFile }
@@ -83,6 +86,8 @@ export interface PlanInput {
   locations?: Record<string, LocationEdit>;
   /** What the file on the source says; undefined while unknown. */
   originalLocation?: (key: string) => Location | null | undefined;
+  /** Whether a file says this place and no other (see meta.ts). Without it a copy that is not as recorded counts as outdated. */
+  saysLocation?: ((file: string, edit: LocationEdit) => Promise<boolean>) | undefined;
   settings?: Partial<DestFolders>;
   options?: PlanOptions;
   isRawWanted?: (key: string) => boolean;
@@ -91,7 +96,7 @@ export interface PlanInput {
 }
 
 async function buildPlan({
-  root, photos: scanned, marks = {}, history = {}, copies = {}, shifts = {}, locations = {}, originalLocation = () => undefined, settings = {}, options = {},
+  root, photos: scanned, marks = {}, history = {}, copies = {}, shifts = {}, locations = {}, originalLocation = () => undefined, saysLocation, settings = {}, options = {},
   isRawWanted = () => false, hashes = new Map(), hash = hashFile,
 }: PlanInput): Promise<Plan> {
   const photos = scanned.map((photo) => ({ ...withShift(photo, shifts[photo.key] || 0), location: locations[photo.key] }));
@@ -100,18 +105,22 @@ async function buildPlan({
   const isActive: Partial<Record<Dest, boolean>> = { ...options, rejects: deletes.some((d) => d.needsCopy) };
 
   // The rest of the summary is filled in below.
-  const plan: Plan = { jobs: [], deletes, blocked: [], summary: { shifted: null, located: null, warnings: [] } as unknown as PlanSummary };
+  const plan: Plan = { jobs: [], deletes, blocked: [], repairs: [], summary: { shifted: null, located: null, warnings: [] } as unknown as PlanSummary };
   const claimed = new Map<string, string>(); // destinations taken by this plan -> see claimant()
   const targets: Target[] = [];
   const hashOf = (file: string) => cachedHash(file, hashes, hash);
   let outdated = 0;
   let misplaced = 0;
-  const earlier = { refreshable: 0, left: 0 };
+  const earlier = { refreshable: 0, left: 0, lost: 0 };
   /** What the copy gets, and whether one with `written` in it, as editKey(), has another location. */
   const locationOf = (dest: Dest, { photo, file }: Item) => {
     const original = originalLocation(photo.key);
     const location = locationFor(dest, photo, file, original, options);
-    return { location, isOther: (written = file.writtenLocation ?? '') => !isSameResult(written, editKey(location), original) };
+    const isChosen = dest === 'rejects' || (dest === 'upload' && options.uploadWithoutLocation);
+    const countLost = () => { if (!isChosen && losesLocation(photo, file, original)) earlier.lost += 1; };
+    /** What must be read in a copy that is right; undefined while nobody knows. */
+    const expected = location ?? (original === undefined ? undefined : original ?? { removed: true as const });
+    return { location, expected, countLost, isOther: (written = file.writtenLocation ?? '') => !isSameResult(written, editKey(location), original) };
   };
   for (const dest of DESTS) {
     const dir = settings[`${dest}Dir`] || '';
@@ -130,14 +139,22 @@ async function buildPlan({
     // Known copies take their places first: another photo of the same name must not mistake one for its own.
     for (const [file, copy] of recorded) claimed.set(claimOf(copy.dst), claimant(file, copy.location));
     for (const { photo, file, record } of dest === 'upload' ? uploaded : []) {
-      const { location, isOther } = locationOf(dest, { photo, file });
+      const { location, expected, countLost, isOther } = locationOf(dest, { photo, file });
       if (!isOther(record?.location)) continue;
-      const state = await stateOfCopy(record, dir);
+      const state = await stateOfCopy(record, dir, options.refreshUploads ? hashOf : null);
+      // Perhaps the app stopped after it had replaced the copy and before it could note that. Whether somebody else changed it cannot
+      // be told, so the record gets neither time nor hash: that copy is never replaced again.
+      if (state === 'changed' && expected && (await saysLocation?.(record!.dst, expected).catch(() => false))) {
+        const { mtimeMs: _, hash: __, location: ___, ...rest } = record!;
+        plan.repairs.push({ dest, key: photo.key, name: file.name, was: record!, now: { ...rest, size: (await fs.lstat(record!.dst)).size, ...(location && { location: editKey(location) }) } });
+        continue;
+      }
       if (state === 'ours' && !claimed.has(claimOf(record!.dst))) {
         earlier.refreshable += 1;
         if (options.refreshUploads) {
           claimed.set(claimOf(record!.dst), claimant(file, editKey(location)));
-          plan.jobs.push({ ...toJob(dest, photo, file, { dst: record!.dst, exists: false }, location), replaces: { size: record!.size, mtimeMs: record!.mtimeMs! } });
+          plan.jobs.push({ ...toJob(dest, photo, file, { dst: record!.dst, exists: false }, location), replaces: { size: record!.size, mtimeMs: record!.mtimeMs!, hash: record!.hash! } });
+          countLost();
           count(stats, file);
           continue;
         }
@@ -145,7 +162,7 @@ async function buildPlan({
       misplaced += 1;
     }
     for (const { photo, file } of wanted[dest]) {
-      const { location, isOther } = locationOf(dest, { photo, file });
+      const { location, countLost, isOther } = locationOf(dest, { photo, file });
       if (recorded.has(file)) {
         stats.skipped += 1;
         if (recorded.get(file)!.shiftMin !== photo.shiftMin) outdated += 1;
@@ -158,7 +175,10 @@ async function buildPlan({
       if (place.exists) {
         stats.skipped += 1;
         if (isOther()) misplaced += 1; // identical to the original
-      } else count(stats, file);
+      } else {
+        count(stats, file);
+        countLost();
+      }
       // Before a file is deleted, its copy is compared once more in the run itself.
       if (!place.exists || dest === 'rejects') plan.jobs.push(toJob(dest, photo, file, place, location));
     }
@@ -290,12 +310,25 @@ async function findRecorded(items: Item[], byKey: Record<string, Record<string, 
   return found;
 }
 
-/** What became of a copy in the upload folder: still the one this app wrote, gone from there, or anything else, which is left alone. */
-async function stateOfCopy(copy: CopyRecord | undefined, dir: string): Promise<'ours' | 'gone' | 'other'> {
+/**
+ * What became of a copy in the upload folder: still the one this app wrote, changed, gone from there, or nothing this app can judge. Only
+ * the first is ever replaced. Without `hashOf` its content is not read, so that it may still turn out to be changed.
+ */
+async function stateOfCopy(copy: CopyRecord | undefined, dir: string, hashOf: ((file: string) => Promise<string>) | null): Promise<'ours' | 'changed' | 'gone' | 'other'> {
   if (!copy || !isInside(path.resolve(dir), copy.dst)) return 'other';
   const existing = await lstatOrNull(copy.dst);
   if (!existing) return 'gone';
-  return existing.isFile() && existing.size === copy.size && existing.mtimeMs === copy.mtimeMs ? 'ours' : 'other';
+  if (!existing.isFile()) return 'other';
+  if (existing.size !== copy.size) return 'changed';
+  if (!copy.hash) return 'other'; // of version 0.4.0 or older, or there before
+  if (existing.mtimeMs !== copy.mtimeMs) return 'changed';
+  if (!hashOf) return 'ours';
+  try {
+    if ((await hashOf(copy.dst)) !== copy.hash) return 'changed';
+    return (await hasFinderMarks(copy.dst)) ? 'other' : 'ours';
+  } catch {
+    return 'other';
+  }
 }
 
 /**

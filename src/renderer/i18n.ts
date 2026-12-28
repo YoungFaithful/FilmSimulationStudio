@@ -161,6 +161,7 @@ const de: Strings = {
     outsideSource: 'liegt außerhalb der Quelle', missing: 'nicht mehr vorhanden', notAFile: 'keine normale Datei',
     changed: 'seit dem Einlesen verändert', readOnly: 'schreibgeschützt', noCopy: 'keine geprüfte Kopie vorhanden',
     shiftUnavailable: 'Die Aufnahmezeit kann gerade nicht korrigiert werden', locationUnavailable: 'Der Aufnahmeort kann gerade nicht geändert werden',
+    locationInVideo: 'Der Aufnahmeort ließ sich nicht entfernen: Das Video enthält Daten, die beim Filmen mitgeschrieben wurden, vielleicht eine GPS-Spur',
   },
   values: {
     Off: 'aus', Weak: 'schwach', Strong: 'stark', Small: 'fein', Large: 'grob', Single: 'Einzelbild',
@@ -319,6 +320,7 @@ const en = {
     outsideSource: 'outside the source', missing: 'no longer there', notAFile: 'not a regular file',
     changed: 'changed since it was read', readOnly: 'write-protected', noCopy: 'no verified copy',
     shiftUnavailable: 'The capture time cannot be corrected right now', locationUnavailable: 'The location cannot be changed right now',
+    locationInVideo: 'The location could not be removed: the video contains data recorded while filming, perhaps a GPS track',
   } as Record<string, string>,
   values: { Off: 'off', Weak: 'weak', Strong: 'strong', Small: 'small', Large: 'large', Kelvin: 'Colour temperature' } as Record<string, string>,
   unknownError: 'Unknown error',

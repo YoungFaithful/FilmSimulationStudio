@@ -25,7 +25,11 @@ export interface CopyRecord {
   location?: string;
   /** Modification time of the copy. Missing when the file was there before, so that it may not be ours, and up to 0.4.0. */
   mtimeMs?: number;
+  /** SHA-256 of the finished copy, with everything that was written into it. Missing like `mtimeMs`. */
+  hash?: string;
 }
+/** A record that turned out to be older than the copy: the app stopped before it could note a replacement. */
+export interface CopyRepair { dest: Dest; key: string; name: string; was: CopyRecord; now: CopyRecord }
 /** [dest][key][file name on the source] */
 export type Copies = Partial<Record<Dest, Record<string, Record<string, CopyRecord>>>>;
 /** A picture developed from a photo and saved on this computer. */
@@ -61,7 +65,7 @@ export type Store = ReturnType<typeof createStore>;
 const WRITE_DELAY_MS = 200;
 const MARK_FLAGS: (keyof Mark)[] = ['reject', 'keep', 'raw', 'edit']; // 'edit' is no longer set (until 0.2.0: hand-off to X RAW Studio), but still protects the RAW
 
-type CopyToRecord = Pick<CopiedJob, 'dest' | 'key' | 'name' | 'dst' | 'size' | 'mtimeMs' | 'copySize' | 'copyMtimeMs' | 'shiftMin' | 'location'>;
+type CopyToRecord = Pick<CopiedJob, 'dest' | 'key' | 'name' | 'dst' | 'size' | 'mtimeMs' | 'copySize' | 'copyMtimeMs' | 'copyHash' | 'shiftMin' | 'location'>;
 
 function createStore(dir: string) {
   fs.mkdirSync(dir, { recursive: true });
@@ -113,10 +117,16 @@ function createStore(dir: string) {
      * original, so later plans cannot recognise it by its content and look it up here.
      * @param job as passed to onCopied by runPlan()
      */
-    addCopy({ dest, key, name, dst, size, mtimeMs, copySize, copyMtimeMs, shiftMin = 0, location }: CopyToRecord) {
+    addCopy({ dest, key, name, dst, size, mtimeMs, copySize, copyMtimeMs, copyHash, shiftMin = 0, location }: CopyToRecord) {
       store.addHistory(dest, key, [name]);
       const byKey = (copies.data[dest] ??= {});
-      (byKey[key] ??= {})[name] = { dst, sourceSize: size, sourceMtimeMs: mtimeMs, size: copySize, shiftMin, ...(location && { location: editKey(location) }), ...(copyMtimeMs !== undefined && { mtimeMs: copyMtimeMs }) };
+      (byKey[key] ??= {})[name] = { dst, sourceSize: size, sourceMtimeMs: mtimeMs, size: copySize, shiftMin, ...(location && { location: editKey(location) }), ...(copyMtimeMs !== undefined && { mtimeMs: copyMtimeMs }), ...(copyHash && { hash: copyHash }) };
+      copies.changed();
+    },
+    /** From buildPlan(). A record that changed since then is newer and stays. */
+    repairCopy({ dest, key, name, was, now }: CopyRepair) {
+      if (JSON.stringify(store.copyOf(dest, key, name)) !== JSON.stringify(was)) return;
+      copies.data[dest]![key]![name] = now;
       copies.changed();
     },
     getCopies: () => structuredClone(copies.data),

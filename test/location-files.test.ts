@@ -9,7 +9,7 @@ import { createMetaReader, assertLocated, toMeta } from '../src/core/meta.js';
 import type { LocationEdit } from '../src/core/location.mjs';
 import type { Photo } from '../src/core/scan.js';
 import { tempDir, writeFile, tree } from './helpers/files.js';
-import { fujiPlace, JPEG, sampleMov, sampleRaf, withSecondPicture } from './helpers/pictures.js';
+import { fujiPlace, JPEG, sampleMov, sampleRaf, withSecondPicture, withTimedData } from './helpers/pictures.js';
 
 const reader = createMetaReader();
 const exiftool = new ExifTool();
@@ -102,6 +102,31 @@ test('a video whose place is in the block of the camera: removed it is gone, cha
     assert.ok(hash);
     assert.equal((await tagsOf(file))[HASH_OF_VIDEO], hash);
   }
+});
+
+test('a video with data recorded along the way: its GPS track cannot be taken out, so it never counts as cleaned', async (t) => {
+  const file = path.join(await tempDir(t), 'A.MOV');
+  for (const kind of ['meta', 'camm']) {
+    await writeFile(file, withTimedData(sampleMov(), kind));
+    const before = await fs.readFile(file);
+    await assert.rejects(reader.writeLocation(file, { removed: true }), /^Error: locationInVideo$/);
+    assert.deepEqual(await fs.readFile(file), before);
+    assert.equal(await reader.saysLocation(file, { removed: true }), false);
+  }
+  await writeFile(file, sampleMov(fujiPlace(1.5, 2.5)));
+  await reader.writeLocation(file, { removed: true });
+  assert.equal(await reader.saysLocation(file, { removed: true }), true, 'an ordinary one does');
+});
+
+test('whether a file says a certain place and no other', async (t) => {
+  const file = path.join(await tempDir(t), 'A.JPG');
+  await writeFile(file, JPEG);
+  const says = () => Promise.all([GATE, OPERA, { removed: true } as const].map((edit) => reader.saysLocation(file, edit)));
+  assert.deepEqual(await says(), [false, false, true]);
+  await reader.writeLocation(file, GATE);
+  assert.deepEqual(await says(), [true, false, false]);
+  await writeFile(file, 'no picture');
+  assert.deepEqual(await says(), [false, false, false], 'what cannot be read says nothing');
 });
 
 test('what ExifTool cannot take out makes it fail, for removing and for changing', async (t) => {

@@ -118,7 +118,7 @@ function drawGroup() {
   group.replaceChildren(h('h3', null, t('location')), ...[
     rows.length > 0 ? rowList(rows) : location === null && !photo.location && h('p.dim', null, t('locationNone')),
     photo.location && h('p.dim', null, t(photo.location.removed ? 'locationRemoved' : 'locationEdited'), ' ', button('.link', 'locationReset', t('locationReset'), t('locationResetHint'))),
-    outdated.original && h('p.note.location-outdated', null, t('locationOldBeside')),
+    ((photo.location && state.meta.get(photo.id)?.location !== null) || outdated.original) && h('p.note.location-outdated', null, t('locationOldOnCard')),
     outdated.folder && h('p.note.location-outdated', null, t('locationOldInFolder')),
     !file && named?.key === key && named.note && h('p.note', null, named.note),
     online && map!.element,
