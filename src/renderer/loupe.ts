@@ -1,12 +1,14 @@
 // Single-photo view: instant thumbnail, then the 1920 px preview, then full resolution after a short dwell.
-import { h, icon } from './dom.js';
+import { can, run } from './commands.js';
+import { h, icon, type IconName } from './dom.js';
 import { exposureLine, filmLine, formatStamp } from './format.js';
 import { t } from './i18n.js';
 import { infoPanel } from './info.js';
-import { aspectOf, clickSelects, faceOf, imageUrl, markOf, on, setCurrent, setMode, state, videoUrl, type PagePhoto } from './state.js';
-import { createTile, fitFrame, markChips, statusOf, updateTile, type Tile } from './thumb.js';
+import { aspectOf, clickSelects, faceOf, hasStep, imageUrl, isSelected, markOf, on, setCurrent, setMode, state, videoUrl, type PagePhoto } from './state.js';
+import { createTile, fitFrame, markChips, tickBox, updateTile, type Tile } from './thumb.js';
+import { openTimeShift } from './timeshift.js';
 import { lookLabel, versionTitle } from './versions.js';
-import { viewSwitch, zoomBar } from './view-controls.js';
+import { zoomBar } from './view-controls.js';
 import { createZoom } from './zoom.js';
 
 const PRELOAD = [1, 2, 3, 4, 5, -1, -2]; // steps in browsing direction, most likely first
@@ -34,21 +36,34 @@ const position = h('div.loupe-position');
 const marksBox = h('div.loupe-marks');
 const film = h('div.film-line');
 const exposure = h('div.exposure-line');
+/** Look and exposure in one quiet line; the action bar shows it at the left. */
+export const photoLine = h('div.photo-line', { hidden: true }, film, exposure);
+let tick: HTMLButtonElement;
+let arrows: { button: HTMLButtonElement; delta: 1 | -1 }[] = [];
 const strip = h('div.strip');
 const stripTrack = h('div.strip-track');
 const panel = h('aside.info', { hidden: true });
 const zoom = createZoom({ stage, frame, isOn: () => Boolean(shown) && !shown!.video, onDraw: drawZoom, onClick: toggleZoom });
 
 export function initLoupe() {
-  stage.append(frame, marksBox, zoomBar(zoom, pill), versionBar);
+  // The same circle in the same corner as on the small pictures, and the way on where the eye is.
+  tick = tickBox();
+  tick.tabIndex = 0;
+  tick.addEventListener('click', () => run('toggleSelect'));
+  const arrow = (delta: 1 | -1, sign: IconName, name: 'previous' | 'next') => {
+    const button = h(`button.stage-arrow.${name}`, { title: `${t(name)} (${delta < 0 ? '←' : '→'})`, aria: t(name), onclick: () => run(name) }, icon(sign));
+    return { button, delta };
+  };
+  arrows = [arrow(-1, 'back', 'previous'), arrow(1, 'forward', 'next')];
+  stage.append(frame, marksBox, zoomBar(zoom, pill), versionBar, tick, ...arrows.map((a) => a.button));
   strip.append(stripTrack);
   root.append(
     h('header.loupe-top', null,
-      viewSwitch('loupe'),
+      h('button.quiet', { onclick: () => run('grid'), title: `${t('grid')} (Esc)` }, icon('back'), t('grid')),
       title,
       h('div.loupe-right', null, position, h('button.quiet', { onclick: toggleInfo, title: `${t('info')} (I)` }, icon('info'), t('info')))),
     h('div.loupe-body', null, stage, panel),
-    h('footer.loupe-bottom', null, h('div.caption-line', null, film, exposure), strip),
+    h('footer.loupe-bottom', null, strip),
   );
   new ResizeObserver(() => {
     if (state.mode !== 'loupe') return;
@@ -82,7 +97,10 @@ export function initLoupe() {
     renderMarks();
     for (const tile of stripTiles.values()) updateTile(tile);
   }));
-  on('selection', active(() => stripTiles.forEach(updateTile)));
+  on('selection', active(() => {
+    stripTiles.forEach(updateTile);
+    renderMarks();
+  }));
   on('shifts', active(() => {
     renderDetails();
     renderMarks();
@@ -300,7 +318,7 @@ export function toggleInfo() {
 function renderDetails() {
   if (!shown) return;
   const meta = state.meta.get(shown.id);
-  title.replaceChildren(h('span.name', null, shown.name), h('span.time', null, formatStamp(shown.time)));
+  title.replaceChildren(h('span.name', null, shown.name), h(`button.link.time${shown.shiftMin ? '.is-shifted' : ''}`, { title: t('shiftButton'), onclick: () => { if (can('shift')) openTimeShift(); } }, formatStamp(shown.time)));
   film.replaceChildren(...filmLine(meta).map((part, i) => h(i ? 'span.film-detail' : 'span.film-name', null, part)));
   exposure.textContent = exposureLine(meta).join('  ·  ');
   if (infoVisible) panel.replaceChildren(...infoPanel(shown, meta));
@@ -319,17 +337,18 @@ function renderDetails() {
 }
 
 function renderPosition() {
-  position.textContent = t('items', state.view.indexOf(state.current!) + 1, state.view.length);
+  const index = state.view.indexOf(state.current!);
+  position.textContent = t('items', index + 1, state.view.length);
+  for (const { button, delta } of arrows) button.hidden = !state.view[index + delta];
 }
 
 function renderMarks() {
   if (!shown) return;
   const mark = markOf(shown);
   stage.classList.toggle('rejected', Boolean(mark.reject));
-  const chips = markChips(mark);
-  if (mark.reject) chips[0]!.append(t('rejected'));
-  if (mark.keep) chips[0]!.append(t('kept'));
-  marksBox.replaceChildren(...chips, ...statusOf(shown).map(([name, text]) => h('span.chip.chip-quiet', null, icon(name), text)));
+  tick.ariaPressed = String(isSelected(shown));
+  // The buttons below show the marks. Without them a mark that is there all the same must not go unnoticed.
+  marksBox.replaceChildren(...(hasStep('cull') ? [] : markChips(mark)));
 }
 
 /** The filmstrip keeps the current photo in the centre and only holds the tiles that fit. */

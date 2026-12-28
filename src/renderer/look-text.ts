@@ -1,22 +1,20 @@
 // How looks are written for people: values, groups, and the sheet with all values of a look.
-import type { Look, SettingKey } from '../core/look.mjs';
-import type { Recipe, SavedLook } from '../shared/types.js';
+import { valueOf, type Look, type SettingKey } from '../core/look.mjs';
+import type { AsShot, LabGroup, Recipe, SavedLook } from '../shared/types.js';
 import { h } from './dom.js';
 import { filmLabel } from './films.js';
 import { trimmed } from './format.js';
-import { t, type TextKey } from './i18n.js';
+import { t } from './i18n.js';
 
-/** Settings by panel, in the order of the "Develop" view. */
-/** Panels of the photo lab. */
-export type GroupName = Extract<TextKey, 'gFilm' | 'gBasic' | 'gWb' | 'gTone' | 'gColour' | 'gDetail' | 'gLooks' | 'gOutput'>;
+/** Groups of controls in the photo lab, by what a photographer wants to change, in the order of the panel. */
+export type GroupName = LabGroup;
 type Group = [name: GroupName, keys: SettingKey[]];
 export const GROUPS: Group[] = [
   ['gFilm', ['film']],
-  ['gBasic', ['push-pull', 'dynamic-range']],
-  ['gWb', ['wb', 'kelvin', 'wb-shift']],
-  ['gTone', ['highlight', 'shadow']],
-  ['gColour', ['colour', 'colour-chrome', 'fx-blue']],
-  ['gDetail', ['sharpness', 'nr', 'clarity', 'grain', 'smooth-skin', 'lens-optimizer']],
+  ['gLight', ['push-pull', 'dynamic-range', 'highlight', 'shadow']],
+  ['gColour', ['wb', 'kelvin', 'wb-shift', 'colour', 'colour-chrome', 'fx-blue']],
+  ['gDetail', ['sharpness', 'nr', 'clarity', 'grain', 'smooth-skin']],
+  ['gOutput', ['colour-space', 'lens-optimizer']],
 ];
 /** What the library shows: a look of the user, or a recipe. */
 export type LibraryEntry = (SavedLook & Partial<Omit<Recipe, keyof SavedLook>>) | (Recipe & { look?: never });
@@ -50,9 +48,21 @@ export function valueText(key: SettingKey, value: string | null | undefined) {
   return t('options')[value] ?? signed(value);
 }
 
+/** Values that say what they are about by themselves. */
+const SPEAKING: SettingKey[] = ['film', 'push-pull', 'dynamic-range', 'wb', 'kelvin', 'colour-space'];
+const NEUTRAL: (string | null | undefined)[] = [null, undefined, '0', '0:0', 'off'];
+
+/** The values of a closed group in one line, without what is off or 0: "+⅓ EV · DR200 · Shadows −1". */
+export const groupSummary = (keys: SettingKey[], edits: Look, asShot: Pick<AsShot, 'look'>) => keys.flatMap((key) => {
+  const value = key === 'wb' && edits.kelvin ? null : key === 'kelvin' ? edits.kelvin : valueOf(edits, asShot, key);
+  if (NEUTRAL.includes(value)) return [];
+  if (SPEAKING.includes(key)) return [valueText(key, value)];
+  return [value === 'on' ? settingName(key) : `${settingName(key)} ${valueText(key, value).replace('  ', ' ')}`];
+}).join(' · ') || t('neutral');
+
 /** All values of a look, grouped like the panels. */
 export function lookSheet(look: Look) {
-  return h('div.look-sheet', null, ([...GROUPS, ['gOutput', ['colour-space']]] as Group[]).map(([group, keys]) => {
+  return h('div.look-sheet', null, GROUPS.map(([group, keys]) => {
     const own = keys.filter((key) => look[key] !== undefined);
     return own.length > 0 && h('section', null, h('h3', null, t(group)),
       h('dl', null, own.map((key) => [h('dt', null, settingName(key)), h('dd', null, valueText(key, look[key]))])));

@@ -1,15 +1,17 @@
 // "What do you want to do?": which steps the app shows, asked once at the start, and the settings with the same questions.
 import type { DevelopPlace, Flow, FlowStep, FolderSetting, Settings } from '../shared/types.js';
-import { h, icon, openDialog, type IconName, type Props } from './dom.js';
+import { h, openDialog, type Props } from './dom.js';
 import { originalsChoice, setDragOriginals } from './drag-tray.js';
 import { changeFolder, shortPath } from './finish.js';
 import { t } from './i18n.js';
 import { emit, hasStep, state } from './state.js';
 import { showTour } from './tour.js';
 
-const STEPS: [step: FlowStep, sign: IconName][] = [['cull', 'keep'], ['develop', 'film'], ['share', 'cloud'], ['backup', 'disk']];
+const STEPS: FlowStep[] = ['cull', 'develop', 'share', 'backup'];
+/** Minutes */
+const GAP_CHOICES = [5, 15, 30, 60, 120, 240];
 const PLACES: DevelopPlace[] = ['folder', 'original'];
-const ALL = Object.fromEntries(STEPS.map(([name]) => [name, true])) as Flow;
+const ALL = Object.fromEntries(STEPS.map((name) => [name, true])) as Flow;
 const isMac = () => state.env.platform === 'darwin';
 
 async function save(patch: Partial<Settings>) {
@@ -17,27 +19,29 @@ async function save(patch: Partial<Settings>) {
   emit('settings');
 }
 
-function choice(props: Props<HTMLInputElement>, name: IconName | null, title: string, text: string) {
-  return h('label.choice', null, h('input', props), name && icon(name), h('span', null, h('strong', null, title), h('span.dim', null, text)));
+function choice(props: Props<HTMLInputElement>, title: string, text = '') {
+  return h('label.choice', null, h('input', props), h('span', null, h('strong', null, title), text && h('span.dim', null, text)));
 }
 
+/** Where developed pictures go: asked right below the step it belongs to. */
+const places = (redraw: () => void) => h('div.places', { role: 'radiogroup', aria: t('placeTitle') }, h('p.dim', null, t('placeTitle')), PLACES.map((place) => choice({
+  type: 'radio', name: 'place', checked: state.settings.developPlace === place, onchange: () => save({ developPlace: place }).then(redraw),
+}, t(`place_${place}`), state.settings.developPlace === place ? t(`place_${place}Text`) : '')));
+
 /** The two questions; `redraw` is called after an answer that changes what is asked. */
-const questions = (redraw: () => void) => [
-  h('div.choices', null, STEPS.map(([name, sign]) => choice({
-    type: 'checkbox', checked: hasStep(name), onchange: (e) => save({ flow: { ...ALL, ...state.settings.flow, [name]: e.target.checked } }).then(redraw),
-  }, sign, t(`flow_${name}`), t(name === 'develop' && !isMac() ? 'macOnly' : `flow_${name}Text`)))),
-  hasStep('develop') && isMac() && h('section.places', null, h('h3', null, t('placeTitle')), PLACES.map((place) => choice({
-    type: 'radio', name: 'place', checked: state.settings.developPlace === place, onchange: () => save({ developPlace: place }).then(redraw),
-  }, null, t(`place_${place}`), t(`place_${place}Text`)))),
-];
+const questions = (redraw: () => void, isShort = false) => h('div.choices', null, STEPS.map((name) => [
+  choice({ type: 'checkbox', checked: hasStep(name), onchange: (e) => save({ flow: { ...ALL, ...state.settings.flow, [name]: e.target.checked } }).then(redraw) },
+    t(`flow_${name}`), name === 'develop' && !isMac() ? t('macOnly') : isShort ? '' : t(`flow_${name}Text`)),
+  name === 'develop' && hasStep('develop') && isMac() && places(redraw),
+]));
 
 /** Asked once; closing it without an answer shows everything. */
 export async function askFlow() {
   const body = h('div.sheet-body');
-  const draw = () => body.replaceChildren(...questions(draw).filter(Boolean) as HTMLElement[]);
+  const draw = () => body.replaceChildren(questions(draw));
   const dialog: HTMLDialogElement = h('dialog.sheet.setup', null,
     h('header', null, h('h2', null, t('flowTitle')), h('p.dim', null, t('flowLead'))), body,
-    h('footer', null, h('p.note', null, t('flowNote')), h('button.primary.big', { onclick: () => dialog.close() }, t('flowGo'))));
+    h('footer', null, h('button.primary', { onclick: () => dialog.close() }, t('flowGo'))));
   draw();
   const closed = openDialog(dialog);
   dialog.querySelector<HTMLElement>('.primary')!.focus();
@@ -54,13 +58,17 @@ export async function firstRun() {
 export function openSettings() {
   const body = h('div.sheet-body');
   const folder = (name: FolderSetting) => h('div.destination', null,
-    h('div.destination-text', null, h('strong', null, t(name)), h('span.dim', null, t(`${name}Hint`))),
+    h('span', { title: t(`${name}Hint`) }, t(name)),
     h('span.path', { title: state.settings[name] }, shortPath(state.settings[name])),
-    h('button', { onclick: async () => { if (await changeFolder(name)) draw(); } }, t('change')));
+    h('button.link', { onclick: async () => { if (await changeFolder(name)) draw(); } }, t('change')));
+  const gap = state.settings.groupGapMinutes;
+  const gapSelect = h('select', { aria: t('gap'), onchange: (e) => save({ groupGapMinutes: Number(e.target.value) }) },
+    [...new Set([...GAP_CHOICES, gap])].sort((a, b) => a - b).map((n) => h('option', { value: n, selected: n === gap }, t('gapMinutes', n))));
   function draw() {
     const top = body.scrollTop;
     body.replaceChildren(...[
-      h('h3', null, t('flowTitle')), ...questions(draw),
+      h('h3', null, t('flowTitle')), questions(draw, true),
+      h('h3', null, t('grid')), h('label.destination', null, h('span', null, t('gap')), h('span'), gapSelect),
       hasStep('share') && h('h3', null, t('dragTitle')),
       hasStep('share') && originalsChoice(h('input', { type: 'checkbox', checked: state.settings.dragOriginals, onchange: (e) => setDragOriginals(e.target.checked).then(draw) })),
       h('h3', null, t('destinations')), folder('developDir'), folder('backupDir'), folder('uploadDir'), folder('rejectsDir'),
@@ -68,8 +76,8 @@ export function openSettings() {
     body.scrollTop = top;
   }
   const dialog: HTMLDialogElement = h('dialog.sheet.setup', null,
-    h('header', null, h('h2', null, t('settingsTitle')), h('p.dim', null, t('flowLead'))), body,
-    h('footer', null, h('button', { onclick: () => { dialog.close(); showTour(); } }, icon('help'), t('tourAgain')), h('span.space'), h('button.primary', { onclick: () => dialog.close() }, t('done'))));
+    h('header', null, h('h2', null, t('settingsTitle'))), body,
+    h('footer', null, h('button.primary', { onclick: () => dialog.close() }, t('done'))));
   draw();
   const closed = openDialog(dialog);
   dialog.querySelector<HTMLElement>('footer .primary')!.focus();

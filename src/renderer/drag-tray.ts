@@ -20,6 +20,8 @@ let wanted: { key: string; request: number } | null = null;
 let progress: DragState | null = null;
 let timer: ReturnType<typeof setTimeout> | 0 = 0;
 const listeners = new Set<() => void>();
+/** Whether RAW files are dragged along: one choice for every handle, so that it can be made where dragging is explained. */
+let withRaw = false;
 
 export function initTray(toast: Toast) {
   notify = toast;
@@ -74,16 +76,20 @@ export type Tray = ReturnType<typeof createTray>;
 /**
  * @param photosOf the photos the handle stands for right now
  * @param isChosen whether the user picked them; else the copies are made when the pointer gets to the handle
- * @param onExplain what a click does
+ * @param isExplained this is the handle in the explanation of dragging, with everything that can be chosen
  */
-export function createTray(photosOf: () => PagePhoto[], isChosen: () => boolean = () => true, onExplain?: () => unknown) {
-  const raw = h('input', { type: 'checkbox', onchange: () => { raw.blur(); update(); } });
+export function createTray(photosOf: () => PagePhoto[], isChosen: () => boolean = () => true, isExplained = false) {
+  const raw = h('input', { type: 'checkbox', checked: withRaw, onchange: () => {
+    withRaw = raw.checked;
+    raw.blur();
+    update();
+  } });
   const title = h('strong');
   const line = h('span');
   const dragged = () => photosOf().filter((photo) => hasPicture(photo) || (raw.checked && photo.raw));
   /** Changes with everything that leads to other copies. */
   const keyOf = (photos: PagePhoto[]) => JSON.stringify([state.source?.scan, raw.checked, photos.map((p) => [p.id, p.versions[0]?.id, p.shiftMin])]);
-  const explain = () => (onExplain ? onExplain() : openShare(photosOf()));
+  const explain = () => { if (!isExplained) openShare(photosOf()); };
   /** @param isNow the user is about to drag */
   const start = (isNow: boolean) => {
     const photos = dragged();
@@ -119,25 +125,26 @@ export function createTray(photosOf: () => PagePhoto[], isChosen: () => boolean 
     },
   }, icon('drag'), h('span', null, title, line));
   const rawLabel = h('label.check.tray-raw', { title: t('trayRawHint') }, raw, h('span', null, t('trayRaw')));
-  const options = h('button.quiet.icon-only.tray-options', { title: t('dragOptions'), aria: t('dragOptions'), onclick: openOptions }, icon('settings'));
-  const element = h('div.tray', null, handle, rawLabel, options);
+  const element = h('div.tray', null, handle, rawLabel);
 
   function draw() {
+    raw.checked = withRaw;
     const photos = photosOf();
     const list = dragged();
     const count = list.length;
     const current = !usesOriginals() && count && wanted?.key === keyOf(list) && progress && progress.request === wanted.request ? progress : null;
     const isPreparing = Boolean(current && !current.problem && !isReady(current));
     title.textContent = t('trayTitle', count);
-    line.className = current?.problem || isPreparing ? 'tray-state' : 'dim';
     line.textContent = current?.problem ? t(PROBLEM_TEXT[current.problem][0]) : isPreparing ? t('trayPreparing', current!.done + current!.missing, current!.total)
-      : count < photos.length ? t('trayLeftOut', photos.length - count) : photos.some((p) => p.versions.length) ? t('trayDeveloped') : t('trayLine', state.env.platform);
+      : count < photos.length ? t('trayLeftOut', photos.length - count) : '';
+    line.hidden = !line.textContent;
     handle.title = current?.problem ? t(PROBLEM_TEXT[current.problem][1]) : t('trayHint');
     handle.classList.toggle('is-preparing', isPreparing);
     handle.classList.toggle('has-problem', Boolean(current?.problem));
     handle.style.setProperty('--ready', current ? `${Math.round(((current.done + current.missing) / current.total) * 100)}%` : '0%');
     handle.classList.toggle('has-nothing', !count);
-    rawLabel.hidden = !photos.some((photo) => photo.raw);
+    // The question comes up when photos would stay behind without their RAW file; the explanation always has it.
+    rawLabel.hidden = !photos.some((photo) => photo.raw) || !(isExplained || withRaw || photos.some((photo) => !hasPicture(photo)));
   }
 
   function update() {
@@ -149,27 +156,20 @@ export function createTray(photosOf: () => PagePhoto[], isChosen: () => boolean 
   return { element, update, dispose: () => listeners.delete(draw) };
 }
 
-function openOptions() {
-  const box = h('input', { type: 'checkbox', checked: usesOriginals(), onchange: async () => {
-    await setDragOriginals(box.checked);
-    box.checked = usesOriginals();
-  } });
-  const dialog: HTMLDialogElement = h('dialog.sheet.explain', null,
-    h('header', null, h('h2', null, t('dragOptions'))),
-    h('div.sheet-body', null, h('p', null, t('dragCopiesText')), originalsChoice(box)),
-    h('footer', null, h('button.primary', { onclick: () => dialog.close() }, t('done'))));
-  return openDialog(dialog);
-}
-
 /** The option, as shown here and in the settings. */
 export const originalsChoice = (box: HTMLInputElement) => h('label.choice', null, box, h('span', null, h('strong', null, t('dragOriginals')), h('span.dim', null, t('dragOriginalsText'))));
 
 /** How dragging works, with the handle itself: also the way there for someone who hid it. */
 export async function openShare(photos: PagePhoto[]) {
-  const tray = createTray(() => photos, undefined, () => {});
+  const tray = createTray(() => photos, undefined, true);
+  const originals = h('input', { type: 'checkbox', checked: usesOriginals(), onchange: async () => {
+    await setDragOriginals(originals.checked);
+    originals.checked = usesOriginals();
+    tray.update();
+  } });
   const dialog: HTMLDialogElement = h('dialog.sheet.explain', null,
     h('header', null, h('h2', null, t('shareTitle'))),
-    h('div.sheet-body', null, h('ol', null, t('shareSteps').map((step) => h('li', null, step))), tray.element, h('p.note', null, t('shareNote'))),
+    h('div.sheet-body', null, h('ol', null, t('shareSteps').map((step) => h('li', null, step))), tray.element, originalsChoice(originals), h('p.note', null, t('shareNote'))),
     h('footer', null, h('button', { onclick: () => ft.openGooglePhotos() }, icon('cloud'), t('openGoogle')), h('button.primary', { onclick: () => dialog.close() }, t('gotIt'))));
   const closed = openDialog(dialog);
   tray.update();

@@ -1,13 +1,13 @@
 import type { CommandName, MenuEntry } from '../shared/ipc.js';
-import type { FlowStep, Settings, Source } from '../shared/types.js';
-import { commandButton, initActionBar, PHOTO_MENU, type CommandButton } from './actionbar.js';
+import type { FlowStep, Source } from '../shared/types.js';
+import { commandButton, initActionBar, PHOTO_MENU } from './actionbar.js';
 import { about, defineCommands, popupMenu, run, runFromMenu, syncMenu, type Command } from './commands.js';
 import { developKey, developKeyUp, initDevelop, labPhotos, labZoom, labZoomFull, showSafety } from './develop.js';
 import { h, icon, type IconName } from './dom.js';
 import { initTray, openShare, type ToastAction } from './drag-tray.js';
 import { setArtwork } from './films.js';
 import { initFinish, openFinish } from './finish.js';
-import { extendSelection, initGrid, moveRow, relayout, reveal } from './grid.js';
+import { extendSelection, initGrid, moveRow, relayout } from './grid.js';
 import { initHelp, toggleHelp } from './help.js';
 import { formatShift } from './format.js';
 import { setLocale, t } from './i18n.js';
@@ -21,20 +21,17 @@ import {
 import { initTimeShift, openTimeShift } from './timeshift.js';
 import type { Tile } from './thumb.js';
 import { showTour } from './tour.js';
-import { viewSwitch } from './view-controls.js';
 import { createUnsavedChip } from './unsaved.js';
+import { shownFilters } from './visible.js';
 import { renderWelcome } from './welcome.js';
 
 const { ft } = window;
 const FILTER_LABELS = {
   all: 'filterAll', open: 'filterOpen', rejected: 'filterRejected', raw: 'filterRaw', developed: 'filterDeveloped', video: 'filterVideo', new: 'filterNew',
 } as const;
-/** Filters that make sense only for someone who does this step. */
-const FILTER_STEPS: Partial<Record<FilterName, FlowStep>> = { open: 'cull', rejected: 'cull', raw: 'cull', developed: 'develop', new: 'backup' };
 const LAB_MENU: MenuEntry[] = [
   'developPhoto', 'developSelection', '-', 'copyLook', 'pasteLook', 'saveLook', 'resetLook', '-', 'toggleSelect', 'selectAll', 'selectNone', '-', 'recipes', 'before', 'reveal',
 ];
-const GAP_CHOICES = [5, 15, 30, 60, 120, 240];
 
 let sources: Source[] = [];
 let welcomeStatus = '';
@@ -105,8 +102,8 @@ function initAppBar() {
     h('div.appbar-left', null, sourceButton),
     h('nav.areas', null, select, lab),
     h('div.appbar-right', null, createUnsavedChip(),
-      commandButton('settings', '.quiet', [icon('settings'), h('span', null, t('settingsTitle'))], t('settingsTitle'), '⌘,'),
-      commandButton('tour', '.quiet', [icon('help'), h('span', null, t('helpButton'))], t('tourAgain'))));
+      commandButton('settings', '.quiet.spoken', [icon('settings'), h('span', null, t('settingsTitle'))], t('settingsTitle'), '⌘,'),
+      commandButton('help', '.quiet.spoken', [icon('help'), h('span', null, t('helpButton'))], t('helpButton'), '?')));
   return () => {
     lab.hidden = !hasStep('develop') && !inLab();
     for (const [button, isOn] of [[select, !inLab()], [lab, inLab()]] as const) {
@@ -118,7 +115,7 @@ function initAppBar() {
   };
 }
 
-// ---- Toolbar -----------------------------------------------------------------------------------------------------
+// ---- Heading line of the overview: the day at the left (grid.ts), what is shown at the right -----------------------------
 
 const toolbar = document.getElementById('toolbar')!;
 const sourceButton = h('button.quiet.source-button', { onclick: () => run('changeSource') });
@@ -127,11 +124,10 @@ const chips = (Object.keys(FILTERS) as FilterName[]).map((name) => {
   chip.dataset.filter = name;
   return chip;
 });
+const chipBox = h('nav.filters', null, chips);
 const filmSelect = h('select', { onchange: (e) => { setFilter(state.filter, e.target.value); e.target.blur(); } });
-const gapSelect = h('select', { onchange: (e) => { updateSettings({ groupGapMinutes: Number(e.target.value) }); e.target.blur(); } });
 const sizeSlider = h('input', { type: 'range', min: 140, max: 480, step: 20 });
 const statusText = h('div.grid-status');
-const undoButtons: CommandButton[] = [];
 
 function initToolbar() {
   sizeSlider.addEventListener('input', () => {
@@ -143,39 +139,26 @@ function initToolbar() {
     sizeSlider.blur();
   });
   sizeSlider.value = String(state.settings.thumbSize);
-  sizeSlider.title = t('thumbSize');
+  sizeSlider.title = sizeSlider.ariaLabel = t('thumbSize');
+  filmSelect.ariaLabel = filmSelect.title = t('allFilms');
   sourceButton.title = t('closeSource');
-  gapSelect.title = t('gap');
-  const gap = state.settings.groupGapMinutes;
-  const choices = [...new Set([...GAP_CHOICES, gap])].sort((a, b) => a - b);
-  gapSelect.replaceChildren(...choices.map((n) => h('option', { value: n, selected: n === gap }, t('gapMinutes', n))));
-  const buttons = [
-    commandButton('undo', '.quiet.icon-only', icon('undo'), t('kUndo'), '⌘Z'), commandButton('redo', '.quiet.icon-only', icon('redo'), t('kRedo'), '⇧⌘Z'),
-    commandButton('shift', '.quiet', [icon('clock'), h('span.wide', null, t('shiftShort'))], t('shiftButton'), 'T'),
-  ];
-  toolbar.append(viewSwitch('grid'), h('nav.filters', null, chips), h('div.toolbar-right', null, filmSelect, gapSelect, sizeSlider, buttons));
-  undoButtons.push(...buttons.slice(0, 2));
+  chipBox.ariaLabel = t('filters');
+  toolbar.append(h('div.toolbar-right', null, chipBox, filmSelect, sizeSlider));
   toolbar.after(statusText);
-}
-
-async function updateSettings(patch: Partial<Settings>) {
-  Object.assign(state.settings, await ft.setSettings(patch));
-  relayout();
-  reveal();
 }
 
 function drawToolbar() {
   if (!state.source) return;
   filmSelect.value = state.film;
-  undoButtons[0]!.disabled = !canUndo();
-  undoButtons[1]!.disabled = !canRedo();
+  const counts = Object.fromEntries((Object.keys(FILTERS) as FilterName[]).map((name) => [name, state.photos.filter(FILTERS[name]).length])) as Record<FilterName, number>;
+  const shown = shownFilters(counts, state.filter, state.settings.flow);
   for (const chip of chips) {
     const name = chip.dataset.filter as FilterName;
-    const count = state.photos.filter(FILTERS[name]).length;
-    chip.hidden = Boolean(FILTER_STEPS[name]) && !hasStep(FILTER_STEPS[name]!) && state.filter !== name;
+    chip.hidden = !shown.includes(name);
     chip.classList.toggle('active', state.filter === name);
-    chip.classList.toggle('zero', !count && name !== 'all');
-    chip.replaceChildren(t(FILTER_LABELS[name]), h('span.count', null, count));
+    chip.ariaPressed = String(state.filter === name);
+    chip.textContent = t(FILTER_LABELS[name]);
+    chip.title = t('photos', counts[name]);
   }
   drawStatus();
 }
@@ -198,7 +181,7 @@ function drawFilms() {
     h('option', { value: '' }, t('allFilms')),
     ...names.map((name) => h('option', { value: name }, `${name} (${films.get(name)})`)));
   filmSelect.value = state.film;
-  filmSelect.hidden = !names.length;
+  filmSelect.hidden = names.length < 2 && !state.film; // with one film there is nothing to choose
 }
 
 // ---- Marks -------------------------------------------------------------------------------------------------------
@@ -235,6 +218,15 @@ function decide(name: 'keep' | 'reject') {
   announce(photos, t(name === 'reject' ? 'rejected' : 'kept'), name, isChanged);
   if (isSelection) clearSelection(); // done with these, the next ones can be ticked
   else if (photos.length === 1 && photos[0] === before && state.current === before) step(1);
+}
+
+/** Takes one mark off again. Unlike deciding, it stays where it is: the photographer is still thinking. */
+function unmark(name: 'keep' | 'reject') {
+  const photos = targets();
+  announce(photos, t('cleared'), '', changeMarks(photos, (mark) => {
+    delete mark[name];
+    return mark;
+  }));
 }
 
 function clearMarks() {
@@ -303,7 +295,7 @@ function initCommands() {
     reject: { when: hasTarget, run: () => decide('reject') },
     clearMarks: { when: () => hasTarget() && targets().some((p) => Object.keys(markOf(p)).length), run: clearMarks },
     takeRaw: { when: () => hasTarget() && targets().some((p) => p.raw), run: toggleRaw },
-    shift: { when: hasTarget, run: openTimeShift },
+    shift: { when: hasTarget, run: () => openTimeShift() },
     reveal: { when: () => listed().length > 0 && targets().length > 0, run: revealTarget },
     areaSelect: { isOn: () => !inLab(), run: toSelect },
     areaLab: { isOn: inLab, run: () => setMode('develop') },
@@ -452,14 +444,15 @@ async function start() {
   initLibrary({ toast });
   initHelp();
   initTimeShift((count, minutes) => {
-    if (count) toast(minutes ? t('shiftDone', count, formatShift(minutes)) : t('shiftCleared'));
+    if (count) toast(minutes ? t('shiftDone', count, formatShift(minutes)) : t('shiftCleared'), '', UNDO_MS, { label: t('kUndo'), run: () => run('undo') });
   }, () => toast(t('shiftFailed')));
   initFinish(({ ejected }) => (ejected ? showWelcome() : openSource(state.source!.root)));
-  const drawActionBar = initActionBar();
-  for (const event of ['photos', 'view', 'marks', 'versions', 'settings', 'shifts'] as const) on(event, drawToolbar);
+  const drawActionBar = initActionBar(unmark);
+  for (const event of ['photos', 'view', 'marks', 'versions', 'settings'] as const) on(event, drawToolbar);
   for (const event of ['photos', 'mode', 'settings'] as const) on(event, drawAppBar);
   for (const event of ['photos', 'mode', 'selection', 'current'] as const) on(event, syncMenu);
   on('photos', drawFilms);
+  on('settings', () => relayout()); // the pause between groups
   on('meta', () => {
     drawFilms();
     drawStatus();

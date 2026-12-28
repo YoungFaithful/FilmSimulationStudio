@@ -73,10 +73,10 @@ function setOption(name: PlanOptionName, value: boolean) {
   refresh();
 }
 
-function check(name: PlanOptionName, label: string, className: '' | `.${string}` = '') {
+function check(name: PlanOptionName, label: string, className: '' | `.${string}` = '', hint = '') {
   const input = h('input', { type: 'checkbox', checked: Boolean(options[name]), onchange: (e) => setOption(name, e.target.checked) });
   input.dataset.option = name;
-  return h(`label.check${className}`, null, input, h('span', null, label));
+  return h(`label.check${className}`, { title: hint }, input, h('span', null, label));
 }
 
 const counts = (s: DestSummary) => [
@@ -98,8 +98,8 @@ const warning = (text: string) => h('p.warning', null, icon('warn'), text);
 function folderRow(setting: FolderSetting, info?: DestSummary) {
   const path = info?.dir || state.settings[setting];
   return h('div.folder', null,
-    h('span.path', { title: path }, shortPath(path)),
-    info && Number.isFinite(info.freeBytes) && h('span.free', null, t('free', formatBytes(info.freeBytes!))),
+    // Free space is worth a line only when there is too little; the warning below says so.
+    h('span.path', { title: [path, info && Number.isFinite(info.freeBytes) && t('free', formatBytes(info.freeBytes!))].filter(Boolean).join('\n') }, shortPath(path)),
     h('button.link', { onclick: () => changeFolder(setting) }, t('change')));
 }
 
@@ -161,10 +161,10 @@ function renderSummary(note = '') {
       summary?.shifted.photos! > 0 && h('p.shift-line', null, icon('clock'), t('shiftSummary', summary!.shifted.photos)),
       summary?.shifted.outdated! > 0 && h('p.shift-line', null, icon('clock'), t('shiftOutdated', summary!.shifted.outdated)),
       copyStep('backup', t('stepBackup'), 'backupDir', [hasVideo && check('backupVideos', t('includeVideos'))]),
-      hasUpload && copyStep('upload', t('stepUpload'), 'uploadDir', [hasVideo && check('uploadVideos', t('includeVideos')), check('uploadAsHeic', t('asHeic'))]),
+      hasUpload && copyStep('upload', t('stepUpload'), 'uploadDir', [hasVideo && check('uploadVideos', t('includeVideos')), check('uploadAsHeic', t('asHeic'), '', t('asHeicHint'))]),
       deleteStep(),
       summary?.warnings.map((w) => warning(problemText(w)))),
-    h('footer', null, h('p.note', null, summary ? t('hiddenNote') : note ? '' : t('calculating')), goButton, cancel));
+    h('footer', null, h('p.note', null, summary ? (state.view.length < state.photos.length ? t('hiddenNote') : '') : note ? '' : t('calculating')), goButton, cancel));
   const again = focused && dialog.querySelector<HTMLElement>(`[data-option="${focused}"]`);
   (again || cancel).focus();
 }

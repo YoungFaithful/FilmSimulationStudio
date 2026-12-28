@@ -1,4 +1,4 @@
-// The narrow list beside the picture in the photo lab: one click tries a look on the photo. The full library is elsewhere.
+// The recipes beside the picture in the photo lab: one click tries a look on the photo. The full library is elsewhere.
 import type { Look } from '../core/look.mjs';
 import type { Recipe, SavedLook } from '../shared/types.js';
 import { h, icon } from './dom.js';
@@ -12,7 +12,7 @@ const OWN = 'own';
 interface RowButton extends HTMLButtonElement { entry: LibraryEntry }
 export type RecipeList = ReturnType<typeof createRecipeList>;
 
-export function createRecipeList({ onPick, onLibrary, onClose }: { onPick: (look: Look, entry: LibraryEntry) => void; onLibrary: () => void; onClose: () => void }) {
+export function createRecipeList({ onPick, onLibrary }: { onPick: (look: Look, entry: LibraryEntry) => void; onLibrary: () => void }) {
   let looks: SavedLook[] = [];
   let recipes: Recipe[] = [];
   let shown: LibraryEntry[] = [];
@@ -20,13 +20,9 @@ export function createRecipeList({ onPick, onLibrary, onClose }: { onPick: (look
   let isPossible = false;
   const filter = h('select', { aria: t('filterRecipes'), title: t('filterRecipes'), onchange: () => { filter.blur(); draw(); } });
   const list = h('div.recipe-rows');
-  const up = h('button.icon-only', { title: `${t('previousRecipe')} (↑)`, aria: t('previousRecipe'), onclick: () => step(-1) }, icon('up'));
-  const down = h('button.icon-only', { title: `${t('nextRecipe')} (↓)`, aria: t('nextRecipe'), onclick: () => step(1) }, icon('down'));
-  const element = h('aside.recipe-list', null,
-    h('header', null, h('h2', null, t('library')), h('button.quiet.icon-only', { title: `${t('hideRecipes')} (R)`, aria: t('hideRecipes'), onclick: onClose }, icon('reject'))),
-    h('div.recipe-tools', null, filter, up, down),
-    list,
-    h('footer', null, h('p.note', null, t('recipeListHint')), h('button', { onclick: onLibrary }, icon('film'), t('openLibrary'))));
+  const element = h('div.recipe-list', null,
+    h('div.recipe-tools', null, filter, h('button.quiet', { onclick: onLibrary, title: `${t('libraryTitle')} (L)` }, icon('grid'), t('openLibrary'))),
+    list);
 
   const tagName = (name: string) => t('tags')[name] || name;
 
@@ -88,8 +84,6 @@ export function createRecipeList({ onPick, onLibrary, onClose }: { onPick: (look
       button.disabled = !isPossible;
       if (isActive) button.scrollIntoView({ block: 'nearest' });
     }
-    up.disabled = !isPossible || index === 0;
-    down.disabled = !isPossible || index === shown.length - 1;
   }
 
   return {

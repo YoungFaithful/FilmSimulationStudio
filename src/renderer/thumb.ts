@@ -4,6 +4,7 @@ import { h, icon, type IconName } from './dom.js';
 import { formatShift } from './format.js';
 import { t } from './i18n.js';
 import { aspectOf, imageUrl, isBackedUp, isSelected, isStaged, markOf, state, typeLabel, type PagePhoto } from './state.js';
+import { rawIsUsual, rawNote } from './visible.js';
 import { lookLabel } from './versions.js';
 
 /** The element of a photo with its parts. */
@@ -49,6 +50,7 @@ export function createTile(photo: PagePhoto, { caption }: { caption: boolean }):
   if (caption) {
     tile.badges = h('span.badges');
     tile.append(h('div.caption', null, h('span.name', null, photo.name), tile.badges));
+    frame.after(h('button.enlarge', { title: t('enlarge'), aria: t('enlarge'), tabIndex: -1 }, icon('enlarge')));
   }
   tile.marks = h('div.marks');
   tile.tick = tickBox();
@@ -85,7 +87,15 @@ export function updateTile(tile: Tile) {
   if (!tile.badges) return;
   tile.badges.replaceChildren(
     ...statusOf(photo).map(([name, title, count]) => h(`span.badge.badge-${name}`, { title }, icon(name), count)),
-    h('span.type', null, typeLabel(photo)));
+    noteOf(photo));
+}
+
+let usual: { photos: PagePhoto[]; isUsual: boolean } | null = null; // counted once per list
+/** "no RAW" on a card where the others have one, and the like. */
+function noteOf(photo: PagePhoto) {
+  if (usual?.photos !== state.photos) usual = { photos: state.photos, isUsual: rawIsUsual(state.photos) };
+  const note = rawNote(photo, usual.isUsual);
+  return note ? h('span.type', { title: typeLabel(photo) }, t('rawNotes')[note]) : '';
 }
 
 export function markChips(mark: Mark) {

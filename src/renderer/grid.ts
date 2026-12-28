@@ -1,13 +1,15 @@
 // Virtualised grid: day headings, time-gap groups with a time gutter, only visible rows in the DOM.
-import { run } from './commands.js';
-import { h } from './dom.js';
+import { can, run } from './commands.js';
+import { h, icon } from './dom.js';
 import { dayKey, formatDay, formatTime } from './format.js';
 import { t } from './i18n.js';
 import { clickSelects, on, selectRange, setCurrent, setFilter, setMode, state, type PagePhoto } from './state.js';
 import { createTile, dropTile, fitFrame, updateTile, type Tile } from './thumb.js';
+import { openTimeShift } from './timeshift.js';
 
 const GUTTER = 74;
 const PAD = 20;
+const TOP = 6;
 const GAP = 8;
 const CAPTION = 24;
 const DAY_HEIGHT = 54;
@@ -15,11 +17,12 @@ const GROUP_GAP = 16;
 
 const root = document.getElementById('grid')!;
 const canvas = h('div.canvas');
-const sticky = h('div.day.sticky', { hidden: true });
+/** The day at the top of the screen, in the heading line. It stands for the first day, which has no heading of its own. */
+const heading = h('div.day-heading');
 const empty = h('div.empty', { hidden: true });
 
 /** A heading or a row of photos, with its place on the canvas. */
-interface DayBlock { type: 'day'; y: number; h: number; key: number; time: number; count: number }
+interface DayBlock { type: 'day'; y: number; h: number; key: number; time: number; count: number; first: PagePhoto }
 interface RowBlock { type: 'row'; y: number; h: number; photos: PagePhoto[]; /** Shown beside the first row of a group. */ time: number | null }
 type Block = DayBlock | RowBlock;
 interface RowElement extends HTMLDivElement { tiles?: Tile[] }
@@ -35,11 +38,11 @@ let frameRequest = 0;
 
 export function initGrid() {
   root.append(canvas, empty);
-  root.before(sticky);
+  document.getElementById('toolbar')!.prepend(heading);
   root.addEventListener('scroll', schedule, { passive: true });
   root.addEventListener('click', onClick);
   root.addEventListener('dblclick', (e) => {
-    if ((e.target as Element).closest('.tile') && !(e.target as Element).closest('.tick')) setMode('loupe');
+    if ((e.target as Element).closest('.tile') && !(e.target as Element).closest('.tick, .enlarge')) setMode('loupe');
   });
   new ResizeObserver(() => relayout()).observe(root);
   on('photos', () => {
@@ -89,7 +92,7 @@ export function relayout(contentChanged = false) {
   days = [];
   rows = [];
   position = new Map();
-  let y = 0;
+  let y = TOP;
   let day: DayBlock | null = null;
   let previous: PagePhoto | null = null;
   let row: RowBlock | null = null;
@@ -97,10 +100,12 @@ export function relayout(contentChanged = false) {
     const key = dayKey(photo.time);
     if (!day || key !== day.key) {
       if (day) y += GROUP_GAP;
-      day = { type: 'day', key, y, h: DAY_HEIGHT, time: photo.time, count: 0 };
-      blocks.push(day);
+      day = { type: 'day', key, y: days.length ? y : 0, h: DAY_HEIGHT, time: photo.time, count: 0, first: photo };
+      if (days.length) {
+        blocks.push(day);
+        y += DAY_HEIGHT;
+      }
       days.push(day);
-      y += DAY_HEIGHT;
       row = null;
       previous = null;
     }
@@ -137,7 +142,7 @@ function showEmpty() {
 }
 
 function topPhoto() {
-  const row = rows.find((r) => r.y + r.h > root.scrollTop + DAY_HEIGHT);
+  const row = rows.find((r) => r.y + r.h > root.scrollTop);
   return row ? { photo: row.photos[0]!, offset: row.y - root.scrollTop } : null;
 }
 
@@ -169,15 +174,18 @@ function render() {
     live.set(block, el);
     canvas.append(el);
   }
-  const day = days.findLast((d) => d.y <= top);
-  sticky.hidden = !day || top <= 0;
-  if (day && sticky.dataset.key !== `${day.key}|${day.count}`) {
-    sticky.dataset.key = `${day.key}|${day.count}`;
-    sticky.replaceChildren(...dayLabel(day));
+  const day = days.findLast((d, i) => !i || d.y + DAY_HEIGHT / 2 <= top);
+  const key = day ? `${day.key}|${day.count}|${day.first.id}|${day.first.shiftMin}` : '';
+  if (heading.dataset.key !== key) {
+    heading.dataset.key = key;
+    heading.replaceChildren(...(day ? dayLabel(day) : []));
   }
 }
 
-const dayLabel = (day: DayBlock) => [h('span.day-name', null, formatDay(day.time)), h('span.day-count', null, t('photos', day.count))];
+/** The correction of the camera clock belongs to the day whose times are wrong. */
+const dayLabel = (day: DayBlock) => [h('span.day-name', null, formatDay(day.time)), h('span.day-count', null, t('photos', day.count)),
+  h(`button.quiet.spoken.day-time${day.first.shiftMin ? '.is-shifted' : ''}`, { title: t('shiftButton'), aria: t('shiftButton'), onclick: () => { if (can('shift')) openTimeShift(day.first); } },
+    icon('clock'), h('span', null, t('shiftShort')))];
 const dayElement = (day: DayBlock): RowElement => h('div.day', null, ...dayLabel(day));
 
 function rowElement(row: RowBlock) {
@@ -204,17 +212,17 @@ const currentRow = () => rows[position.get(state.current!)?.row!];
 
 function isCurrentVisible() {
   const row = currentRow();
-  return row && row.y + row.h > root.scrollTop + DAY_HEIGHT && row.y < root.scrollTop + root.clientHeight;
+  return row && row.y + row.h > root.scrollTop && row.y < root.scrollTop + root.clientHeight;
 }
 
 /** Scrolls the current photo into view if necessary. */
 export function reveal() {
   const row = currentRow();
   if (!row) return;
-  const top = root.scrollTop + DAY_HEIGHT;
+  const top = root.scrollTop;
   const bottom = root.scrollTop + root.clientHeight;
   if (row === rows[0]) root.scrollTop = 0;
-  else if (row.y < top) root.scrollTop = row.y - DAY_HEIGHT;
+  else if (row.y < top) root.scrollTop = row.y - GAP;
   else if (row.y + row.h > bottom) root.scrollTop = row.y + row.h - root.clientHeight + GAP;
 }
 
@@ -228,8 +236,10 @@ export function moveRow(delta: number) {
 function onClick(event: MouseEvent) {
   const photo = (event.target as Element).closest<Tile>('.tile')?.photo;
   if (!photo) return;
-  clickSelects(state.view, photo, event);
+  const isOpen = Boolean((event.target as Element).closest('.enlarge'));
+  if (!isOpen) clickSelects(state.view, photo, event);
   setCurrent(photo);
+  if (isOpen) setMode('loupe');
 }
 
 /** Selects everything between the start of the selection and the given photo. */

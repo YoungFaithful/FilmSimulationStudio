@@ -5,19 +5,19 @@ import type {
   AsShot, CameraEvent, DevelopedPicture, DevelopError, DevelopFormat, ExportResult, LookNote, SavedPicture, Answer,
 } from '../shared/types.js';
 import { defineCommands, run, syncMenu } from './commands.js';
-import { createPanel, panelGroup, type Panel } from './develop-panel.js';
-import { h, icon, onDrag, openDialog, type Child, type Props } from './dom.js';
+import { createPanel, type Panel } from './develop-panel.js';
+import { h, icon, onDrag, openDialog, type Child, type IconName, type Props } from './dom.js';
 import { createTray, type Toast, type Tray } from './drag-tray.js';
 import { canister } from './films.js';
 import { changeFolder, shortPath } from './finish.js';
-import { exposureLine, trimmed } from './format.js';
+import { exposureLine } from './format.js';
 import { t } from './i18n.js';
-import { lookSheet, settingName, type LibraryEntry } from './look-text.js';
+import { lookSheet, settingName, type GroupName, type LibraryEntry } from './look-text.js';
 import { askName } from './prompt.js';
 import { createRecipeList, type RecipeList } from './recipe-list.js';
 import { openSettings } from './setup.js';
 import {
-  addUnsaved, clickSelects, emit, hasStep, imageUrl, isSelected, labList, labScope, on, setCurrent, setMode, settleUnsaved, state, targetPhotos, unsavedPicture,
+  addUnsaved, clickSelects, emit, hasStep, hintDone, imageUrl, isSelected, labList, labScope, needsHint, on, setCurrent, setMode, settleUnsaved, state, targetPhotos, unsavedPicture,
   type Mode, type PagePhoto, type UnsavedPicture,
 } from './state.js';
 import { tickBox } from './thumb.js';
@@ -57,11 +57,13 @@ const { ft } = window;
 const OPEN_DELAY_MS = 400; // browsing through the filmstrip must not upload every photo
 const CHANGE_DELAY_MS = 180;
 const DETAIL_DELAY_MS = 450;
-const SHOT_WIDTH = 126;
+const SHOT_WIDTH = 92;
+/** What is open at first: the look, and how bright it is. */
+const OPEN_GROUPS: GroupName[] = ['gFilm', 'gLight'];
 const FULL_LONG = 7728; // long side of the full-size picture, which is what 100 % refers to
 /** Texts for the state of the camera and for what is being developed. */
 const STEP_TEXT = {
-  searching: 'camSearching', uploading: 'camUploading', ready: 'camReady', halted: 'camHalted', preview: 'working', detail: 'workingDetail',
+  searching: 'camSearching', uploading: 'camUploading', preview: 'working', detail: 'workingDetail',
 } as const;
 /** Problems that are solved outside the app and then looked at again. */
 const CHECK_AGAIN = ['apps', 'noCamera', 'mode', 'open', 'severalCameras'];
@@ -88,7 +90,7 @@ let copiedLook: ({ look: Look } & Applied) | null = null;
 let scope: Set<number> | null = null; // ids of the photos the lab was opened with, when there are several
 let showsAll = false; // the filmstrip shows the others too
 
-const pill = h('div.camera-pill');
+/** Name of the photo, and one more thing: what the camera does right now, else the exposure. */
 const title = h('div.loupe-title');
 const frame: HTMLDivElement & { photo?: PagePhoto } = h('div.dev-photo');
 const marker = h('i.detail-marker', { hidden: true });
@@ -98,22 +100,23 @@ const beforeLabel = h('div.before-label', { hidden: true });
 const zoomPill = h('button.zoom-pill', { onclick: () => zoom.toggle() });
 const resultBar = h('div.result-bar', { hidden: true });
 const stage = h('div.dev-stage', null, frame, marker, bar, beforeLabel);
-const body = h('div.dev-body');
 const scopeBox = h('div.segments.scope', { hidden: true });
-const statusLeft = h('span');
-const statusRight = h('span.dim');
 const track = h('div.dev-track');
 const strip = h('div.dev-strip', { onscroll: drawStrip }, track);
 const detailPill = h('span.detail-pill');
 const detail: HTMLDivElement & { isSharp?: boolean } = h('div.detail', null, detailPill);
+/** The 100 % window in the corner of the stage: a small sample, large after a click. */
+const inset = h('div.inset');
 const notesBox = h('div.look-notes', { hidden: true });
 const conflict = h('div.conflict', { hidden: true });
 const formatBox = h('div.segments');
 const folderLine = h('div.folder-line');
+const lookButtons = h('div.look-buttons');
+const controls = h('div.dev-scroll');
 const developButton = h('button.primary', { onclick: developCurrent });
 const applyButton = h('button', { onclick: openBatch });
 // These have texts, and the language is not known while this file loads.
-let zoom: Zoom, beforeButton: HTMLButtonElement, recipesButton: HTMLButtonElement, resetButton: HTMLButtonElement, saveButton: HTMLButtonElement, applyHint: HTMLElement;
+let zoom: Zoom, beforeButton: HTMLButtonElement, recipesButton: HTMLButtonElement, adjustButton: HTMLButtonElement, insetButton: HTMLButtonElement, applyHint: HTMLElement;
 
 /** The exposure belongs to the photo, so changing it leaves the look as it is. */
 const signature = ({ 'push-pull': _push, ...edits }: Look) => JSON.stringify(Object.entries(edits).sort());
@@ -136,51 +139,52 @@ const isUsable = () => isMac() && state.settings.developAccepted;
 
 export function initDevelop(options: { toast: Toast }) {
   toast = options.toast;
-  panel = createPanel(setValue);
+  const open = new Set(state.settings.labGroups ?? OPEN_GROUPS);
+  panel = createPanel({
+    onChange: setValue, open, onToggle: () => ft.setSettings({ labGroups: state.settings.labGroups = [...open] }),
+    before: { gOutput: [h('div.setting', null, h('span.setting-name', null, t('format')), formatBox), folderLine] },
+    summary: { gOutput: () => `${formatOf(current()).toUpperCase()} · ${t(isBeside() ? 'besideOriginal' : 'inFolder')}` },
+  });
   const release = () => showBefore(false);
   beforeButton = h('button.before-button', {
     title: t('beforeHint'), onpointerdown: () => showBefore(true), onpointerup: release, onpointerleave: release, onpointercancel: release,
   }, t('before'));
-  recipesButton = h('button', { title: `${t('recipesHint')} (R)`, onclick: () => run('recipes') }, icon('film'), t('library'));
-  resetButton = h('button', { title: t('resetAllHint'), onclick: () => replaceLook({}) }, t('resetAll'));
-  saveButton = h('button', { onclick: saveCurrentLook }, t('saveLook'));
-  recipeList = createRecipeList({ onPick: (look, entry) => applyLook(look, entry, { quiet: true }), onLibrary: () => setMode('library'), onClose: toggleRecipes });
+  const tab = (sign: IconName, label: string, hint: string, isRecipes: boolean) =>
+    h('button', { title: hint, onclick: () => { if (state.settings.recipePanel !== isRecipes) run('recipes'); } }, icon(sign), label);
+  recipesButton = tab('film', t('library'), `${t('recipesHint')} (R)`, true);
+  adjustButton = tab('develop', t('adjust'), t('adjustHint'), false);
+  lookButtons.append(h('button.quiet', { title: t('resetAllHint'), onclick: () => replaceLook({}) }, icon('reset'), t('resetAll')), h('button.quiet', { onclick: saveCurrentLook }, icon('film'), t('saveLook')));
+  recipeList = createRecipeList({ onPick: (look, entry) => applyLook(look, entry, { quiet: true }), onLibrary: () => setMode('library') });
   tray = createTray(() => [photo].filter(Boolean) as PagePhoto[]);
   applyHint = h('p.note.apply-hint', null, t('applyHint'));
+  insetButton = h('button.icon-only.inset-toggle', { onclick: toggleDetail }, icon('enlarge'));
+  inset.append(detail, insetButton);
+  controls.append(...panel.groups);
   strip.addEventListener('wheel', (event) => { if (!event.deltaX) strip.scrollLeft += event.deltaY; }, { passive: true });
 
   root.append(
-    h('header.loupe-top', null,
-      h('div.dev-top-left', null, recipesButton, pill),
-      title,
-      h('div.loupe-right', null, beforeButton, h('button.quiet', { onclick: () => setMode('library'), title: `${t('libraryTitle')} (L)` }, icon('grid'), t('libraryTitle')))),
-    body);
-  body.append(recipeList.element,
-      h('div.dev-left', null, stage, h('div.dev-status', null, statusLeft, scopeBox, statusRight), strip),
-      h('aside.dev-panel', null,
-        detail,
-        h('div.dev-scroll', null,
-          panelGroup('gLooks', null, notesBox,
-            h('div.look-buttons', null, resetButton, saveButton)),
-          panel.groups,
-          panelGroup('gOutput', null,
-            h('div.setting', null, h('span.setting-name', null, t('format')), formatBox),
-            panel.control('colour-space'),
-            folderLine)),
-        h('footer.dev-actions', null, conflict, applyHint, applyButton, developButton)));
+    h('div.dev-left', null,
+      h('header.loupe-top', null, h('span.simulated', null, state.env.simulatedCamera && isMac() ? t('camSimulated') : ''), title, h('div.loupe-right', null, beforeButton)),
+      stage, h('div.dev-foot', null, scopeBox, strip)),
+    h('aside.dev-panel', null,
+      h('div.segments.panel-tabs', { role: 'group' }, recipesButton, adjustButton),
+      controls, recipeList.element,
+      h('footer.dev-actions', null, notesBox, conflict, lookButtons, applyHint, applyButton, developButton)));
 
   const pickSpot = (event: PointerEvent) => {
     const { x, y } = zoom.pointAt(event);
     moveSpot(x, y);
   };
   zoom = createZoom({ stage, frame, margin: 40, isOn: () => Boolean(imageIn(frame)), onDraw: drawZoom, onClick: pickSpot, onPress: pickSpot });
-  stage.append(zoomBar(zoom, zoomPill), resultBar, notice);
+  stage.append(inset, zoomBar(zoom, zoomPill), resultBar, notice);
+  drawInset();
   frame.addEventListener('dblclick', (event) => zoom.toggle(event));
   zoomPill.title = t('zoomToggleHint');
+  detail.addEventListener('click', () => { if (!state.settings.detailOpen) toggleDetail(); });
   onDrag(detail, (press) => {
     const { offsetWidth: width, offsetHeight: height } = imageIn(detail) || ({} as Partial<HTMLImageElement>);
     const { x, y } = spot;
-    return (event) => { if (width && height) moveSpot(x - (event.clientX - press.clientX) / width, y - (event.clientY - press.clientY) / height); };
+    return (event) => { if (width && height && state.settings.detailOpen) moveSpot(x - (event.clientX - press.clientX) / width, y - (event.clientY - press.clientY) / height); };
   });
   const active = (...draw: (() => void)[]) => () => { if (state.mode === 'develop') draw.forEach((fn) => fn()); };
   new ResizeObserver(active(layout)).observe(stage);
@@ -195,11 +199,11 @@ export function initDevelop(options: { toast: Toast }) {
   on('settings', active(drawActions));
   on('looks', loadLooks);
   on('unsaved', active(drawStrip, drawResult));
-  on('meta', active(drawTitle, drawStrip));
+  on('meta', active(drawStatus, drawStrip));
   ft.on('develop', (event) => {
     camera = event;
     if (event.error?.powerCycle && !problem) setProblem(event.error);
-    active(drawCamera)();
+    active(drawStatus)();
   });
   // While a batch runs its dialog stays. Refusing 'cancel' alone is not enough: Chromium lets a page do that only once.
   document.addEventListener('keydown', (event) => {
@@ -240,8 +244,21 @@ async function loadLooks() {
 async function toggleRecipes() {
   state.settings.recipePanel = !state.settings.recipePanel;
   drawRecipes();
-  layout();
   await ft.setSettings({ recipePanel: state.settings.recipePanel });
+}
+
+function toggleDetail() {
+  state.settings.detailOpen = !state.settings.detailOpen;
+  drawInset();
+  layoutDetail();
+  ft.setSettings({ detailOpen: state.settings.detailOpen });
+}
+
+function drawInset() {
+  const isOpen = Boolean(state.settings.detailOpen);
+  inset.classList.toggle('is-open', isOpen);
+  insetButton.title = insetButton.ariaLabel = t(isOpen ? 'detailSmall' : 'detailLarge');
+  insetButton.ariaExpanded = String(isOpen);
 }
 
 async function enter() {
@@ -668,20 +685,7 @@ function problemTextOf({ code, reason }: DevelopError) {
 // ---- Drawing -----------------------------------------------------------------------------------------------------
 
 function drawAll() {
-  for (const draw of [drawTitle, drawCamera, drawNotice, drawRecipes, drawPanel, drawScope, drawStrip, drawResult, layout]) draw();
-}
-
-function drawTitle() {
-  const photos = rawPhotos();
-  title.replaceChildren(...(photo ? [h('span.name', null, photo.name), h('span', null, t('items', photos.indexOf(photo) + 1, photos.length))] : []));
-  statusRight.textContent = exposureLine(photo ? state.meta.get(photo.id) : {}).join('   ');
-}
-
-function drawCamera() {
-  const text = isMac() ? t(STEP_TEXT[camera.state as keyof typeof STEP_TEXT] || 'camIdle', camera.model, camera.firmware) : t('macOnly');
-  pill.dataset.state = camera.state;
-  pill.replaceChildren(h('i.lamp'), text, isMac() && state.env.simulatedCamera ? h('span.simulated', null, t('camSimulated')) : '');
-  drawStatus();
+  for (const draw of [drawStatus, drawNotice, drawRecipes, drawPanel, drawScope, drawStrip, drawResult, layout]) draw();
 }
 
 function drawNotice() {
@@ -702,23 +706,26 @@ function noticeContent() {
   return [icon('warn'), h('h2', null, heading), h('p', null, text), h('button.primary', { onclick: retry }, label)];
 }
 
+/** One quiet line above the picture. The camera is only mentioned while there is something to wait for or to know. */
 function drawStatus() {
   const preview = current()?.preview;
   const step = ['uploading', 'searching'].includes(camera.state) ? camera.state as 'uploading' | 'searching' : working;
   bar.hidden = !step || Boolean(problem);
-  if (!photo || problem) statusLeft.textContent = '';
-  else if (step) statusLeft.textContent = t(STEP_TEXT[step]);
-  else if (!preview) statusLeft.textContent = t('previewEmbedded');
-  else statusLeft.textContent = tagWarning(preview.warnings) || t('previewCamera', preview.ms && `${trimmed(preview.ms / 1000)} s`);
+  const warning = !step && !problem && preview && tagWarning(preview.warnings);
+  const news = !photo || problem ? '' : step ? t(STEP_TEXT[step]) : !preview ? t('previewEmbedded') : warning;
+  title.replaceChildren(...(photo ? [h('span.name', null, photo.name), h(`span${warning ? '.warned' : ''}`, null, news || exposureLine(state.meta.get(photo.id)).join('  ·  '))] : []));
+  title.title = camera.state === 'ready' ? t('camReady', camera.model, camera.firmware) : '';
   drawDetailPill();
 }
 
 function drawRecipes() {
-  const isOpen = state.settings.recipePanel !== false;
+  const isOpen = state.settings.recipePanel;
   recipeList.element.hidden = !isOpen;
-  body.classList.toggle('with-recipes', isOpen);
-  recipesButton.classList.toggle('active', isOpen);
-  recipesButton.ariaPressed = String(isOpen);
+  controls.hidden = isOpen;
+  for (const [button, isOn] of [[recipesButton, isOpen], [adjustButton, !isOpen]] as const) {
+    button.classList.toggle('active', isOn);
+    button.ariaPressed = String(isOn);
+  }
   recipeList.setActive(appliedEntry(current()), Boolean(photo) && isMac());
 }
 
@@ -732,7 +739,6 @@ function drawScope() {
     drawScope();
     drawStrip();
     scrollToCurrent();
-    drawTitle();
   };
   scopeBox.replaceChildren(
     h(`button${showsAll ? '' : '.active'}`, { onclick: choose(false) }, t('scopeYours', own)), h(`button${showsAll ? '.active' : ''}`, { onclick: choose(true) }, t('scopeAll', all.length)));
@@ -741,8 +747,7 @@ function drawScope() {
 function drawPanel() {
   const shot: Pick<Shot, 'edits' | 'asShot' | 'notes'> = current() || { edits: {}, asShot: null, notes: [] };
   panel.update(shot);
-  resetButton.disabled = !Object.keys(shot.edits).length;
-  saveButton.disabled = !shot.asShot;
+  lookButtons.hidden = !shot.asShot || !Object.keys(shot.edits).length; // nothing to reset or to save before
   notesBox.hidden = !shot.notes.length;
   notesBox.replaceChildren(...noteLines(shot.notes).map((text) => h('p', null, icon('info'), text)));
   recipeList.setActive(appliedEntry(current()), Boolean(photo) && isMac());
@@ -755,17 +760,19 @@ function drawActions() {
   const format = formatOf(shot);
   formatBox.replaceChildren(...(['heif', 'jpeg'] as const).map((name) => h(`button${name === format ? '.active' : ''}`, { onclick: () => chooseFormat(name) }, name.toUpperCase())));
   folderLine.replaceChildren(h('span.setting-name', null, t('target')), ...folderContent(drawActions));
+  panel.update(shot || { edits: {}, asShot: null }); // the line of the closed group names both
   const reason = conflictOf(shot);
   conflict.hidden = !reason;
   if (reason) conflict.replaceChildren(...conflictContent(reason, 'asJpeg', () => { shot!.format = 'jpeg'; drawActions(); }, setValue));
   const ready = Boolean(shot?.asShot) && !exporting && !problem;
   developButton.disabled = !ready || Boolean(reason);
-  developButton.textContent = exporting ? t('developing') : `${t('developPhoto')} · ${format.toUpperCase()}`;
+  developButton.textContent = t(exporting ? 'developing' : 'developPhoto');
   const count = selected().length;
   applyButton.hidden = !count || (count === 1 && isSelected(photo || ({} as PagePhoto)));
   applyButton.disabled = !ready;
   applyButton.textContent = t('applyTo', count);
-  applyHint.hidden = !applyButton.hidden || rawPhotos().length < 2;
+  if (count > 1) hintDone('batch');
+  applyHint.hidden = !applyButton.hidden || rawPhotos().length < 2 || !needsHint('batch');
   syncMenu();
 }
 
@@ -879,8 +886,9 @@ function moveSpot(x: number, y: number) {
 
 function layoutDetail() {
   const img = imageIn(detail);
-  marker.hidden = !img?.naturalWidth || !photo;
-  if (!marker.hidden) {
+  const isShown = Boolean(img?.naturalWidth && photo);
+  marker.hidden = !isShown || !state.settings.detailOpen; // the small sample leaves the picture alone
+  if (isShown) {
     const { width, height } = fullSize(img!);
     const half = { x: detail.clientWidth / 2 / width, y: detail.clientHeight / 2 / height };
     spot = { x: Math.max(half.x, Math.min(1 - half.x, spot.x)), y: Math.max(half.y, Math.min(1 - half.y, spot.y)) };
@@ -893,7 +901,7 @@ function layoutDetail() {
 
 function drawDetailPill() {
   detail.classList.toggle('blurred', !detail.isSharp);
-  detailPill.textContent = t(detail.isSharp ? 'detailLabel' : working ? 'workingDetail' : 'detailWaiting');
+  detailPill.textContent = t(detail.isSharp || !state.settings.detailOpen ? 'detailLabel' : working ? 'workingDetail' : 'detailWaiting');
 }
 
 function showBefore(value: boolean) {
@@ -910,6 +918,7 @@ function showBefore(value: boolean) {
 
 function drawStrip() {
   const photos = rawPhotos();
+  strip.hidden = photos.length < 2; // one photo needs no strip
   track.style.width = `${photos.length * SHOT_WIDTH}px`;
   const first = Math.max(0, Math.floor(strip.scrollLeft / SHOT_WIDTH) - 2);
   const wanted = photos.slice(first, first + Math.ceil(strip.clientWidth / SHOT_WIDTH) + 5);
@@ -917,7 +926,8 @@ function drawStrip() {
   const present = new Map(([...track.children] as ShotElement[]).map((el) => [el.photo, el]));
   for (const [i, p] of wanted.entries()) {
     const el = present.get(p) || h('div.shot', { photo: p, onclick: (event) => clickShot(p, event) },
-      h('div.shot-pic', null, picture(imageUrl(p, 'thumb'))), tickBox(), h('span.shot-name', null, p.name), h('span.shot-chip'));
+      h('div.shot-pic', null, picture(imageUrl(p, 'thumb'))), tickBox(), h('span.shot-chip'));
+    el.title = p.name;
     const src = imageUrl(p, 'thumb');
     if (imageIn(el)!.getAttribute('src') !== src) imageIn(el)!.src = src; // developed since
     if (!el.isConnected) track.append(el);

@@ -21,7 +21,9 @@ export function toggleHelp() {
       h('dt', null, keys.map((k) => h('kbd', null, k))), h('dd', null, label)])));
   dialog.replaceChildren(
     h('header', null, h('h2', null, t('helpTitle'))),
-    h('div.sheet-body.columns', null,
+    h('div.sheet-body', null,
+      h('ul.tips', null, t('helpTips', mod, shift).map((tip) => h('li', null, tip))),
+      h('div.columns', null,
       table(t('helpMark'), [
         [['X', key.delete], t('kReject')], [['P'], t('kKeep')], [['F'], t('kRaw')], [['T'], t('kShift')],
         [['U'], t('kClear')], [[`${mod} Z`], t('kUndo')], [[`${mod} ${shift} Z`], t('kRedo')]]),
@@ -34,7 +36,7 @@ export function toggleHelp() {
           [[key.enter, key.esc], t('kEnter')], [[key.space, 'Z'], t('kZoom')], [['+', '−', '0'], t('kZoomKeys')],
           [[key.pinch], t('kPinch')], [[`${mod} ${key.scroll}`], t('kWheel')], [['I'], t('kInfo')],
           [['D'], t('kDevelop')], [['R', '↑', '↓'], t('kRecipes')], [['L'], t('kLibrary')], [['B'], t('kBefore')],
-          [[`${mod} ${key.enter}`], t('kFinish')], [['?'], t('kHelp')]]))),
+          [[`${mod} ${key.enter}`], t('kFinish')], [['?'], t('kHelp')]])))),
     h('footer', null, h('p.note', null, t('helpNote')), h('button', { onclick: () => { dialog.close(); showTour(); } }, icon('help'), t('tourAgain')), h('button.primary', null, t('done'))));
   dialog.showModal();
 }

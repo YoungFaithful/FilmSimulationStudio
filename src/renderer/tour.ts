@@ -5,7 +5,7 @@ import { t } from './i18n.js';
 import { hasStep, state } from './state.js';
 
 const PAGES: [name: 'select' | 'develop' | 'share' | 'backup', step: FlowStep | null, sign: IconName, target: string][] = [
-  ['select', null, 'keep', '#area-select'], ['develop', 'develop', 'film', '#area-lab'], ['share', 'share', 'cloud', '.ab-next .tray'], ['backup', 'backup', 'disk', '#actionbar .ab-next'],
+  ['select', null, 'keep', '#area-select'], ['develop', 'develop', 'film', '#area-lab'], ['share', 'share', 'cloud', '#actionbar'], ['backup', 'backup', 'disk', '#actionbar'],
 ];
 
 export async function showTour() {

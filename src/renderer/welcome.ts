@@ -18,10 +18,6 @@ export function renderWelcome(view: { sources: Source[]; status: string; openSou
     status && h('p.status', { role: 'status' }, status),
     h('h3', null, t('cards')),
     cardList,
-    h('div.welcome-actions', null, h(`button.big${cards.length ? '' : '.primary'}`, { onclick: pickFolder }, icon('folder'), t('chooseFolder'))),
-    h('h3', null, t('moreActions')),
-    h('div.welcome-actions', null,
-      h('button', { onclick: () => run('library') }, icon('film'), t('libraryTitle')),
-      h('button', { onclick: () => run('settings') }, icon('settings'), t('settingsTitle')),
-      h('button', { onclick: () => run('tour') }, icon('help'), t('tourAgain')))));
+    h('div.welcome-actions', null, h(`button${cards.length ? '' : '.primary'}`, { onclick: pickFolder }, icon('folder'), t('chooseFolder')),
+      h('button.quiet', { onclick: () => run('library') }, icon('film'), t('libraryTitle')))));
 }

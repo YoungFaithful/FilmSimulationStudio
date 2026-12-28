@@ -44,11 +44,14 @@ function scopesFor(chosen: PagePhoto[], photo: PagePhoto): [name: 'selection' | 
   ];
 }
 
-export function openTimeShift() {
-  const chosen = targetPhotos();
+/** @param ofDay opened from the heading of a day: about that day at first, given by one of its photos */
+export function openTimeShift(ofDay?: PagePhoto) {
+  const inDay = ofDay && [state.current, ofDay].find((p) => p && dayKey(p.time) === dayKey(ofDay.time));
+  const chosen = inDay && !state.selection.size ? [inDay] : targetPhotos();
   if (!chosen.length || dialog.open) return;
-  const scopes = scopesFor(chosen, chosen.includes(state.current!) ? state.current! : chosen[0]!);
-  let photos = scopes[0]![1];
+  const scopes = scopesFor(chosen, inDay ?? (chosen.includes(state.current!) ? state.current! : chosen[0]!));
+  const first = Math.max(0, scopes.findIndex(([name]) => ofDay && name === 'day'));
+  let photos = scopes[first]![1];
   let minutes = commonShift(photos);
 
   const sign = h('button.sign', { type: 'button', onclick: () => set(-minutes || 0, !negative) });
@@ -100,7 +103,7 @@ export function openTimeShift() {
 
   const scopeList = scopes.map(([name, members], i) => h('label.check', null,
     h('input', {
-      type: 'radio', name: 'scope', checked: i === 0,
+      type: 'radio', name: 'scope', checked: i === first,
       onchange: () => {
         photos = members;
         draw();

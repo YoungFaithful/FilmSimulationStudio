@@ -40,6 +40,7 @@ export function infoPanel(photo: PagePhoto, meta: Meta = {}) {
       [t('iSize'), meta.width && `${meta.width} × ${meta.height}`],
       [t('iRating'), meta.rating! > 0 && '★'.repeat(Math.min(5, meta.rating!))],
     ]),
+    // A further section about the photo, such as its location, goes here.
     section(t('iFiles'), [...photo.files.map((f) => [f.name, formatBytes(f.size)] as Row), ...photo.versions.filter((v) => v.place === 'folder').map((v) => [v.name, t('inFolder')] as Row)]),
     section(t('iHistory'), [
       [t('backedUp'), isBackedUp(photo) && '✓'],

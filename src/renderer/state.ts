@@ -1,6 +1,6 @@
 // All view state and the rules for marks, filters and undo. Views subscribe to the events they care about.
 import type { InitInfo, MetaUpdate, ScanResult } from '../shared/ipc.js';
-import type { ExportResult, FlowStep, History, Mark, MarkChange, Meta, PhotoLite, Settings } from '../shared/types.js';
+import type { ExportResult, FlowStep, Hint, History, Mark, MarkChange, Meta, PhotoLite, Settings } from '../shared/types.js';
 import type { Shot } from './develop.js';
 
 /** Event -> what the listeners get. */
@@ -118,6 +118,13 @@ export const isStaged = (photo: PagePhoto) => Boolean(state.history.upload[photo
 
 /** Whether the user wants this step of the work shown. All until asked. */
 export const hasStep = (name: FlowStep) => state.settings.flow?.[name] !== false;
+/** A hint is shown until the user has done it once. The help has all of them. */
+export const needsHint = (name: Hint) => !state.settings.seenHints?.includes(name);
+export function hintDone(name: Hint) {
+  if (!needsHint(name)) return;
+  state.settings.seenHints = [...(state.settings.seenHints || []), name];
+  window.ft.setSettings({ seenHints: state.settings.seenHints });
+}
 export const canUndo = () => undoStack.length > 0;
 export const canRedo = () => redoStack.length > 0;
 

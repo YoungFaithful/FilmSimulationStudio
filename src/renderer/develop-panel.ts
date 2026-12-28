@@ -4,7 +4,7 @@ import type { AsShot } from '../shared/types.js';
 import { h, icon, onDrag, type Child } from './dom.js';
 import { canister } from './films.js';
 import { t } from './i18n.js';
-import { GROUPS, settingName, valueText, type GroupName } from './look-text.js';
+import { GROUPS, groupSummary, settingName, valueText, type GroupName } from './look-text.js';
 
 /** What the panel shows: a photo, and the changes to it. */
 export interface PanelShot { edits: Look; asShot: AsShot | null }
@@ -17,8 +17,19 @@ export type Panel = ReturnType<typeof createPanel>;
 const LOCK_TEXT = { rangePriority: 'lockRange', mono: 'lockMono' } as const;
 const BUILDERS: Partial<Record<SettingKey, Build>> = { film: filmTiles, wb: whiteBalance, 'wb-shift': shiftPad, grain };
 
-/** @param onChange null = back to as shot */
-export function createPanel(onChange: (key: SettingKey, value: string | null) => void) {
+export interface PanelOptions {
+  /** `null` = back to as shot. */
+  onChange: (key: SettingKey, value: string | null) => void;
+  /** What a group has above its settings, and says before them when closed. */
+  before: Partial<Record<GroupName, HTMLElement[]>>;
+  summary: Partial<Record<GroupName, () => string>>;
+  /** The open groups; the panel keeps it up to date. */
+  open: Set<GroupName>;
+  onToggle: () => void;
+}
+
+export function createPanel(options: PanelOptions) {
+  const { onChange } = options;
   const updates: ((shot: PanelShot) => void)[] = [];
   const control = (key: SettingKey) => {
     const build = BUILDERS[key] || (valuesOf(key).length > 3 ? slider : segments);
@@ -36,24 +47,42 @@ export function createPanel(onChange: (key: SettingKey, value: string | null) =>
     });
     return element;
   };
-  const groups = GROUPS.map(([name, keys]) => {
-    const reset = h('button.quiet.icon-only.group-reset', { title: t('resetGroup'), aria: t('resetGroup'), onclick: () => keys.forEach((key) => onChange(key, null)) }, icon('reset'));
-    updates.push((shot) => { reset.hidden = !keys.some((key) => shot.edits[key] !== undefined); });
-    return panelGroup(name, reset, keys.map(control));
+  const parts = GROUPS.map(([name, keys]) => {
+    const { element, update } = panelGroup(name, keys, keys.map(control), options);
+    updates.push(update);
+    return element;
   });
-  return { groups, control, update: (shot: PanelShot) => updates.forEach((update) => update(shot)) };
+  return { groups: parts, update: (shot: PanelShot) => updates.forEach((update) => update(shot)) };
 }
 
-export function panelGroup(name: GroupName, extra: Child, ...content: Child[]) {
-  const body = h('div.group-body', null, content);
-  const toggle = h('button.quiet.group-title', {
-    ariaExpanded: 'true',
-    onclick: () => {
-      body.hidden = !body.hidden;
-      toggle.ariaExpanded = String(!body.hidden);
+/** Closed, a group says its values in one line; a dot says that something in it was changed. */
+function panelGroup(name: GroupName, keys: SettingKey[], controls: Child[], { onChange, before, summary, open, onToggle }: PanelOptions) {
+  const body = h('div.group-body', { hidden: !open.has(name) }, before[name], controls);
+  const line = h('span.group-summary');
+  const toggle: HTMLButtonElement = h('button.quiet.group-title', { onclick: () => {
+    body.hidden = !body.hidden;
+    if (body.hidden) open.delete(name);
+    else open.add(name);
+    draw();
+    onToggle();
+  } }, icon('back'), h('span.group-name', null, t(name)), h('i.group-dot', { title: t('chipLook') }), line);
+  const reset = h('button.quiet.icon-only.group-reset', { title: t('resetGroup'), aria: t('resetGroup'), onclick: () => keys.forEach((key) => onChange(key, null)) }, icon('reset'));
+  let isChanged = false;
+  const draw = () => {
+    toggle.ariaExpanded = String(!body.hidden);
+    line.hidden = !body.hidden;
+    reset.hidden = body.hidden || !isChanged;
+  };
+  draw();
+  return {
+    element: h('section.group', null, h('header', null, toggle, reset), body),
+    update({ edits, asShot }: PanelShot) {
+      isChanged = keys.some((key) => edits[key] !== undefined);
+      toggle.classList.toggle('changed', isChanged);
+      line.textContent = [summary[name]?.(), asShot && groupSummary(keys, edits, asShot)].filter(Boolean).join(' · ');
+      draw();
     },
-  }, icon('back'), t(name));
-  return h('section.group', null, h('header', null, toggle, extra), body);
+  };
 }
 
 const nameOf = (key: SettingKey) => h('span.setting-name', null, settingName(key));
