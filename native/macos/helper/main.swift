@@ -4,6 +4,9 @@
 //   mode "e": use the preview embedded in the file when there is one (very fast for Fujifilm HIF/RAF)
 //   mode "f": always decode the full image (maxPixels 0 = original size)
 // Writes one line per job on stdout: id \t OK \t width \t height    or    id \t ERR \t message
+//
+// With --maps it is another program: maps and place names from Apple, see maps.swift. Only then, and only when asked, does it
+// use the network. With --selftest it checks itself, without the network.
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -51,6 +54,9 @@ func render(src: String, dst: String, maxPx: Int, mode: String) -> (Int, Int, St
   }
   return (img.width, img.height, nil)
 }
+
+if CommandLine.arguments.contains("--selftest") { exit(runSelftest() ? 0 : 1) }
+if CommandLine.arguments.contains("--maps") { runMaps() }
 
 let queue = DispatchQueue(label: "render", attributes: .concurrent)
 let group = DispatchGroup()
