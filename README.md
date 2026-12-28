@@ -26,7 +26,11 @@ These screenshots use a simulated camera. The developed castle in them is an ear
 
 ## Sponsors
 
+<a href="https://www.rizm.de/de/careers"><img src="docs/sponsors/rizm.svg" alt="RIZM" width="180"></a>
+
 **Premium sponsor: [RIZM](https://www.rizm.de/de/careers).** RIZM is looking for people who build. [See the open positions →](https://www.rizm.de/de/careers)
+
+The RIZM logo is a trademark of its owner and is not covered by this project's licence.
 
 ## How it works
 
