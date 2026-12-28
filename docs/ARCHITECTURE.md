@@ -40,8 +40,10 @@ with the camera, drag pictures into other programs, and, after one confirmation 
 4. **The renderer never touches the file system.** It sends photo ids and options; the main process decides.
 5. No photo data ever leaves the machine. No telemetry.
    Develop sends a RAF to the user's own camera by cable, nowhere else.
-6. **The app sends only what `guard.swift` allows**: a fixed list of commands, two properties to write, and deletion
-   only of a result that appeared after our own trigger. Opening and closing the session and reading the content
+6. **The app sends only what `guard.swift` allows**: a fixed list of commands. Developing writes two properties and deletes
+   only a result that appeared after our own trigger. The custom settings have a gate of their own (`SlotGate`), and a session
+   has one of the two, never both; what it may write is described under "Custom settings". The camera's whole settings file is only
+   read; the commands to send one back are not in the source. Opening and closing the session and reading the content
    catalogue are done by macOS and do not pass the guard. After an unexpected answer no further command is sent and
    nothing is repeated; macOS is only asked to close the session. After a timeout or a missing or malformed response
    even that is left out. Whenever the state of the camera is uncertain, the user is asked to restart it.
@@ -56,7 +58,7 @@ src/core/       pure Node.js, no Electron imports, fully unit-tested (node --tes
 src/main/       Electron main process: window, IPC, custom protocol, dialogs, preview helper
 src/renderer/   UI (plain HTML/CSS/ES modules, no framework)
 native/macos/   filmsimulationstudio-helper (Swift, ImageIO): full-resolution decode and fallback previews
-native/macos/develop/   filmsimulationstudio-develop (Swift, ImageCaptureCore): RAW development in the camera
+native/macos/develop/   filmsimulationstudio-develop (Swift, ImageCaptureCore): RAW development and custom settings in the camera
 ```
 
 TypeScript in strict mode (with `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes`). No bundler.
@@ -97,6 +99,8 @@ the packaged app use `out/`; nothing in there is edited or committed.
 | `looks.ts` | Saved looks (`looks.json`), export and import; entries it cannot read stay in the field `unreadable` |
 | `recipe-library.json` | The bundled recipes, validated by a test |
 | `develop-queue.ts` | One camera job at a time: exports first, of previews only the newest; stands still after a camera error until `reset()`; `raf`, `photo`, `refused` and `time` concern one photo only, `save` the waiting exports but no preview |
+| `slots.mts` | Custom settings C1 to C7: the 23 fields, the values that may be written, look to slot and back (with what is lost or left out), and `planWrite`: field by field what would change, what will be written and why the rest will not. Also used by the page |
+| `camera-library.ts` | `camera-library.json`: own looks, sets of seven, and the copies made before writing (the newest 300). Schema version 1; a file of a newer version is shown and never changed; never a serial number |
 
 ### Data shapes
 
@@ -289,6 +293,46 @@ fails between two files can still leave half a photo. Cancelling takes effect be
   mode, empty object list, value ranges, and every result before it is deleted from the camera.
 - `filmsimulationstudio-develop --selftest` tests it against a simulated camera; `--sample-raf FILE SEED` writes a synthetic RAF.
 
+### Custom settings (camera area)
+
+`filmsimulationstudio-develop --slots` is a session without a RAF. `camera-looks.ts` owns it, `slot-session.ts` speaks with it.
+Develop and custom settings never have a session at the same time: each closes the other's first, and while photos are developed
+the custom settings answer `busy`. A stop that needs a restart of the camera blocks both.
+
+| Command | What is sent |
+|---|---|
+| opening | 2: device info, USB mode |
+| `slots.read` | 185: read pointer P (`0xD18C`); for slot 1 to 7 set the pointer, read it back, read the name (`0xD18D`) and 23 fields (`0xD18E` to `0xD1A4`); set P, read it back |
+| `slot.write` | 54 + 3 per value: read P; set the pointer to n, read it back; read name and fields and compare them with what the user saw; per value read the pointer, write, read back; read the pointer, name and all fields and compare them with the intended result; set P, read it back |
+| `settings.backup` | 2: object info and object 0, the camera's settings file |
+
+Order of writing: name, film simulation, D-range priority, dynamic range, monochrome warm/cool and magenta/green, grain, Color
+Chrome, FX Blue, smooth skin, white balance, Kelvin, shift red, shift blue, highlight, shadow, colour, sharpness, noise reduction,
+clarity, image size, quality, lens optimizer, colour space. Only values that differ are written, with one exception: after white
+balance or Kelvin both shifts are written again, because the camera may change them.
+
+**Stop rule.** Nothing is ever repeated.
+
+| What happened | What the helper does |
+|---|---|
+| A value read is not the expected one, all answers well-formed | writes nothing more, sets P once, reads it back, closes |
+| The camera refuses a value with a complete answer | the same; reports what was written before. Putting back is a new action of the user |
+| Timeout, malformed answer, lost connection, anything else, also while setting P | sends nothing more, does not close; the user restarts the camera |
+
+**What is proven.** `ProvenOnCamera` in `slots.swift` lists what was written on a real camera and may be written in normal use: the
+slot pointer and **sharpness**, with firmware 4.31, not to the slot the camera is on. Everything else (22 fields, the name, the
+selected slot) is implemented and tested in simulation, and refused by the helper. It sends this list with `ready`, and the page
+shows and unlocks accordingly, so a newly proven field needs one line there. Only `scripts/slot-fieldtest.mts` starts the helper with
+`--allow-unproven`: one field per run, a real camera only with `--i-am-supervised`. It is not part of the app.
+
+Not known, so not claimed: the longest name (25 characters of printable ASCII are allowed here), whether a slot was never saved,
+and whether the camera's file format (HEIF needs clarity 0) matters for a slot. Values that mean "as is" or point to a measured
+white balance are never written.
+
+Before each write the slot is stored as a snapshot, and once per session the settings file (`camera-settings` in the user-data
+folder, readable only for the user, the newest 10). If either cannot be saved, nothing is written. That file holds the serial number and
+the Wi-Fi password: it never leaves the folder and is never part of an export.
+
 ### IPC contract (`window.ft` in the renderer, exposed by `preload.ts`)
 
 `src/shared/ipc.ts` is the contract: `IpcCalls` maps every call to its arguments and answer, `IpcEvents` every event to what it
@@ -323,7 +367,11 @@ The types are no protection at run time: `ipc.ts` in the main process still chec
 | `ft.developCancel()`, `ft.developClose()`, `ft.developReset()` | `void`; `Reset` only after the user restarted the camera |
 | `ft.getLibrary()` | `{ recipes, looks, art }` |
 | `ft.saveLook(name, look)`, `ft.renameLook(id, name)`, `ft.deleteLook(id)`, `ft.exportLooks()`, `ft.importLooks()` | see `looks.ts` |
-| `ft.on('progress' \| 'meta' \| 'sources' \| 'fullscreen' \| 'command' \| 'drag' \| 'versions', cb)` | unsubscribe function; `fullscreen` carries a bool, `command` is `{ name, popup }`; `versions` a `PhotoLite` that was developed |
+| `ft.cameraRead()`, `ft.cameraBackup(name)` | `CameraRead`: model, firmware, selected slot, `proven`, seven slots; `Backup` also the stored set |
+| `ft.cameraWrite({ slot, expected, target })` | `{ slot, written, isNameWritten, snapshot }`; an error also says what was `written`, `refused` or is `uncertain` |
+| `ft.cameraClose()` | `void`; leaving the camera area frees the camera |
+| `ft.getCameraLibrary()`, `ft.createCameraLook`, `ft.updateCameraLook`, `ft.renameCameraBackup`, `ft.exportCameraBackup`, `ft.importCameraBackup`, `ft.removeFromCameraLibrary(kind, id)`, `ft.restoreToCameraLibrary(id)` | see `camera-library.ts`; `restore` undoes the removal |
+| `ft.on('progress' \| 'meta' \| 'sources' \| 'fullscreen' \| 'command' \| 'drag' \| 'versions' \| 'camera', cb)` | unsubscribe function; `fullscreen` carries a bool, `command` is `{ name, popup }`; `versions` a `PhotoLite` that was developed; `camera` progress and each slot as it is read |
 
 `PhotoLite = { id, key, name, time, shiftMin, size, image: ext \| null, raw: bool, video: bool, files: [{ name, size, kind }],
 versions: [{ id, name, look, place: 'original' | 'folder', isBackedUp }] }`, versions newest first.
@@ -334,8 +382,8 @@ Metadata for all photos is read in the background after a scan and pushed in bat
 
 ## Renderer (`src/renderer`)
 
-- **Two areas**, always visible as tabs in the app bar: *Select* (overview and single photo) and *Photo lab* (developing and
-  the recipe library). The selection stays when changing between them.
+- **Three areas**, as tabs in the app bar: *Select* (overview and single photo), *Photo lab* (developing and
+  the recipe library) and *Camera* (custom settings). The selection stays when changing between them.
 - **Nothing is for the keyboard only.** `commands.ts` holds every action once, with what makes it possible; buttons, menu bar,
   context menus and keys run the same commands.
 - **A control appears where and when it means something.** The rules are in `visible.ts`, without the DOM: a filter is offered
@@ -384,7 +432,11 @@ Metadata for all photos is read in the background after a scan and pushed in bat
   anything. A press that moves less than 4 px is a click (chooses the 100 % spot), more is panning; while the whole photo
   is visible, dragging moves the spot. The zoom is kept for new previews of the same photo and reset for another one.
 - **Recipe library** (`library.ts`): canisters are drawn in `films.ts`; `assets/films/<film-id>.webp` replaces a drawing.
-  `send-to-camera.ts` is an empty interface behind a flag that is off. It needs its own safety review.
+  "Send to camera…" opens the camera area with the recipe chosen.
+- **Camera** (`camera.ts`, styles in `camera.css`, texts in `i18n-camera.ts` and `slot-text.ts`): the library on this computer at the left, C1 to C7 at
+  the right. Dragging and clicking do the same: a chosen entry offers the slots, and every card offers to take it. `camera-write.ts` shows every value
+  before and after, and what will not be written, from `planWrite`. After any problem during writing the camera has to be read again.
+  `camera-edit.ts` is the look editor: the panel of the photo lab (`develop-panel.ts`) without a photo.
 - **Finish dialog**: the full summary of what will be copied where and what will be deleted, including photos
   hidden by the current filter. Cancel is the default.
 - UI strings in German and English (`i18n.ts`), chosen from the system locale.
@@ -404,7 +456,8 @@ they are; the defaults, which are never stored, are now below `Pictures/FilmSimu
 - `FSS_SHOT=<file.png>` windowed 1600x1000, capture a screenshot once idle and quit;
   `FSS_EVAL=<js>` run this in the renderer before the screenshot. Develop refuses to work with `FSS_SHOT` unless the camera is simulated.
 - `FSS_FAKE_CAMERA=1` simulated camera, no device access; saved files get ` (simulated)` or `-simulated` in their name. `FSS_FAKE_SPEED=<factor>` (0 = no waiting),
-  `FSS_FAKE_FAULT=<stop code or render2>`, `FSS_FAKE_IMAGES=<dir>` pictures `<film-id>.JPG` for sample RAFs with seed 100.
+  `FSS_FAKE_SLOTS=<file>` keeps the simulated custom settings between sessions,
+  `FSS_FAKE_FAULT=<stop code or render2>`, for custom settings also `refuse:`, `silent:`, `short:` or `stuck:` with a property (`stuck:D1A0`), `turn:<n>` (someone turns the dial at command n) and `edit:<n>`, `FSS_FAKE_IMAGES=<dir>` pictures `<film-id>.JPG` for sample RAFs with seed 100.
 
 ## Core API (what `src/main` calls)
 

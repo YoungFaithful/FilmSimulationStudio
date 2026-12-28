@@ -26,7 +26,7 @@ These screenshots use a simulated camera. The developed castle in them is an ear
 
 ## How it works
 
-The first time, the app asks what you want to do and shows only that: sort out photos, develop with the camera, drag pictures into Google Photos, back up and clear the card. You can change this under Settings. Two tabs at the top lead to the two areas, **Select** and **Photo lab**.
+The first time, the app asks what you want to do and shows only that: sort out photos, develop with the camera, drag pictures into Google Photos, back up and clear the card. You can change this under Settings. Tabs at the top lead to the three areas, **Select**, **Photo lab** and **Camera**.
 
 1. **Insert the card.** Use a card reader. If a card is already inserted when you start FilmSimulationStudio, it opens by itself. Otherwise pick it from the list, or open any folder.
 2. **Look through and select.** The newest photos come first, grouped by day and by pauses between shots. Click the circle on a photo to select it. The bar at the bottom shows what you can do with the selection.
@@ -126,13 +126,28 @@ The panel at the right has two sides: **Recipes** tries a ready-made look with o
 You choose where the results go: into a folder on your computer, or on the card next to the original. There the name tells the look, for example `DSCF2484_classic-chrome.HIF`, and the app shows all versions as one photo.
 
 - **Experimental, unofficial, at your own risk.** The commands are not documented by FUJIFILM. The app's camera connection has run on one X-T5 with firmware 4.31, in several sessions without an error: previews, full-size pictures and HEIF files. It developed one photo with all 26 library recipes as previews, and with six film simulations as previews and full-size pictures. Firmware 4.32 is accepted based on reports from other owners. The app refuses all other models and versions.
-- The app sends only a short, fixed list of commands. It does not change camera settings or the custom slots C1 to C7. If anything unexpected happens, it stops and asks you to switch the camera off and on again.
+- The app sends only a short, fixed list of commands. Developing does not change camera settings or the custom settings C1 to C7. If anything unexpected happens, it stops and asks you to switch the camera off and on again.
 - Only RAF files taken with an X-T5 in the format L 3:2 work, no HDR shots and no multiple exposures.
 - HEIF is possible only with clarity 0 and sRGB. Dynamic range cannot be higher than the photo was taken with.
 
-The recipe library holds 26 ready-made looks next to your own, each with the film canister of its film simulation. Try them on a photo, save them, or export yours as a file. Sending a look to the camera's custom slots is not possible yet.
+The recipe library holds 26 ready-made looks next to your own, each with the film canister of its film simulation. Try them on a photo, save them, or export yours as a file. "Send to camera…" opens the camera area, see below.
 
 ![A recipe with all its values](docs/screenshots/recipe.jpg)
+
+## Camera: custom settings C1 to C7 (experimental)
+
+In the camera area you see the seven custom settings of your X-T5 and keep them on the computer. Reading needs macOS and the same connection as the photo lab. Editing looks works without a camera.
+
+- **Read camera** shows C1 to C7 with film simulation and values. Nothing is stored in the camera; to read them, the app switches it to each setting in turn and then back.
+- **Back up all…** keeps all seven as a named set, which you can export and import as a file.
+- **Save as my look:** drag a card to the left, or click its button. Your looks can be edited with the controls of the photo lab, also without a camera, and tried on a photo there. Recipes can be duplicated and then edited.
+- **Write to the camera:** drag a look onto a card, or click it and choose C1 to C7. A table shows every value before and after. The app keeps a copy of the old setting first, reads back what it wrote, and offers to put the old state back.
+
+**So far the app writes one value only: sharpness.** It is the only one that was written and put back on a real camera. The dialog names every other value that would change but is not written; you can set those in the camera menu. More will follow as they are tried.
+
+- Experimental, unofficial, at your own risk. Tried on one X-T5 with firmware 4.31; everything else is refused, firmware 4.32 too.
+- The app does not write to the custom setting the camera is on. Choose another one in the camera menu and read again.
+- Before writing, the app also saves the camera's settings file in its data folder. It contains the serial number and the Wi-Fi password of the camera. It stays on your computer and is not part of an export.
 
 ## Install on macOS
 
@@ -176,6 +191,7 @@ These points have not been tested on real hardware yet:
 - time correction of very large videos
 - the photo lab with more than one camera: it has run on a single X-T5 of one owner, with firmware 4.31
 - the interface of version 0.4.0 together with a real camera: so far it has run only with a simulated one
+- the camera area with a real camera: reading and writing sharpness were tried with a separate test program, the app itself has run only with a simulated camera
 - whether the camera shows developed pictures that were saved on the card next to the original. Probably not, because of their names; the originals are not affected
 
 These limits are known:
@@ -230,6 +246,7 @@ FilmSimulationStudio hilft beim Sichten und Importieren von Fotos einer Fujifilm
 - **Eigene bearbeitete Bilder** wie `DSCF1234_edit.JPG` sind eigene Fotos mit eigenen Markierungen. Zum Original gehören nur Bilder, die die App selbst entwickelt hat.
 - **Google Fotos:** Ausgewählte Bilder lassen sich direkt ins Browserfenster ziehen. Gezogen werden geprüfte Kopien, die Fotos auf der Karte bleiben, wo sie sind. Wer „Originale direkt ziehen“ einschaltet, sollte die Dateien nicht im Finder auf derselben Karte oder im Papierkorb ablegen: Dann werden sie verschoben. Oder die App füllt einen Ordner. Diesen einmal auf photos.google.com in Chrome oder Edge unter „Ordner sichern“ auswählen.
 - **Fotolabor (experimentell, nur Mac):** Eine per USB angeschlossene X-T5 entwickelt ihre RAF-Dateien neu. Bisher an einer einzigen Kamera mit Firmware 4.31 erprobt, dort ohne Fehler, auch mit allen 26 Rezepten der Bibliothek als Vorschau. Nur mit der X-T5, inoffiziell und auf eigene Gefahr.
+- **Kamera (experimentell, nur Mac):** Zeigt die Benutzereinstellungen C1 bis C7 einer X-T5 mit Firmware 4.31, sichert sie auf dem Computer und macht daraus eigene Looks. Geschrieben wird bisher nur die Schärfe, alles andere wurde noch an keiner echten Kamera erprobt.
 - **Erster Start auf dem Mac:** macOS blockiert die App zunächst, weil sie nicht von Apple beglaubigt ist. Unter Systemeinstellungen → Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken und danach den Zugriff auf die Speicherkarte erlauben.
 
 Die App erscheint auf einem deutschsprachigen System auf Deutsch. Bitte testen Sie sie zuerst mit einer Karte, deren Fotos auch anderswo gesichert sind.

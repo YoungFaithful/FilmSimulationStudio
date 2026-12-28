@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+**New area "Camera": the custom settings C1 to C7 of an X-T5** (experimental, macOS, firmware 4.31):
+
+- "Read camera" shows all seven with film simulation and values. "Back up all…" keeps them as a named set, with export and import.
+- A library on the computer: your own looks, the looks saved in the photo lab, the recipes and the backups. Looks can be created and edited without a camera, with the controls of the photo lab.
+- Drag a camera setting to the library to keep it as a look, or a look onto a camera setting to write it. Buttons do the same.
+- Before writing, a table shows every value before and after. A copy of the old setting is kept, everything is read back, and "Put back…" writes the old state again.
+- **Only sharpness is written so far.** It is the only value tried on a real camera. The dialog names what will not be written.
+- "Send to camera…" in the recipe library now leads there.
+
+Known limit: the camera area has been used only with a simulated camera.
+
 ## 0.4.0 – 2026-12-28
 
 A simpler interface with the same functions, and a simpler way to sort out photos.
