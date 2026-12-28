@@ -1,11 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { DragItem } from '../core/drag.js';
-import { editKey, type LocationEdit } from '../core/location.mjs';
+import { editKey, type Location, type LocationEdit } from '../core/location.mjs';
 import type { CopyEditor } from '../core/meta.js';
 import type { Fsp, Job } from '../core/plan.js';
-import type { SavedFile } from '../core/scan.js';
+import type { Photo, SavedFile } from '../core/scan.js';
 import { copyVerified } from '../core/transfer.js';
+import { editForCopy } from '../core/versions.js';
 import type { DragState } from '../shared/types.js';
 
 const MAX_BYTES = 8e9; // all copies together
@@ -18,6 +19,8 @@ export interface DragDeps {
   metaReader: CopyEditor;
   /** Whether the copies are to have no location at all. */
   withoutLocation?: () => boolean;
+  /** What the file of the camera says; undefined while unknown. */
+  originalLocation?: (photo: Photo) => Location | null | undefined;
   onState: (state: DragState) => void;
   /** Replaces functions of node:fs/promises, for tests. */
   io?: Partial<Fsp>;
@@ -42,8 +45,8 @@ class DragCopies {
     this.fsp = { ...fs, ...deps.io };
   }
 
-  #locationOf({ photo }: DragItem): LocationEdit | undefined {
-    return this.deps.withoutLocation?.() ? { removed: true } : photo.location;
+  #locationOf({ photo, file }: DragItem): LocationEdit | undefined {
+    return this.deps.withoutLocation?.() ? { removed: true } : editForCopy(photo, file, this.deps.originalLocation?.(photo));
   }
 
   /** Changes with everything that leads to another copy. */

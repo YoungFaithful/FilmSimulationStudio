@@ -12,7 +12,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { editKey, isSameResult, type Location, type LocationEdit } from './location.mjs';
 import { totalSize } from './scan.js';
-import { developedOf } from './versions.js';
+import { developedOf, editForCopy } from './versions.js';
 import { shiftTime } from './wall-clock.js';
 import type { Stats } from 'node:fs';
 import type { Dest, DestFolders, DestSummary, FileKind, History, Mark, Marks, PlanOptions, PlanProblem, PlanSummary, PlanWarning } from '../shared/types.js';
@@ -40,6 +40,8 @@ export interface Job {
   location?: LocationEdit;
   /** Becomes the modification time of a copy with `shiftMin`. */
   correctedTime?: number;
+  /** The copy takes the place of one this app made earlier, as long as that is still this file. */
+  replaces?: { size: number; mtimeMs: number };
 }
 export interface Delete {
   key: string;
@@ -61,6 +63,8 @@ export interface Plan {
   summary: PlanSummary;
 }
 interface Item { photo: Photo; file: PhotoFile }
+/** A file that was uploaded before. */
+interface Uploaded extends Item { record: CopyRecord | undefined }
 interface Target { dest: Dest; device: number; stats: DestSummary }
 type Place = { duplicate: true; dst?: never; exists?: never } | { duplicate?: never; dst: string; exists: boolean };
 
@@ -92,7 +96,7 @@ async function buildPlan({
 }: PlanInput): Promise<Plan> {
   const photos = scanned.map((photo) => ({ ...withShift(photo, shifts[photo.key] || 0), location: locations[photo.key] }));
   const deletes = options.del ? listDeletes(photos, marks, options, isRawWanted) : [];
-  const wanted = listCopies({ photos, marks, history, recorded: copies, options, deletes });
+  const { copies: wanted, uploaded } = listCopies({ photos, marks, history, recorded: copies, options, deletes });
   const isActive: Partial<Record<Dest, boolean>> = { ...options, rejects: deletes.some((d) => d.needsCopy) };
 
   // The rest of the summary is filled in below.
@@ -102,6 +106,13 @@ async function buildPlan({
   const hashOf = (file: string) => cachedHash(file, hashes, hash);
   let outdated = 0;
   let misplaced = 0;
+  const earlier = { refreshable: 0, left: 0 };
+  /** What the copy gets, and whether one with `written` in it, as editKey(), has another location. */
+  const locationOf = (dest: Dest, { photo, file }: Item) => {
+    const original = originalLocation(photo.key);
+    const location = locationFor(dest, photo, file, original, options);
+    return { location, isOther: (written = file.writtenLocation ?? '') => !isSameResult(written, editKey(location), original) };
+  };
   for (const dest of DESTS) {
     const dir = settings[`${dest}Dir`] || '';
     const stats: DestSummary = { files: 0, images: 0, raws: 0, videos: 0, bytes: 0, skipped: 0, freeBytes: null, dir };
@@ -118,13 +129,27 @@ async function buildPlan({
     const recorded = dest === 'rejects' ? new Map<PhotoFile, CopyRecord>() : await findRecorded(wanted[dest], copies[dest], dir);
     // Known copies take their places first: another photo of the same name must not mistake one for its own.
     for (const [file, copy] of recorded) claimed.set(claimOf(copy.dst), claimant(file, copy.location));
+    for (const { photo, file, record } of dest === 'upload' ? uploaded : []) {
+      const { location, isOther } = locationOf(dest, { photo, file });
+      if (!isOther(record?.location)) continue;
+      const state = await stateOfCopy(record, dir);
+      if (state === 'ours' && !claimed.has(claimOf(record!.dst))) {
+        earlier.refreshable += 1;
+        if (options.refreshUploads) {
+          claimed.set(claimOf(record!.dst), claimant(file, editKey(location)));
+          plan.jobs.push({ ...toJob(dest, photo, file, { dst: record!.dst, exists: false }, location), replaces: { size: record!.size, mtimeMs: record!.mtimeMs! } });
+          count(stats, file);
+          continue;
+        }
+      } else if (state === 'gone') earlier.left += 1;
+      misplaced += 1;
+    }
     for (const { photo, file } of wanted[dest]) {
-      const location = locationFor(dest, photo, options);
-      const hasOther = (written: string) => !isSameResult(written, editKey(location), originalLocation(photo.key));
+      const { location, isOther } = locationOf(dest, { photo, file });
       if (recorded.has(file)) {
         stats.skipped += 1;
         if (recorded.get(file)!.shiftMin !== photo.shiftMin) outdated += 1;
-        if (hasOther(recorded.get(file)!.location ?? '')) misplaced += 1;
+        if (isOther(recorded.get(file)!.location)) misplaced += 1;
         continue;
       }
       const folder = targetFolder(dest, dir, photo);
@@ -132,7 +157,7 @@ async function buildPlan({
       if (place.duplicate) continue;
       if (place.exists) {
         stats.skipped += 1;
-        if (hasOther('')) misplaced += 1; // identical to the original
+        if (isOther()) misplaced += 1; // identical to the original
       } else count(stats, file);
       // Before a file is deleted, its copy is compared once more in the run itself.
       if (!place.exists || dest === 'rejects') plan.jobs.push(toJob(dest, photo, file, place, location));
@@ -143,10 +168,10 @@ async function buildPlan({
   const shiftedJobs = plan.jobs.filter((j) => j.shiftMin);
   plan.summary.shifted = { photos: countPhotos(shiftedJobs), files: shiftedJobs.length, outdated };
   const locatedJobs = plan.jobs.filter((j) => j.location && locations[j.key]);
-  plan.summary.located = { photos: countPhotos(locatedJobs), files: locatedJobs.length, outdated: misplaced };
+  plan.summary.located = { photos: countPhotos(locatedJobs), files: locatedJobs.length, outdated: misplaced, ...earlier };
   plan.summary.del = { photos: countPhotos(deletes), files: deletes.length, bytes: totalSize(deletes) };
   plan.summary.keptDeveloped = options.keepRejects ? 0 : countPhotos(deletes.filter((d) => d.needsCopy));
-  plan.summary.warnings = [...plan.blocked, ...spaceWarnings(targets)];
+  plan.summary.warnings = [...plan.blocked, ...spaceWarnings(targets, plan.jobs)];
   return plan;
 }
 
@@ -156,8 +181,8 @@ function withShift(photo: Photo, shiftMin: number): Photo {
 }
 
 /** Kept rejects stay identical to the original: they are its replacement, not an edited copy. */
-const locationFor = (dest: Dest, photo: Photo, options: PlanOptions): LocationEdit | undefined =>
-  (dest === 'rejects' ? undefined : dest === 'upload' && options.uploadWithoutLocation ? { removed: true } : photo.location);
+const locationFor = (dest: Dest, photo: Photo, file: PhotoFile, original: Location | null | undefined, options: PlanOptions): LocationEdit | undefined =>
+  (dest === 'rejects' ? undefined : dest === 'upload' && options.uploadWithoutLocation ? { removed: true } : editForCopy(photo, file, original));
 
 /** A contradictory mark means "keep": when in doubt, do not delete. */
 const isRejected = (mark: Mark | undefined) => Boolean(mark?.reject && !mark.keep);
@@ -188,6 +213,7 @@ function listCopies({ photos, marks, history, recorded, options, deletes }: {
   photos: Photo[]; marks: Marks; history: Partial<History>; recorded: Copies; options: PlanOptions; deletes: Delete[];
 }) {
   const copies: Record<Dest, Item[]> = { backup: [], upload: [], rejects: [] };
+  const uploaded: Uploaded[] = [];
   const toBeDeleted = new Set(deletes.filter((d) => d.needsCopy).map((d) => d.path));
   for (const photo of photos) {
     const mark = marks[photo.key];
@@ -203,15 +229,18 @@ function listCopies({ photos, marks, history, recorded, options, deletes }: {
 
     // For showing, the newest developed picture stands for the photo, as when dragging photos out of the app.
     const picture = developedOf({ versions })[0] || photo.image;
-    const uploaded = history.upload?.[photo.key] || [];
-    for (const file of [picture, (mark?.raw || !picture) && photo.raw, video(options.uploadVideos)].filter(Boolean) as PhotoFile[]) {
+    const names = history.upload?.[photo.key] || [];
+    const wanted = [picture, (mark?.raw || !picture) && photo.raw, video(options.uploadVideos)];
+    // Also those that would not be uploaded today, because a developed picture took their place for example: they are out there.
+    for (const file of photo.files) {
       const record = recorded.upload?.[photo.key]?.[file.name];
       // The name alone does not tell whether it was this picture: a deleted version can be developed again under the same name.
-      const isUploaded = uploaded.includes(file.name) && (record ? isCopyOf(record, photo, file) : !versions.includes(file));
-      if (!isUploaded) copies.upload.push({ photo, file });
+      const isUploaded = names.includes(file.name) && (record ? isCopyOf(record, photo, file) : !versions.includes(file));
+      if (isUploaded) uploaded.push({ photo, file, record });
+      else if (wanted.includes(file)) copies.upload.push({ photo, file });
     }
   }
-  return copies;
+  return { copies, uploaded };
 }
 
 /** Day folders use the same `time` the interface groups by: the camera's clock. */
@@ -259,6 +288,14 @@ async function findRecorded(items: Item[], byKey: Record<string, Record<string, 
     if (existing?.isFile() && existing.size === copy.size) found.set(file, copy);
   }
   return found;
+}
+
+/** What became of a copy in the upload folder: still the one this app wrote, gone from there, or anything else, which is left alone. */
+async function stateOfCopy(copy: CopyRecord | undefined, dir: string): Promise<'ours' | 'gone' | 'other'> {
+  if (!copy || !isInside(path.resolve(dir), copy.dst)) return 'other';
+  const existing = await lstatOrNull(copy.dst);
+  if (!existing) return 'gone';
+  return existing.isFile() && existing.size === copy.size && existing.mtimeMs === copy.mtimeMs ? 'ours' : 'other';
 }
 
 /**
@@ -374,11 +411,16 @@ function isInside(parent: string, child: string) {
   return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
-/** Destinations on the same disk share its free space, so their bytes are added up. */
-function spaceWarnings(targets: Target[]): PlanWarning[] {
+/**
+ * Destinations on the same disk share its free space, so their bytes are added up. While ExifTool corrects a copy there is a second
+ * one of it for a moment, so there has to be room for the largest of those.
+ */
+function spaceWarnings(targets: Target[], jobs: Job[]): PlanWarning[] {
   const neededByDevice = new Map<number, number>();
-  for (const { device, stats } of targets) {
-    neededByDevice.set(device, (neededByDevice.get(device) || 0) + stats.bytes);
+  for (const [device, onDevice] of Map.groupBy(targets, (target) => target.device)) {
+    const dests = onDevice.map(({ dest }) => dest);
+    const extra = jobs.reduce((most, job) => ((job.shiftMin || job.location) && dests.includes(job.dest) ? Math.max(most, job.size) : most), 0);
+    neededByDevice.set(device, onDevice.reduce((sum, { stats }) => sum + stats.bytes, extra));
   }
   return targets
     .filter(({ device, stats }) => stats.bytes > 0 && neededByDevice.get(device)! > stats.freeBytes!)

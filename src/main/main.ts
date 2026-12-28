@@ -116,7 +116,7 @@ async function start() {
     services: readServices(await fs.readFile(path.join(userData, 'map-services.json'), 'utf8').catch(() => null)), fetch: (url, init) => mapsSession.fetch(url, init),
   });
   await maps.prepare();
-  const dragCopies = new DragCopies({ folder: path.join(userData, 'drag'), metaReader, withoutLocation: () => getSettings().dragWithoutLocation === true, onState: (state) => send('drag', state) });
+  const dragCopies = new DragCopies({ folder: path.join(userData, 'drag'), metaReader, withoutLocation: () => getSettings().dragWithoutLocation === true, originalLocation: session.originalLocation, onState: (state) => send('drag', state) });
   await dragCopies.reset();
   handleScheme((scan, id) => session.findPhoto(scan, id), previews, (token) => develop.findPicture(token), maps.readTile);
   registerIpc({

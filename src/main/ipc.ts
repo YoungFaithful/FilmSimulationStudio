@@ -49,7 +49,7 @@ const MAX_SEARCH = 200;
 const FOLDER_SETTINGS: FolderSetting[] = ['backupDir', 'uploadDir', 'rejectsDir', 'developDir'];
 const FILM_ART = path.join(__dirname, '../../../assets/films');
 const PLAN_OPTIONS: PlanOptionName[] = [
-  'backup', 'upload', 'del', 'delUnmarkedRaw', 'keepRejects', 'uploadVideos', 'backupVideos', 'uploadAsHeic', 'uploadWithoutLocation',
+  'backup', 'upload', 'del', 'delUnmarkedRaw', 'keepRejects', 'uploadVideos', 'backupVideos', 'uploadAsHeic', 'uploadWithoutLocation', 'refreshUploads',
 ];
 const LOOK_FILES = [{ name: 'JSON', extensions: ['json'] }];
 const MAX_TEXT = 4096;
@@ -136,11 +136,14 @@ function registerIpc({ window, page, session, develop, previews, dragCopies, map
     return session.setTimeShift(ids, minutes);
   });
 
-  handle('setLocation', (ids, edit) => {
-    checkIds(ids);
-    const clean = cleanEdit(edit);
-    check(edit === null || clean, 'location');
-    return session.setLocation(ids, clean);
+  handle('setLocations', (changes) => {
+    check(Array.isArray(changes) && changes.every(isObject), 'locations');
+    checkIds(changes.map(({ id }) => id));
+    return session.setLocations(changes.map(({ id, edit }) => {
+      const clean = cleanEdit(edit);
+      check(edit === null || clean, 'location');
+      return { id, edit: clean };
+    }));
   });
   // These three send something to OpenStreetMap. `maps` refuses unless the user agreed.
   handle('mapTile', (slot, turn, tile) => {
@@ -229,7 +232,11 @@ function registerIpc({ window, page, session, develop, previews, dragCopies, map
       return nothing;
     }
     checkIds(ids);
-    return getSettings().dragOriginals ? nothing : dragCopies.prepare(dragged(ids, includeRaw), session.source!.root);
+    if (getSettings().dragOriginals) return nothing;
+    const { source } = session;
+    await session.readOriginals(ids.map((id) => source!.photos[id]!));
+    check(session.source === source, 'ids'); // another folder was opened meanwhile
+    return dragCopies.prepare(dragged(ids, includeRaw), source!.root);
   });
   let drag = 0;
   handle('startDrag', async (ids, includeRaw) => {

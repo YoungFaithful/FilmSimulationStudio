@@ -184,12 +184,18 @@ corrected when it is saved. Times of a photo are always those of the shot, never
 **Location.** The edit of a photo (another location, or none) is stored by source folder and key in `locations.json`; `Meta`
 keeps what the file says, and `locationAfter()` puts both together. It applies to all files of the photo, so HIF, JPG and RAF stay
 consistent in the copies. Kept rejects stay identical to the original. Unlike the time, it is also written into a new developed
-picture next to its original, before that gets its name. A picture developed earlier gets it in its copies. A place name in a file is
-shown only while its location is not edited.
+picture next to its original, before that gets its name. "Remove" is always noted, also when the file of the camera has no location. A
+place name in a file is shown only while its location is not edited.
+
+**Developed pictures and an older location.** A picture developed earlier can contain a location that was changed, removed or reset since. It is
+never rewritten. Its copies therefore never rely on what is in it: `editForCopy()` gives every one the location of today, without an edit that of the
+original, and none when the original cannot be read. `versions.json` and `developed.json` record as `writtenLocation` what was
+written into each picture (as `editKey()`, `''` for nothing, missing up to 0.4.0, when nothing was). With that the info panel says when a
+picture on the card or in the folder still has an earlier location.
 
 ### Plan rules
 
-Options: `{ backup, upload, del, delUnmarkedRaw, keepRejects, uploadVideos, backupVideos, uploadAsHeic, uploadWithoutLocation }`
+Options: `{ backup, upload, del, delUnmarkedRaw, keepRejects, uploadVideos, backupVideos, uploadAsHeic, uploadWithoutLocation, refreshUploads }`
 plus the folders from settings (`backupDir`, `uploadDir`, `rejectsDir`).
 
 - A photo is **kept** unless it is marked `reject`.
@@ -228,10 +234,15 @@ plus the folders from settings (`backupDir`, `uploadDir`, `rejectsDir`).
 - **Locations** follow the same rules: `Job.location`, the record in `copies.json` and `summary.located`. With `uploadWithoutLocation` every
   upload job removes the location. Two jobs of one file with different edits never share a destination. An identical file that is
   already there is left alone and counts as `outdated` when it should have another location.
+- **Uploaded before with another location.** Every file of a kept photo that was uploaded is compared too, also when a developed picture took its
+  place since. It counts as `outdated`, and as `left` when it is no longer in the upload folder: then only Google Photos can correct it.
+  While the copy is still there exactly as this app wrote it (`mtimeMs` and size in its record), it is `refreshable`, and with the option `refreshUploads`
+  (never remembered) a new copy takes its place. `Job.replaces` is checked again before the copy and right before the rename. What was changed,
+  or was in the folder before, has no such record and is never replaced. What is deleted from the card does not depend on any of this.
 - The plan reports, per destination: file count by kind, bytes to copy, files skipped, free space on the target.
 - `summary.warnings` holds codes that the renderer translates. `noFolder:<dest>` (none chosen, or drive not
   connected) and `insideSource:<dest>` are also in `plan.blocked`; `runPlan` refuses a blocked plan and neither
-  copies nor deletes. `notEnoughSpace:<dest>` only warns.
+  copies nor deletes. `notEnoughSpace:<dest>` only warns; it counts a second copy of the largest file that is corrected.
 
 ### Transfer
 
@@ -251,11 +262,12 @@ XMP and the create and modify dates of a video and its tracks; not the time zone
 ExifTool rewrites the whole file, so the destination briefly needs room for a second copy of it.
 
 For a job with `location`, `writeLocation` then works on the same `.part` file, after the comparison with the original and after a
-corrected time. It writes latitude and longitude with their hemispheres to EXIF and to XMP (`Keys:GPSCoordinates` in videos), an
-altitude only when the edit has one, and leaves the time of the GPS fix alone. Removing takes the whole GPS block, GPS in XMP and
-the fields for city, country and place in XMP and IPTC; a file without any of these is not rewritten. It reads everything back: the
-location is the wanted one everywhere (or nothing is left, also in embedded pictures), all dates are the same, and the hash of the
-picture data is unchanged. The rest is as for the time: failure is a failed job, so nothing is deleted, and without the function
+corrected time. `PLACE_TAGS` in `meta.ts` is the one list of everything that tells a place, in all kinds of files; reading, removing and
+checking use it. Latitude and longitude are written with their hemispheres to EXIF and to XMP (only `Keys:GPSCoordinates` in videos, after
+everything else is gone, the block of the camera included), an altitude only when the edit has one. The old altitude and the names of place, city, state and country go
+with the old location; the time of the GPS fix stays in pictures. Removing takes everything. A file that says the right thing already is
+not rewritten. Then all of it is read back: the wanted location is the only one in every group and every copy of a tag (or nothing is left, also in
+embedded pictures), all dates are the same, and the hash of the picture data is unchanged. What ExifTool cannot take out therefore makes the copy fail. The rest is as for the time: failure is a failed job, so nothing is deleted, and without the function
 the run fails with `locationUnavailable` before anything is copied.
 
 Deletion runs only when `del` was confirmed **and** every copy job of the run succeeded. Each file is re-checked
@@ -354,7 +366,7 @@ The types are no protection at run time: `ipc.ts` in the main process still chec
 | `ft.getMeta(id)` | `Meta` |
 | `ft.setMarks([{ key, mark }])` | `void` (a `null` mark clears it) |
 | `ft.setTimeShift(ids, minutes)` | all photos as `PhotoLite[]`, newest first (`minutes` is the total correction, 0 removes it) |
-| `ft.setLocation(ids, edit \| null)` | these photos as `PhotoLite[]`; `null` forgets the edit |
+| `ft.setLocations([{ id, edit \| null }])` | these photos as `PhotoLite[]`, all changed or none; `null` forgets the edit |
 | `ft.mapTile('details' \| 'picker', turn, { zoom, x, y })` | `{ token }` or `{ problem }`; another `turn` for the same slot cancels what still waits. **Asks OpenStreetMap** |
 | `ft.findPlaces(text)`, `ft.placeName(location)` | `{ places: [{ name, detail, location }] }`, `{ name: [string] }` or `{ problem }`. **Ask OpenStreetMap** |
 | `ft.openMapCopyright()` | `void`; opens the page about the sources and the licence of the map in the browser |
@@ -380,7 +392,7 @@ The types are no protection at run time: `ipc.ts` in the main process still chec
 | `ft.on('progress' \| 'meta' \| 'sources' \| 'fullscreen' \| 'command' \| 'drag' \| 'versions', cb)` | unsubscribe function; `fullscreen` carries a bool, `command` is `{ name, popup }`; `versions` a `PhotoLite` that was developed |
 
 `PhotoLite = { id, key, name, time, shiftMin, location: edit \| null, size, image: ext \| null, raw: bool, video: bool, files: [{ name, size, kind }],
-versions: [{ id, name, look, place: 'original' | 'folder', isBackedUp }] }`, versions newest first.
+versions: [{ id, name, look, place: 'original' | 'folder', isBackedUp, writtenLocation }] }`, versions newest first.
 Develop calls return failures as `{ error: { code, reason, powerCycle } }` and outdated requests as `{ superseded: true }`.
 The events `develop` (state of the camera) and `developProgress` belong to them.
 Metadata for all photos is read in the background after a scan and pushed in batches via the `meta` event
@@ -502,14 +514,14 @@ createStore(dir)                         // -> { getSettings(), setSettings(patc
                                          //      addVersion(raw, file), isOwnVersion(file, raw), journal /* { begin(entry), end(entry) } */, getLeftovers(),
                                          //      copyOf(dest, key, name),
                                          //      rawWantedCheck() /* -> (key) => bool, marked raw (or, up to 0.2.0, edit) under any root */,
-                                         //      setShifts(root, [{key, minutes}]), getLocations(root), setLocations(root, [key], edit | null), damagedFiles() /* { [name]: path where it was kept } */,
+                                         //      setShifts(root, [{key, minutes}]), getLocations(root), setLocations(root, [key], edit | null), changeLocations(root, [{key, edit}]) /* all or none */, damagedFiles() /* { [name]: path where it was kept } */,
                                          //      getMetaCache(), putMeta(key, meta), flush() }
                                          //    history shape: { upload: { [key]: [fileName] }, backup: {...} }
 
 // plan.ts
 buildPlan({ root, photos, marks, history, copies, shifts, locations, originalLocation, settings, options, isRawWanted, hashes /* Map, reused between plans */ })
                                          // -> Promise<Plan>  { jobs: [{ dest: 'backup'|'upload'|'rejects', key, src, name, dst, size, mtimeMs, kind, verifyOnly?,
-                                         //                              shiftMin?, correctedTime?, location? }],
+                                         //                              shiftMin?, correctedTime?, location?, replaces? }],
                                          //                     deletes: [{ key, path, size, mtimeMs, reason: 'reject'|'unmarkedRaw', needsCopy }],
                                          //                     blocked: [code],
                                          //                     summary: { backup, upload, rejects: { files, images, raws, videos, bytes, skipped, freeBytes, dir },

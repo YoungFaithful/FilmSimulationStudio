@@ -22,7 +22,7 @@ async function setup(t: TestContext) {
   const plan = (options: PlanOptions, marksByName: Record<string, Mark> = REJECT, extra: Partial<PlanInput> = {}) => buildPlan({
     root, photos, settings, options, marks: Object.fromEntries(photos.map((p) => [p.key, marksByName[p.name]])), ...extra,
   });
-  const run = (p: Plan, params?: Partial<RunParams>) => runPlan(p, { root, allowDelete: true, ...params });
+  const run = (p: Plan, params?: Partial<RunParams>) => runPlan(p, { root, allowDelete: true, writeLocation: async () => {}, ...params });
   return { base, root, settings, photos, plan, run };
 }
 const names = (list: { path?: string; src?: string }[]) => list.map((e) => path.basename((e.path || e.src)!)).sort();

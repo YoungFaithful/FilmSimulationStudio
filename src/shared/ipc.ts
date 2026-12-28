@@ -46,8 +46,8 @@ export interface IpcCalls {
   setMarks(changes: MarkChange[]): void;
   /** @param minutes the total correction, 0 removes it @returns all photos, newest first */
   setTimeShift(ids: number[], minutes: number): PhotoLite[];
-  /** Only in the app: the card is not touched, copies get it. @param edit `null`: what the camera wrote counts again @returns these photos */
-  setLocation(ids: number[], edit: LocationEdit | null): PhotoLite[];
+  /** Only in the app: the card is not touched, copies get it. All of them or none. @param changes edit `null`: what the camera wrote counts again @returns these photos */
+  setLocations(changes: { id: number; edit: LocationEdit | null }[]): PhotoLite[];
   /** Asks OpenStreetMap for one square of the map, if the user agreed. The picture is ft://map/<token>. @param turn another number for each view */
   mapTile(slot: MapSlot, turn: number, tile: MapTile): MapAnswer<{ token: string }>;
   /** Sends the words to OpenStreetMap, if the user agreed. */

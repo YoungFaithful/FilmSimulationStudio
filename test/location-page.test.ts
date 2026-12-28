@@ -8,15 +8,16 @@ import type { PagePhoto } from '../src/renderer/state.js';
 const GATE = { latitude: 52.5163, longitude: 13.3777 };
 const OPERA = { latitude: -33.8568, longitude: 151.2153 };
 
+interface Change { id: number; edit: LocationEdit | null }
 async function open(t: test.TestContext) {
   const s = await import('../src/renderer/state.js');
   const l = await import('../src/renderer/location-state.js');
-  const calls: [ids: number[], edit: LocationEdit | null][] = [];
+  const calls: Change[][] = [];
   const main = { fails: false };
-  globalThis.window = { ft: { setLocation: async (ids: number[], edit: LocationEdit | null) => {
+  globalThis.window = { ft: { setLocations: async (changes: Change[]) => {
     if (main.fails) throw new Error('injected');
-    calls.push([ids, edit]);
-    return ids.map((id) => ({ id, location: edit }));
+    calls.push(changes);
+    return changes.map(({ id, edit }) => ({ id, location: edit }));
   } } } as unknown as typeof globalThis.window;
   t.after(() => { delete (globalThis as Partial<typeof globalThis>).window; });
   const photos = ['A', 'B', 'C', 'D'].map((name, id) => ({ id, name, key: name, location: null, time: 10 - id, versions: [], files: [] }) as unknown as PagePhoto);
@@ -46,7 +47,7 @@ test('one step for a selection, undone and repeated as one', async (t) => {
   await s.undo();
   await s.undo();
   assert.deepEqual([photos.map((p) => p.location), s.canUndo()], [[null, null, null, null], false]);
-  assert.deepEqual(calls.slice(0, 2), [[[0], OPERA], [[0, 1, 2, 3], GATE]]);
+  assert.deepEqual(calls.slice(0, 2), [[{ id: 0, edit: OPERA }], [0, 1, 2, 3].map((id) => ({ id, edit: GATE }))]);
 });
 
 test('an undo that fails can be tried again', async (t) => {
@@ -60,9 +61,41 @@ test('an undo that fails can be tried again', async (t) => {
   assert.equal(photos[1].location, null);
 });
 
-test('removing notes something only where there is something', async (t) => {
+test('removing is always noted, also where the file has nothing: a copy or a developed picture may have the location set before', async (t) => {
+  const { s, l, photos } = await open(t);
+  assert.deepEqual(photos.map(l.removalFor), Array(4).fill({ removed: true }));
+  await l.changeLocations([photos[1]], () => GATE);
+  await l.changeLocations([photos[1]], l.removalFor);
+  assert.deepEqual(photos[1].location, { removed: true });
+  await s.undo();
+  assert.deepEqual(photos[1].location, GATE);
+});
+
+test('different edits for several photos are one call and one step: all or none', async (t) => {
+  const { s, l, photos, calls, main } = await open(t);
+  await l.changeLocations([photos[0]], () => OPERA);
+  await l.changeLocations(photos, () => GATE);
+  calls.length = 0;
+  main.fails = true;
+  await assert.rejects(s.undo());
+  assert.deepEqual(photos.map((p) => p.location), Array(4).fill(GATE), 'nothing half done');
+  main.fails = false;
+  await s.undo();
+  assert.deepEqual([calls.length, photos.map((p) => p.location)], [1, [OPERA, null, null, null]]);
+});
+
+test('a developed picture that still contains an earlier location is noticed, on the card and in the folder', async (t) => {
   const { l, photos } = await open(t);
-  assert.deepEqual(photos.map(l.removalFor), [{ removed: true }, null, { removed: true }, { removed: true }]);
+  const [gate, nowhere] = photos;
+  const outdated = (photo: PagePhoto, place: 'original' | 'folder', writtenLocation: string) => {
+    photo.versions = [{ id: 'v', name: 'v', look: '', isBackedUp: false, place, writtenLocation }];
+    return l.outdatedVersions(photo)[place];
+  };
+  const [AT_GATE, AT_OPERA] = ['52.516300,13.377700', '-33.856800,151.215300'];
+  assert.deepEqual([outdated(gate, 'original', ''), outdated(gate, 'original', AT_GATE), outdated(gate, 'original', AT_OPERA), outdated(gate, 'folder', AT_OPERA)], [false, false, true, true]);
+  assert.deepEqual([outdated(nowhere, 'original', AT_GATE), outdated(nowhere, 'original', 'none'), outdated(nowhere, 'original', '')], [true, false, false]);
+  await l.changeLocations([gate, nowhere], l.removalFor);
+  assert.deepEqual([outdated(gate, 'original', ''), outdated(gate, 'original', 'none'), outdated(nowhere, 'original', '')], [true, false, false]);
 });
 
 test('only photos without location: unread ones are left out, and one that gets a location leaves the list', async (t) => {

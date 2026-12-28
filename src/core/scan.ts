@@ -17,6 +17,8 @@ export interface PhotoFile {
   kind: FileKind;
   size: number;
   mtimeMs: number;
+  /** Of a developed picture: the edit that was written into it, as editKey(); '' when none was. Missing when that was not recorded. */
+  writtenLocation?: string | undefined;
 }
 /** A developed picture on this computer. Its name does not tell the look. */
 export interface SavedFile extends PhotoFile { look: string }

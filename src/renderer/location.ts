@@ -10,7 +10,7 @@ import { rowList, type Row } from './info.js';
 import { askLocation } from './location-dialog.js';
 import { createMap, type LocationMap } from './location-map.js';
 import { askOnline, isOnline } from './location-online.js';
-import { canPasteTo, changeLocations, copiedLocation, copyLocation, filePlace, locationOf, mayHaveLocation, removalFor, showLocation } from './location-state.js';
+import { canPasteTo, changeLocations, copiedLocation, copyLocation, filePlace, locationOf, mayHaveLocation, outdatedVersions, removalFor, showLocation } from './location-state.js';
 import { on, setFilter, state, targetPhotos, type PagePhoto } from './state.js';
 import type { Status } from './thumb.js';
 
@@ -65,6 +65,7 @@ export function initLocation(toast: Toast) {
     drawGroup();
   });
   on('copied', drawGroup);
+  on('versions', drawGroup);
   new IntersectionObserver((entries) => {
     isSeen = entries.at(-1)!.isIntersecting;
     drawGroup();
@@ -112,10 +113,13 @@ function drawGroup() {
   const key = location ? keyOf(location) : '';
   const place = file || (online && named?.key === key && named.name);
   const rows = ([[t('locationPlace'), place], [t('locationCoordinates'), location ? showLocation(location) : '']] as Row[]).filter(([, value]) => value);
+  const outdated = outdatedVersions(photo);
   const button = (kind: '' | '.link', name: CommandName, label: string, title = '') => isPossible(name) && h(`button${kind}`, { title, onclick: () => run(name) }, label);
   group.replaceChildren(h('h3', null, t('location')), ...[
     rows.length > 0 ? rowList(rows) : location === null && !photo.location && h('p.dim', null, t('locationNone')),
     photo.location && h('p.dim', null, t(photo.location.removed ? 'locationRemoved' : 'locationEdited'), ' ', button('.link', 'locationReset', t('locationReset'), t('locationResetHint'))),
+    outdated.original && h('p.note.location-outdated', null, t('locationOldBeside')),
+    outdated.folder && h('p.note.location-outdated', null, t('locationOldInFolder')),
     online && map!.element,
     location && state.settings.openStreetMap === undefined && h('button.link', { onclick: askOnline }, t('onlineShow')),
     h('div.location-actions', null,

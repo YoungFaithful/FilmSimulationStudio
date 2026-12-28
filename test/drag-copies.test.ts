@@ -19,7 +19,7 @@ async function setUp(t: TestContext, more: Partial<DragDeps> = {}) {
   const shifted: string[] = [];
   const copies = new DragCopies({
     folder: path.join(base, 'drag'), onState: (state) => states.push(state),
-    metaReader: { shiftDates: async (file: string, minutes: number) => { shifted.push(file); await fs.appendFile(file, ` +${minutes}`); } } as DragDeps['metaReader'],
+    metaReader: { shiftDates: async (file: string, minutes: number) => { shifted.push(file); await fs.appendFile(file, ` +${minutes}`); }, writeLocation: async () => {} } as DragDeps['metaReader'],
     ...more,
   });
   const items = (...ids: number[]) => itemsToDrag(ids.map((i) => photos[i]));

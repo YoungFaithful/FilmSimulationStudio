@@ -89,7 +89,7 @@ To rule out any change at all, slide the card's write-protect switch to "Lock". 
 
 ## If the camera clock was wrong
 
-Click the small clock next to the date above the photos, or the time at the top of the single photo, and shift the capture time for one photo, a selection, a group, a day or all photos. The app sorts them by the corrected time at once. When you finish, the new time is written **into the copies**. The files on the card and the 30-day safety copies keep the original time. Copies you made earlier are not changed.
+Click the small clock next to the date above the photos, or the time at the top of the single photo, and shift the capture time for one photo, a selection, a group, a day or all photos. The app sorts them by the corrected time at once. When you finish, the new time is written **into the copies**. The files on the card and the 30-day safety copies keep the original time. A new location also replaces the old altitude and the old names of city and country in the copies. Copies you made earlier are not changed, but the summary of "Back up and clear…" counts them, and copies that are still unchanged in the upload folder can be replaced there. Pictures already uploaded to Google Photos keep their earlier location; correct them in Google Photos.
 
 ## Where a photo was taken
 

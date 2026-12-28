@@ -5,7 +5,7 @@ import path from 'node:path';
 import { DevelopQueue, CameraError, type Superseded } from '../core/develop-queue.js';
 import { cleanLook, fitLook, HEIF_NEEDS, heifProblem, lookText, readAsShot, type Look } from '../core/look.mjs';
 import { hashFile, isInside, nearestExisting } from '../core/plan.js';
-import type { LocationEdit } from '../core/location.mjs';
+import { editKey, type LocationEdit } from '../core/location.mjs';
 import type { CopyEditor } from '../core/meta.js';
 import { saveBeside, SaveError, type Journal, type Leftover, type SaveJob } from '../core/save-beside.js';
 import type { Photo } from '../core/scan.js';
@@ -198,7 +198,7 @@ class Develop {
       const name = path.basename(target);
       const saved = await this.#saveInFolder(unsaved.file, photo, path.dirname(target), name.toUpperCase().endsWith(extension) ? name.slice(0, -extension.length) : name, extension, without);
       this.unsaved.delete(token);
-      this.onSaved?.(photo.photo, { ...saved, look }, 'folder');
+      this.onSaved?.(photo.photo, { ...saved, look, writtenLocation: without.has('location') ? '' : editKey(photo.location) }, 'folder');
       await fs.rm(unsaved.file, { force: true }).catch(() => {});
       return { file: saved.path };
     } catch (error) {
@@ -288,7 +288,7 @@ class Develop {
     });
     const { file, place, fallback } = saved;
     await fs.rm(result.file, { force: true }).catch(() => {});
-    const version = this.onSaved?.(photo.photo, { ...file, look }, place);
+    const version = this.onSaved?.(photo.photo, { ...file, look, writtenLocation: editKey(photo.location) }, place);
     return { file: file.path, place, fallback, version, isLeftBehind: open.size > 0, notes: fitted.notes, warnings: result.warnings };
   }
 

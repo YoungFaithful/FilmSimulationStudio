@@ -9,7 +9,7 @@ import { createMetaReader, assertLocated, toMeta } from '../src/core/meta.js';
 import type { LocationEdit } from '../src/core/location.mjs';
 import type { Photo } from '../src/core/scan.js';
 import { tempDir, writeFile, tree } from './helpers/files.js';
-import { JPEG, sampleMov, sampleRaf } from './helpers/pictures.js';
+import { fujiPlace, JPEG, sampleMov, sampleRaf, withSecondPicture } from './helpers/pictures.js';
 
 const reader = createMetaReader();
 const exiftool = new ExifTool();
@@ -19,8 +19,9 @@ const GATE = { latitude: 52.5163, longitude: 13.3777 };
 const OPERA = { latitude: -33.8568, longitude: 151.2153 };
 const RIO = { latitude: -22.951911, longitude: -43.210487, altitude: 709.5 };
 type Tags = Record<string, unknown>;
+const HASH_OF_VIDEO = 'File:ImageDataHash';
 const tagsOf = async (file: string) => await exiftool.readRaw(file, { readArgs: ['-n', '-a', '-G1', '-ee', '-api', 'RequestTags=ImageDataHash'] }) as Tags;
-const names = (tags: Tags) => Object.keys(tags).filter((name) => /GPS|City|Country|Location/i.test(name) && !/GPSVersionID/.test(name));
+const names = (tags: Tags) => Object.keys(tags).filter((name) => /GPS|City|Country|State|Location/i.test(name) && !/GPSVersionID|^Composite:/.test(name));
 const readBack = async (file: string) => (await reader.read({ files: [{ path: file, ext: path.extname(file).slice(1).toUpperCase() }], image: { path: file } } as unknown as Photo));
 
 const FORMATS: [name: string, make: (file: string) => Promise<unknown>, skip?: string | false][] = [
@@ -81,19 +82,79 @@ test('a video gets, changes and loses its location', async (t) => {
   assert.deepEqual(names(await tagsOf(file)), []);
 });
 
-test('altitude and the time of the fix stay when only the point changes; removing takes everything about the place', async (t) => {
+test('a video whose place is in the block of the camera: removed it is gone, changed only the new one is left', async (t) => {
+  const dir = await tempDir(t);
+  const video = async (file: string) => (await reader.read({ files: [{ path: file, ext: 'MOV' }], video: { path: file } } as unknown as Photo)).location;
+  const blocks = [[fujiPlace(52.5163, 13.3777)], [fujiPlace(52.5163, 13.3777), fujiPlace(1.5, 2.5)]];
+  for (const [i, more] of blocks.entries()) {
+    const file = path.join(dir, `${i}.MOV`);
+    await writeFile(file, sampleMov(...more));
+    assert.ok(await video(file), 'the app shows it');
+    const { [HASH_OF_VIDEO]: hash } = await tagsOf(file);
+    await reader.writeLocation(file, OPERA);
+    const tags = await tagsOf(file);
+    assert.deepEqual(names(tags), ['Keys:GPSCoordinates'], 'one place and no other');
+    assert.deepEqual(await video(file), OPERA);
+    await writeFile(file, sampleMov(...more));
+    await reader.writeLocation(file, { removed: true });
+    assert.deepEqual(names(await tagsOf(file)), []);
+    assert.equal(await video(file), null);
+    assert.ok(hash);
+    assert.equal((await tagsOf(file))[HASH_OF_VIDEO], hash);
+  }
+});
+
+test('what ExifTool cannot take out makes it fail, for removing and for changing', async (t) => {
+  const dir = await tempDir(t);
+  const second = await writeFile(path.join(dir, 'second.JPG'), JPEG);
+  await reader.writeLocation(second, GATE);
+  for (const edit of [{ removed: true }, OPERA] as const) {
+    const file = await writeFile(path.join(dir, 'A.JPG'), withSecondPicture(JPEG, await fs.readFile(second)));
+    assert.ok(names(await tagsOf(file)).length, 'the second picture tells it');
+    await assert.rejects(reader.writeLocation(file, edit), /could not be (removed|written)/);
+  }
+});
+
+test('another point: the old altitude and the old names go, the time of the fix stays; removing takes everything', async (t) => {
   const file = path.join(await tempDir(t), 'A.JPG');
   await writeFile(file, JPEG);
   await exiftool.write(file, {}, { writeArgs: ['-overwrite_original', '-GPS:GPSLatitude=1', '-GPS:GPSLatitudeRef=N', '-GPS:GPSLongitude=2', '-GPS:GPSLongitudeRef=E', '-GPS:GPSAltitude=120', '-GPS:GPSAltitudeRef=0',
-    '-GPS:GPSDateStamp=2026:12:24', '-GPS:GPSTimeStamp=17:30:00', '-GPS:GPSStatus#=V', '-XMP-photoshop:City=Paris', '-XMP-photoshop:Country=France', '-XMP-iptcCore:Location=Tour Eiffel', '-IPTC:City=Paris', '-XMP-iptcExt:LocationShownCity=Paris', '-XMP-dc:Title=stays'] });
+    '-GPS:GPSDateStamp=2026:12:24', '-GPS:GPSTimeStamp=17:30:00', '-GPS:GPSStatus#=V', '-GPS:GPSAreaInformation=Paris', '-GPS:GPSMapDatum=TOKYO', '-GPS:GPSDestLatitude=5', '-XMP-exif:GPSAltitude=120', '-XMP-photoshop:City=Paris', '-XMP-photoshop:State=Ile-de-France', '-XMP-photoshop:Country=France', '-XMP-iptcCore:Location=Tour Eiffel', '-IPTC:City=Paris', '-IPTC:Province-State=Ile-de-France', '-IPTC:Sub-location=Tour Eiffel', '-IPTC:Country-PrimaryLocationName=France', '-XMP-iptcExt:LocationShownCity=Paris', '-XMP-dc:Title=stays'] });
   assert.deepEqual((await readBack(file)), { ...(await readBack(file)), location: { latitude: 1, longitude: 2, altitude: 120 }, place: 'Tour Eiffel, Paris, France' });
   await reader.writeLocation(file, GATE);
   const tags = await tagsOf(file);
-  assert.deepEqual([tags['GPS:GPSAltitude'], tags['GPS:GPSDateStamp'], tags['GPS:GPSTimeStamp'], tags['GPS:GPSStatus']], [120, '2026:12:24', '17:30:00', undefined]);
+  assert.deepEqual(names(tags).sort(), ['GPS:GPSDateStamp', 'GPS:GPSLatitude', 'GPS:GPSLatitudeRef', 'GPS:GPSLongitude', 'GPS:GPSLongitudeRef', 'GPS:GPSTimeStamp', 'XMP-exif:GPSLatitude', 'XMP-exif:GPSLongitude']);
+  assert.deepEqual([tags['GPS:GPSDateStamp'], tags['GPS:GPSTimeStamp'], tags['XMP-dc:Title']], ['2026:12:24', '17:30:00', 'stays']);
+  const { location, place } = await readBack(file);
+  assert.deepEqual([location, place], [GATE, undefined]);
   await reader.writeLocation(file, { removed: true });
   const after = await tagsOf(file);
   assert.deepEqual(names(after), []);
   assert.equal(after['XMP-dc:Title'], 'stays');
+});
+
+test('names of a video go with its old location', async (t) => {
+  const file = path.join(await tempDir(t), 'A.MOV');
+  const make = async () => {
+    await writeFile(file, sampleMov());
+    await exiftool.write(file, {}, { writeArgs: ['-overwrite_original', '-Keys:GPSCoordinates=1, 2, 30', '-Keys:LocationName=Paris', '-UserData:GPSCoordinates=1, 2, 30', '-XMP-photoshop:City=Paris'] });
+  };
+  await make();
+  assert.match((await readBack(file)).place ?? '', /Paris/);
+  await reader.writeLocation(file, GATE);
+  assert.deepEqual([names(await tagsOf(file)), (await readBack(file)).location, (await readBack(file)).place], [['Keys:GPSCoordinates'], GATE, undefined]);
+  await make();
+  await reader.writeLocation(file, { removed: true });
+  assert.deepEqual(names(await tagsOf(file)), []);
+});
+
+test('a file that says the right place already is not written', async (t) => {
+  const file = path.join(await tempDir(t), 'A.JPG');
+  await writeFile(file, JPEG);
+  await reader.writeLocation(file, RIO);
+  const before = await fs.readFile(file);
+  await reader.writeLocation(file, RIO);
+  assert.deepEqual(await fs.readFile(file), before);
 });
 
 test('a file that says nothing about a place is not written at all when it is removed', async (t) => {
@@ -131,6 +192,10 @@ test('the check after writing accepts only the wanted place, the same dates and 
   assert.throws(check({ ...right, 'GPS:GPSLatitudeRef': 'S' }, GATE), /could not be written/);
   assert.throws(check({ ...right, 'XMP-exif:GPSLatitude': 48 }, GATE), /could not be written/, 'an old one next to it');
   assert.throws(check(right, null), /could not be removed/);
+  for (const more of [{ 'GPS:Copy1:GPSLatitude': 48 }, { 'Keys:GPSCoordinates': '48 11' }, { 'XMP-drone-dji:GPSLatitude': 48 }, { 'GPS:GPSAltitude': 34 }, { 'GPS:GPSStatus': 'V' }, { 'XMP-photoshop:City': 'Paris' }, { 'GPS:GPSDestLatitude': 48 }, { 'GPS:GPSLatitudeRef': undefined }]) {
+    assert.throws(check({ ...right, ...more }, GATE), /could not be written/, JSON.stringify(more));
+  }
+  check({ ...right, 'GPS:GPSDateStamp': '2026:12:24', 'Keys:GPSCoordinates': '52.5163 13.3777' }, GATE)();
   check({ SourceFile: 'x', 'GPS:GPSVersionID': '2 3 0 0' }, null)();
   assert.throws(check(right, GATE, state(), state('other')), /damaged/);
   assert.throws(check(right, GATE, state(null), state(null)), /damaged/, 'no hash is no proof');

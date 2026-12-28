@@ -7,6 +7,7 @@ New:
 - **Where a photo was taken.** The capture data of a photo show its location. You can set, change, copy, paste and remove it for one photo or a selection: under "Info", with the right mouse button or in the menu "Photo > Location". While a location is copied, the bar offers "Paste location to 3 photos" for a selection. Type or paste coordinates or a link from Google Maps or Apple Maps. The card is never changed; the location is written into the copies for backup, upload and dragging, and into newly developed pictures.
 - **Map, place search and place names from OpenStreetMap** (off until you agree, on all systems): search for a place or click on the map. The app says beforehand what is sent, and you can switch it off in the settings. Place names are only shown, not written into photos.
 - **Without location:** an option in the explanation of the drag field and for the upload folder removes the location from the copies you share.
+- **Pictures developed or uploaded before** you changed or removed a location: copies of developed pictures always get the current one, and the summary says which earlier uploads still have the old one. Copies that are still unchanged in the upload folder can be replaced there; what is already in Google Photos has to be corrected in Google Photos.
 - A small pin marks photos with a location. "View > Only photos without location" shows the others.
 
 Changed:

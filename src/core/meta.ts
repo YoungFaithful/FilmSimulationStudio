@@ -15,6 +15,18 @@ export type MetaReader = ReturnType<typeof createMetaReader>;
 /** What changes the metadata of a copy. Without `writeLocation` a copy that needs it fails. */
 export type CopyEditor = Pick<MetaReader, 'shiftDates'> & Partial<Pick<MetaReader, 'writeLocation'>>;
 
+// Everything that says where a photo was taken, in every kind of file. The one list for reading, removing and checking, so that
+// nothing the app or anybody else can see is left out in one of them. Wildcards: in all groups. Nothing here belongs to the time zone.
+const PLACE_NAMES = [
+  'XMP-iptcExt:LocationCreated', 'XMP-iptcExt:LocationShown', 'XMP:Location', 'XMP-iptcCore:CountryCode',
+  'XMP-photoshop:City', 'XMP-photoshop:State', 'XMP-photoshop:Country', 'IPTC:Sub-location', 'IPTC:City', 'IPTC:Province-State',
+  'IPTC:Country-PrimaryLocationCode', 'IPTC:Country-PrimaryLocationName', 'IPTC:ContentLocationCode', 'IPTC:ContentLocationName',
+  'UserData:LocationInformation', ...['Name', 'Body', 'Note', 'Role', 'Date', 'AccuracyHorizontal'].map((name) => `Keys:Location${name}`),
+];
+const PLACE_TAGS = ['GPS:all', 'GPS*', ...PLACE_NAMES];
+/** What ExifTool computes from these is no tag of the file. (Its option -e would also keep it from looking into embedded pictures.) */
+const NOT_COMPUTED = '--Composite:all';
+
 // Naming the tags keeps ExifTool from formatting hundreds of others. The FujiFilm: prefix matters because
 // standard EXIF has tags of the same name (WhiteBalance, Saturation) with a different meaning.
 const TAGS = [
@@ -25,12 +37,10 @@ const TAGS = [
   'FujiFilm:DevelopmentDynamicRange', 'FujiFilm:AutoDynamicRange', 'FujiFilm:GrainEffectRoughness',
   'FujiFilm:GrainEffectSize', 'FujiFilm:ColorChromeEffect', 'FujiFilm:ColorChromeFXBlue', 'FujiFilm:WhiteBalance',
   'FujiFilm:HighlightTone', 'FujiFilm:ShadowTone', 'FujiFilm:DriveMode', 'FujiFilm:SequenceNumber',
-  'GPS:GPSLatitude', 'GPS:GPSLatitudeRef', 'GPS:GPSLongitude', 'GPS:GPSLongitudeRef', 'GPS:GPSAltitude', 'GPS:GPSAltitudeRef',
-  'XMP:GPSLatitude', 'XMP:GPSLongitude', 'QuickTime:GPSCoordinates',
-  'XMP-iptcCore:Location', 'XMP-photoshop:City', 'XMP-photoshop:Country', 'IPTC:Sub-location', 'IPTC:City', 'IPTC:Country-PrimaryLocationName',
+  ...PLACE_TAGS,
 ];
 // -n: raw numbers; -G0: group prefixes in the result; -fast: do not search the end of the file.
-const READ_ARGS = ['-n', '-G0', '-fast', ...TAGS.map((t) => `-${t}`)];
+const READ_ARGS = ['-n', '-G0', '-fast', ...TAGS.map((t) => `-${t}`), NOT_COMPUTED];
 
 // ExifTool changes only those that exist in the file; it does not add any.
 const DATE_TAGS = [
@@ -40,21 +50,14 @@ const DATE_TAGS = [
 // -a -G1: every track of a video separately. ImageDataHash covers picture, sound and film data without metadata.
 const CHECK_ARGS = ['-n', '-a', '-G1', '-api', 'LargeFileSupport=1', '-ImageDataHash', ...DATE_TAGS.map((t) => `-${t}`)];
 
-// Everything that says where a photo was taken, by group. Only the GPS block itself, and nothing that belongs to the time zone.
-const PLACE_TAGS = [
-  'GPS:all', 'XMP:GPS*', 'XMP-iptcExt:LocationCreated', 'XMP-iptcExt:LocationShown', 'XMP-iptcCore:Location', 'XMP-iptcCore:CountryCode',
-  'XMP-photoshop:City', 'XMP-photoshop:State', 'XMP-photoshop:Country', 'IPTC:Sub-location', 'IPTC:City', 'IPTC:Province-State',
-  'IPTC:Country-PrimaryLocationCode', 'IPTC:Country-PrimaryLocationName', 'IPTC:ContentLocationCode', 'IPTC:ContentLocationName',
-];
-const VIDEO_PLACE_TAGS = [
-  'XMP:GPS*', ...['Keys', 'UserData', 'ItemList'].map((group) => `${group}:GPSCoordinates`), 'UserData:LocationInformation',
-  ...['Name', 'Body', 'Note', 'Role', 'Date', 'AccuracyHorizontal'].map((name) => `Keys:Location${name}`),
-];
-// -ee: also in pictures inside the picture. Not for videos, which would be read completely.
-const placeArgs = (isVideo: boolean) => ['-n', '-a', '-G1', '-e', ...(isVideo ? ['-api', 'LargeFileSupport=1'] : ['-ee']), ...(isVideo ? VIDEO_PLACE_TAGS : PLACE_TAGS).map((t) => `-${t}`)];
+// -a -G1:4: every tag, also when several blocks have it. -ee: also in pictures inside the picture. Not for videos, which would be read completely.
+const placeArgs = (isVideo: boolean) => ['-n', '-a', '-G1:4', ...(isVideo ? ['-api', 'LargeFileSupport=1'] : ['-ee']), ...PLACE_TAGS.map((t) => `-${t}`), NOT_COMPUTED];
 /** Written by ExifTool itself, says nothing about a place. */
 const NO_PLACE = /^(SourceFile|errors|warnings)$|:(GPSVersionID|Warning|ExifToolVersion)$/;
 const MAX_DEVIATION = 0.000_002; // degrees, about 20 cm: EXIF stores fractions
+const MAX_HEIGHT_DEVIATION = 0.06; // metres: the app knows one decimal
+/** What stays in a picture that gets another location: when the fix was taken and where the camera pointed. */
+const KEPT_GPS = /^GPS(VersionID|DateStamp|TimeStamp|DateTime|ImgDirection|ImgDirectionRef)$/;
 
 const VIDEO_REWRITE_MS = 60 * 60 * 1000;
 
@@ -84,9 +87,9 @@ function createMetaReader() {
 
   /**
    * Writes another location into `file`, in place, or removes everything that says where it was taken. Checks the result: the
-   * location reads back as wanted (or nothing of it is left), all dates and the picture data are the same. Rejects otherwise;
-   * the file is then unusable. An altitude is only written when the edit has one. The time of the GPS fix is not changed,
-   * except that removing takes the whole GPS block. A file that has nothing to remove is left as it is.
+   * wanted location is the only one that can be read from the file (or none can), all dates and the picture data are the same.
+   * Rejects otherwise; the file is then unusable. An old altitude and the names of city and country go with the old location.
+   * In pictures the time of the GPS fix stays unless the location is removed. A file that says the right thing already is left as it is.
    */
   async function writeLocation(file: string, edit: LocationEdit) {
     const location = edit.removed ? null : cleanLocation(edit);
@@ -94,9 +97,10 @@ function createMetaReader() {
     const { FileType: type }: RawTags = await getWriter().readRaw(file, { readArgs: ['-FileType'] });
     const isVideo = type === 'MOV' || type === 'MP4';
     const readPlace = () => getWriter().readRaw(file, { readArgs: placeArgs(isVideo) }) as Promise<RawTags>;
-    if (!location && !placesIn(await readPlace()).length) return;
+    const old = await readPlace();
+    if (saysOnly(old, location)) return;
     const before = await readDates(file);
-    const writeArgs = (location ? locationArgs(location, isVideo) : (isVideo ? VIDEO_PLACE_TAGS : PLACE_TAGS).map((t) => `-${t}=`));
+    const writeArgs = location && !isVideo ? [...clearArgs(old), ...pictureArgs(location)] : [...PLACE_TAGS.map((t) => `-${t}=`), ...(location ? videoArgs(location) : [])];
     await getWriter().write(file, {}, { writeArgs: ['-overwrite_original', '-api', 'LargeFileSupport=1', ...writeArgs] });
     assertLocated(await readPlace(), location, before, await readDates(file));
   }
@@ -132,39 +136,70 @@ function assertShifted(before: FileDates, after: FileDates, minutes: number) {
   if (!before.hash || after.hash !== before.hash) throw new Error('Correcting the capture time damaged the picture data');
 }
 
-/** Names of the tags that tell a place. */
-const placesIn = (tags: RawTags) => Object.keys(tags).filter((name) => !NO_PLACE.test(name));
+/** The parts of "XMP-exif:Copy1:GPSLatitude". */
+const groupOf = (tag: string) => tag.slice(0, tag.indexOf(':'));
+const nameOf = (tag: string) => tag.slice(tag.lastIndexOf(':') + 1);
 
-/** EXIF for everybody, and XMP because programs that know both may prefer it: an old one there would contradict. */
-function locationArgs({ latitude, longitude, altitude }: Location, isVideo: boolean) {
-  if (isVideo) {
-    return ['-UserData:GPSCoordinates=', '-ItemList:GPSCoordinates=', '-XMP:GPSLatitude=', '-XMP:GPSLongitude=',
-      `-Keys:GPSCoordinates=${[latitude.toFixed(6), longitude.toFixed(6), ...(altitude === undefined ? [] : [altitude])].join(', ')}`];
-  }
+/** Before another location is written into a picture: everything about the old one. */
+const clearArgs = (old: RawTags) => [
+  ...PLACE_NAMES, ...new Set(Object.keys(old).map(nameOf).filter((name) => name.startsWith('GPS') && !KEPT_GPS.test(name))), // in all groups
+].map((t) => `-${t}=`);
+
+/** EXIF for everybody, and XMP because programs that know both may prefer it. */
+function pictureArgs({ latitude, longitude, altitude }: Location) {
   const height = altitude === undefined ? [] : ['GPS', 'XMP-exif'].flatMap((g) => [`-${g}:GPSAltitude#=${Math.abs(altitude)}`, `-${g}:GPSAltitudeRef#=${altitude < 0 ? 1 : 0}`]);
   return [
-    '-GPS:GPSStatus=', // "void" would tell others to ignore it
     `-GPS:GPSLatitude#=${Math.abs(latitude).toFixed(6)}`, `-GPS:GPSLatitudeRef#=${latitude < 0 ? 'S' : 'N'}`,
     `-GPS:GPSLongitude#=${Math.abs(longitude).toFixed(6)}`, `-GPS:GPSLongitudeRef#=${longitude < 0 ? 'W' : 'E'}`,
     `-XMP-exif:GPSLatitude#=${latitude.toFixed(6)}`, `-XMP-exif:GPSLongitude#=${longitude.toFixed(6)}`, ...height,
   ];
 }
+const videoArgs = ({ latitude, longitude, altitude }: Location) =>
+  [`-Keys:GPSCoordinates=${[latitude.toFixed(6), longitude.toFixed(6), ...(altitude === undefined ? [] : [altitude])].join(', ')}`];
+
+/**
+ * Whether `tags` tell this place and no other. Looks at each value by itself: with several blocks in a file it is not certain
+ * which ones belong together. @param location null: none at all
+ */
+function saysOnly(tags: RawTags, location: Location | null) {
+  const places = Object.entries(tags).filter(([tag]) => !NO_PLACE.test(tag));
+  if (!location) return !places.length;
+  const { latitude, longitude, altitude } = location;
+  const isNear = (value: unknown, wanted: number, deviation = MAX_DEVIATION) => typeof value === 'number' && Math.abs(value - wanted) <= deviation;
+  const isRight = ([tag, value]: [string, unknown]) => {
+    const isSigned = groupOf(tag).startsWith('XMP'); // EXIF has the sign in a tag of its own
+    const name = nameOf(tag);
+    switch (name) {
+      case 'GPSLatitude': return isNear(value, isSigned ? latitude : Math.abs(latitude));
+      case 'GPSLongitude': return isNear(value, isSigned ? longitude : Math.abs(longitude));
+      case 'GPSLatitudeRef': return String(value).toUpperCase().startsWith(latitude < 0 ? 'S' : 'N');
+      case 'GPSLongitudeRef': return String(value).toUpperCase().startsWith(longitude < 0 ? 'W' : 'E');
+      case 'GPSAltitude': return altitude !== undefined && isNear(value, Math.abs(altitude), MAX_HEIGHT_DEVIATION);
+      case 'GPSAltitudeRef': return altitude !== undefined && Number(value) === (altitude < 0 ? 1 : 0);
+      case 'GPSCoordinates': {
+        const found = quickTimeLocationIn(value);
+        return Boolean(found) && isNear(found!.latitude, latitude) && isNear(found!.longitude, longitude)
+          && (altitude === undefined ? found!.altitude === undefined : isNear(found!.altitude, altitude, MAX_HEIGHT_DEVIATION));
+      }
+      case 'GPSStatus': return String(value).toUpperCase().startsWith('A'); // "void" would tell others to ignore it
+      default: return name.startsWith('GPS') && !/^GPS(Dest|AreaInformation)/.test(name); // speed, satellites and the like, but no other place
+    }
+  };
+  const count = (name: string, isSigned?: boolean) => places.filter(([tag]) => nameOf(tag) === name && (isSigned === undefined || groupOf(tag).startsWith('XMP') === isSigned)).length;
+  const isComplete = (axis: 'Latitude' | 'Longitude') => count(`GPS${axis}`) > 0 && count(`GPS${axis}`, false) === count(`GPS${axis}Ref`, false);
+  return places.every(isRight) && (count('GPSCoordinates') > 0 || (isComplete('Latitude') && isComplete('Longitude')))
+    && count('GPSLatitude') === count('GPSLongitude');
+}
 
 /** Throws unless `tags` say exactly what was wanted and nothing else changed. The messages never contain the location. @param location null: none */
 function assertLocated(tags: RawTags, location: Location | null, before: FileDates, after: FileDates) {
-  if (!location) {
-    if (placesIn(tags).length) throw new Error('The location could not be removed');
-  } else {
-    const found = [locationIn((name) => tags[`GPS:${name}`]), xmpLocationIn((name) => tags[`XMP-exif:${name}`]), quickTimeLocationIn(tags['Keys:GPSCoordinates'])].filter(Boolean) as Location[];
-    const isRight = ({ latitude, longitude }: Location) => Math.abs(latitude - location.latitude) <= MAX_DEVIATION && Math.abs(longitude - location.longitude) <= MAX_DEVIATION;
-    if (!found.length || !found.every(isRight)) throw new Error('The location could not be written');
-  }
+  if (!saysOnly(tags, location)) throw new Error(`The location could not be ${location ? 'written' : 'removed'}`);
   if (after.dates.size !== before.dates.size || ![...before.dates].every(([tag, time]) => after.dates.get(tag) === time)) throw new Error('Writing the location changed the capture time');
   if (!before.hash || after.hash !== before.hash) throw new Error('Writing the location damaged the picture data');
 }
 
 type TagOf = (name: string) => unknown;
-/** From a GPS block. */
+/** From a GPS block, or from XMP, where the numbers have a sign. */
 function locationIn(tag: TagOf) {
   const signed = (name: string, negative: string) => {
     const value = tag(name);
@@ -173,13 +208,18 @@ function locationIn(tag: TagOf) {
   const altitude = tag('GPSAltitude');
   return cleanLocation({ latitude: signed('GPSLatitude', 'S'), longitude: signed('GPSLongitude', 'W'), altitude: typeof altitude === 'number' ? altitude * (Number(tag('GPSAltitudeRef')) === 1 ? -1 : 1) : undefined });
 }
-const xmpLocationIn = (tag: TagOf) => cleanLocation({ latitude: tag('GPSLatitude'), longitude: tag('GPSLongitude') });
 function quickTimeLocationIn(value: unknown) {
   const [latitude, longitude, altitude] = typeof value === 'string' ? value.split(/[ ,]+/).map(Number) : [];
   return cleanLocation({ latitude, longitude, altitude });
 }
 /** 0/0 is what devices write that have no fix. */
 const fixed = (location: Location | null) => (location && (location.latitude || location.longitude) ? location : null);
+
+/** The location the app shows: EXIF counts first, then XMP, then the tags of videos, then whatever else has one. */
+function shownLocation(tags: RawTags) {
+  const groups = [...new Set(['EXIF', 'XMP', 'QuickTime', ...Object.keys(tags).filter((tag) => /:GPS(Latitude|Coordinates)$/.test(tag)).map(groupOf)])];
+  return groups.map((group) => fixed(locationIn((name) => tags[`${group}:${name}`])) ?? fixed(quickTimeLocationIn(tags[`${group}:GPSCoordinates`]))).find(Boolean) ?? null;
+}
 
 /** Clock reading of an ExifTool date as a plain number for comparisons; null when it is no date or was never set. */
 function clockAsUtc(value: unknown) {
@@ -225,11 +265,14 @@ function toMeta(tags: RawTags): Meta {
     driveMode: fuji.driveMode(maker('DriveMode')),
     sequence: maker('SequenceNumber'),
     location: undefined,
-    place: [str('XMP:Location') ?? str('IPTC:Sub-location'), str('XMP:City') ?? str('IPTC:City'), str('XMP:Country') ?? str('IPTC:Country-PrimaryLocationName')].filter(Boolean).join(', ') || undefined,
+    place: [
+      str('XMP:Location') ?? str('IPTC:Sub-location') ?? str('QuickTime:LocationName') ?? str('QuickTime:LocationInformation'),
+      str('XMP:City') ?? str('IPTC:City') ?? str('XMP:State') ?? str('IPTC:Province-State'), str('XMP:Country') ?? str('IPTC:Country-PrimaryLocationName'),
+    ].filter(Boolean).join(', ') || undefined,
   };
   const result = Object.fromEntries(Object.entries(meta).filter(([, v]) => v !== undefined)) as Meta;
   // Nothing at all means that the file could not be read, not that it has no location.
-  const location = fixed(locationIn((name) => tags[`EXIF:${name}`])) ?? fixed(xmpLocationIn((name) => tags[`XMP:${name}`])) ?? fixed(quickTimeLocationIn(tags['QuickTime:GPSCoordinates']));
+  const location = shownLocation(tags);
   if (location || Object.keys(result).length) result.location = location;
   return result;
 }

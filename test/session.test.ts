@@ -173,7 +173,7 @@ test('a picture developed after the scan belongs to its photo: shown at once, re
   const { size, mtimeMs } = await fs.lstat(file);
   const id = session.addDeveloped(photo, { path: file, name: 'DSCF0001_velvia.HIF', ext: 'HIF', kind: 'image', size, mtimeMs, look: 'velvia' } as DevelopedRecord, 'original');
   const [name, payload] = sent.at(-1) as [name: string, payload: IpcEvents['versions']];
-  assert.deepEqual([name, payload.id, payload.key, payload.versions], ['versions', 0, photos[0].key, [{ id, name: 'DSCF0001_velvia.HIF', look: 'velvia', place: 'original', isBackedUp: false }]]);
+  assert.deepEqual([name, payload.id, payload.key, payload.versions], ['versions', 0, photos[0].key, [{ id, name: 'DSCF0001_velvia.HIF', look: 'velvia', place: 'original', isBackedUp: false, writtenLocation: '' }]]);
   assert.ok(!JSON.stringify(payload).includes(root), 'the page gets no paths');
   session.setMarks([{ key: photo.key, mark: { reject: true } }]);
   await session.previewPlan({ del: true, keepRejects: false });
@@ -237,6 +237,7 @@ test('a developed picture is recognised after a restart by its record, and lefto
   await store.journal.begin({ root, path: path.basename(leftover), size: 100, original: photo.raw!, since: Date.now() });
   await store.flush();
   session.store = createStore(userData);
+  session.metaReader.writeLocation = async () => {};
   const { photos } = await session.scan(root);
   assert.deepEqual(photos.map((p) => [p.name, p.versions.map((v) => [v.name, v.isBackedUp])]).sort(), [['DSCF0001', [['DSCF0001_velvia.HIF', false]]], ['DSCF0001_edit', []]]);
   assert.deepEqual(await tree(root), ['DSCF0001.HIF', 'DSCF0001.RAF', 'DSCF0001_edit.JPG', 'DSCF0001_velvia.HIF']);
@@ -263,26 +264,26 @@ test('a location belongs to the photo until the next scan and after it, and the 
   const { root, session, store, photos } = await setup(t);
   const good = photos.find((p) => p.name === 'GOOD')!;
   assert.equal(good.location, null);
-  assert.deepEqual(session.setLocation([good.id], GATE).map((p) => [p.name, p.location]), [['GOOD', GATE]]);
+  assert.deepEqual(session.setLocations([{ id: good.id, edit: GATE }]).map((p) => [p.name, p.location]), [['GOOD', GATE]]);
   assert.deepEqual((await session.scan(root)).photos.map((p) => [p.name, p.location]).sort(), [['BAD', null], ['GOOD', GATE]]);
   assert.deepEqual(Object.values(store.getLocations(root)), [GATE]);
   const again = session.source!.photos.find((p) => p.name === 'GOOD')!;
-  assert.equal(session.setLocation([again.id], null)[0].location, null);
+  assert.equal(session.setLocations([{ id: again.id, edit: null }])[0].location, null);
   assert.deepEqual([store.getLocations(root), await tree(root)], [{}, CARD]);
 });
 
 test('a location that changes after the summary stops the run', async (t) => {
   const { session, photos, outside } = await setup(t);
-  session.setLocation([photos.find((p) => p.name === 'GOOD')!.id], GATE);
+  session.setLocations([{ id: photos.find((p) => p.name === 'GOOD')!.id, edit: GATE }]);
   await session.previewPlan({ backup: true });
-  session.setLocation([photos.find((p) => p.name === 'GOOD')!.id], { removed: true });
+  session.setLocations([{ id: photos.find((p) => p.name === 'GOOD')!.id, edit: { removed: true } }]);
   assert.deepEqual([await session.runPlan({ backup: true }), await outside()], [{ status: 'changed' }, []]);
 });
 
 test('without a way to write locations nothing is copied and nothing deleted', async (t) => {
   const { root, session, mark, photos, outside } = await setup(t);
   mark('BAD', { reject: true });
-  session.setLocation([photos.find((p) => p.name === 'GOOD')!.id], GATE);
+  session.setLocations([{ id: photos.find((p) => p.name === 'GOOD')!.id, edit: GATE }]);
   await session.previewPlan(OPTIONS);
   const { result } = await session.runPlan(OPTIONS) as Outcome;
   assert.deepEqual([result.failed, result.deleted, await tree(root), await outside()], [[{ path: '', error: 'locationUnavailable' }], 0, CARD, []]);
@@ -302,4 +303,44 @@ test('capture data that an earlier version read is read once more, and kept when
   assert.deepEqual(store.getMetaCache()[keyOf('B')], { iso: 200 });
   const id = session.source!.photos.find((p) => p.name === 'B')!.id;
   assert.deepEqual((await session.getMeta(id))?.location, undefined);
+});
+
+test('the plan knows the location in the original: taking one out where there was none makes no copy outdated', async (t) => {
+  const { session, store, photos } = await setup(t);
+  await new Promise((resolve) => setTimeout(resolve, 20)); // the first round, which finds nothing
+  const good = photos.find((p) => p.name === 'GOOD')!;
+  await session.previewPlan({ backup: true });
+  await session.runPlan({ backup: true });
+  session.setLocations([{ id: good.id, edit: { removed: true } }]);
+  assert.equal((await session.previewPlan({ backup: true })).located.outdated, 1, 'unknown');
+  store.putMeta(good.key, { iso: 100, location: null });
+  assert.equal((await session.previewPlan({ backup: true })).located.outdated, 0);
+});
+
+test('locations of several photos: when one is none, nothing changes for any of them', async (t) => {
+  const { root, session, store, photos } = await setup(t);
+  assert.throws(() => session.setLocations([{ id: photos[0].id, edit: GATE }, { id: photos[1].id, edit: { latitude: 91, longitude: 0 } }]), /Not a location/);
+  assert.deepEqual([store.getLocations(root), session.source!.photos.map((p) => p.location)], [{}, [undefined, undefined]]);
+  assert.equal(session.setLocations([{ id: photos[0].id, edit: GATE }, { id: photos[1].id, edit: { removed: true } }]).length, 2);
+  assert.equal(Object.keys(store.getLocations(root)).length, 2);
+});
+
+test('what was written into a developed picture is remembered, and the original is read when a copy needs it', async (t) => {
+  const { root, userData, session, store } = await setup(t, { card: ['DSCF0001.HIF', 'DSCF0001.RAF'] });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const file = await writeFile(path.join(root, 'DSCF0001_velvia.HIF'), 'developed');
+  const { size, mtimeMs } = await fs.lstat(file);
+  const key = '52.516300,13.377700';
+  session.addDeveloped(session.source!.photos[0], { path: file, name: 'DSCF0001_velvia.HIF', ext: 'HIF', kind: 'image', size, mtimeMs, look: 'velvia', writtenLocation: key } as DevelopedRecord, 'original');
+  await store.flush();
+  session.store = createStore(userData);
+  const [photo] = (await session.scan(root)).photos;
+  assert.equal(photo.versions[0].writtenLocation, key);
+  session.metaReader.read = async () => ({ iso: 100, location: null });
+  const written: string[] = [];
+  session.metaReader.writeLocation = async (_file, edit) => { written.push(JSON.stringify(edit)); };
+  await session.previewPlan({ backup: true });
+  await session.runPlan({ backup: true });
+  assert.deepEqual(written, ['{"removed":true}'], 'the version only');
+  await session.store.flush();
 });

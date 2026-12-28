@@ -22,7 +22,7 @@ const KEEP_REJECTS_DAYS = 30;
 const DAY = /^\d{4}-\d\d-\d\d$/;
 
 /** A finished copy. `shiftMin` and `location` are only set if the correction really is in the copy. */
-export type CopiedJob = Job & { copySize: number };
+export type CopiedJob = Job & { copySize: number; /** Missing when the file existed before. */ copyMtimeMs?: number };
 
 export interface RunParams {
   /** The scanned source folder; nothing outside of it is ever deleted. */
@@ -169,9 +169,10 @@ async function copyAll(jobs: Job[], run: Run) {
 
 async function describeCopy(job: Job, outcome: 'copied' | 'existed', fsp: Fsp): Promise<CopiedJob> {
   const { shiftMin, location, ...rest } = job;
-  const copy = { ...rest, copySize: (await fsp.lstat(job.dst)).size };
+  const { size, mtimeMs } = await fsp.lstat(job.dst);
+  const copy = { ...rest, copySize: size };
   // A file that existed was found identical to the original, so it holds the uncorrected time and location.
-  return outcome === 'copied' ? { ...copy, ...(shiftMin && { shiftMin }), ...(location && { location }) } : copy;
+  return outcome === 'copied' ? { ...copy, copyMtimeMs: mtimeMs, ...(shiftMin && { shiftMin }), ...(location && { location }) } : copy;
 }
 
 /** Copies one file so that the final name only ever appears with complete, verified content. @param onBytes can stop the copy by throwing */
@@ -182,7 +183,8 @@ async function copyVerified(
   await fsp.mkdir(folder, { recursive: true });
   if (isInside(await fsp.realpath(root), await fsp.realpath(folder))) throw new Error(`Destination lies on the source: ${folder}`);
 
-  if (await unlessMissing(fsp.lstat(job.dst))) {
+  if (job.replaces) await checkReplaced(job, fsp);
+  else if (await unlessMissing(fsp.lstat(job.dst))) {
     if (await isSameFile(job.src, job.dst, fsp)) throw new Error(`The destination is the original itself: ${job.dst}`);
     const [source, existing] = [await hashFile(job.src, fsp), await hashFile(job.dst, fsp)];
     if (source !== existing) throw new Error(`A different file already exists: ${job.dst}`);
@@ -208,7 +210,10 @@ async function copyVerified(
     }
     if ((await hashFile(part, fsp)) !== expected) throw new Error('The copy differs from the original');
     if (isEdited(job)) await editCopy(part, job, fsp, shiftDates, writeLocation);
-    await publish(part, job.dst, fsp);
+    if (job.replaces) {
+      await checkReplaced(job, fsp); // editing a video can take minutes
+      await fsp.rename(part, job.dst);
+    } else await publish(part, job.dst, fsp);
   } catch (err) {
     // `part` was created by this very call: 'wx' refuses existing files.
     await fsp.unlink(part).catch(() => {});
@@ -219,6 +224,14 @@ async function copyVerified(
   if (job.dest === 'rejects') await listReject(job.dst, today, fsp);
   await syncFolder(folder, fsp);
   return 'copied';
+}
+
+/** An earlier copy is replaced only while it is still exactly the file this app wrote: what somebody changed or put there stays. */
+async function checkReplaced(job: Job, fsp: Fsp) {
+  const existing = await unlessMissing(fsp.lstat(job.dst));
+  if (!existing?.isFile() || existing.size !== job.replaces!.size || existing.mtimeMs !== job.replaces!.mtimeMs || (await isSameFile(job.src, job.dst, fsp))) {
+    throw new Error(`The earlier copy was changed or is gone: ${job.dst}`);
+  }
 }
 
 /** Changes the verified copy, never the original. Both functions check their own result. */

@@ -84,9 +84,10 @@ export interface VersionLite {
   place: DevelopPlace;
   /** Whether the backup has exactly this picture. Always false for pictures on this computer, which are never part of a run. */
   isBackedUp: boolean;
+  /** The edit of the location that is in this file, as editKey(); '' when none was written into it. */
+  writtenLocation: string;
 }
 
-/** A photo as the page sees it, see "Data shapes" in docs/ARCHITECTURE.md. */
 /** Why there is no map, place or name. `off`: the user has not agreed. `throttled`: asked too often, later again. `blocked`: the service refuses this app. */
 export type MapsProblem = 'off' | 'network' | 'throttled' | 'blocked' | 'notFound' | 'cancelled' | 'timeout' | 'failed';
 export type MapAnswer<Result> = (Result & { problem?: never }) | ({ [Key in keyof Result]?: never } & { problem: MapsProblem });
@@ -94,6 +95,7 @@ export type MapAnswer<Result> = (Result & { problem?: never }) | ({ [Key in keyo
 export type MapSlot = 'details' | 'picker';
 export interface FoundPlace { name: string; /** Address. */ detail: string; location: Location }
 
+/** A photo as the page sees it, see "Data shapes" in docs/ARCHITECTURE.md. */
 export interface PhotoLite {
   /** Position in the scan; only valid together with its number. */
   id: number;
@@ -190,7 +192,7 @@ export interface DragState {
 // ---- Plan and run ------------------------------------------------------------------------------------------------
 
 export type PlanOptionName =
-  'backup' | 'upload' | 'del' | 'delUnmarkedRaw' | 'keepRejects' | 'uploadVideos' | 'backupVideos' | 'uploadAsHeic' | 'uploadWithoutLocation';
+  'backup' | 'upload' | 'del' | 'delUnmarkedRaw' | 'keepRejects' | 'uploadVideos' | 'backupVideos' | 'uploadAsHeic' | 'uploadWithoutLocation' | 'refreshUploads';
 /** What the user ticked in the summary; missing means no. */
 export type PlanOptions = Partial<Record<PlanOptionName, boolean>>;
 
@@ -216,7 +218,13 @@ export interface PlanSummary extends Record<Dest, DestSummary> {
   /** Copies that this run corrects, and earlier ones made with another correction. */
   shifted: { photos: number; files: number; outdated: number };
   /** The same for changed and removed locations. Copies are `outdated` also when they have a location and should have none. */
-  located: { photos: number; files: number; outdated: number };
+  located: {
+    photos: number; files: number; outdated: number;
+    /** Uploaded before with another location, but the copy is still in the upload folder: `refreshUploads` replaces it. */
+    refreshable: number;
+    /** Of the outdated ones: those that have left the upload folder, so that only Google Photos can correct them. */
+    left: number;
+  };
   /** Photos that get a copy because they have developed pictures, although `keepRejects` is off. */
   keptDeveloped: number;
   warnings: PlanWarning[];

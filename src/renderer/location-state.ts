@@ -1,5 +1,5 @@
 // Where photos were taken, with what the photographer changed about it. Changes are kept by the app and written into copies.
-import { editKey, formatLocation, locationAfter, type Location, type LocationEdit } from '../core/location.mjs';
+import { editKey, formatLocation, isSameResult, locationAfter, type Location, type LocationEdit } from '../core/location.mjs';
 import { getLocale } from './i18n.js';
 import { emit, pushStep, refreshView, state, type PagePhoto } from './state.js';
 
@@ -24,10 +24,7 @@ export const canPasteTo = (photos: PagePhoto[]) => copied !== null && photos.som
 interface Change { id: number; edit: LocationEdit | null }
 
 async function write(changes: Change[]) {
-  for (const group of Map.groupBy(changes, ({ edit }) => editKey(edit)).values()) {
-    const { edit } = group[0]!;
-    for (const { id, location } of await window.ft.setLocation(group.map((change) => change.id), edit)) Object.assign(state.byId.get(id) || {}, { location });
-  }
+  for (const { id, location } of await window.ft.setLocations(changes)) Object.assign(state.byId.get(id) || {}, { location });
   refreshView();
   emit('shifts'); // for the views it is the same as a corrected time: something about the photos themselves
 }
@@ -42,8 +39,15 @@ export async function changeLocations(photos: PagePhoto[], editOf: (photo: PageP
   return after.length;
 }
 
-/** Nothing has to be removed from a file that says nothing, so an edit is just forgotten. */
-export function removalFor(photo: PagePhoto): LocationEdit | null {
-  const meta = state.meta.get(photo.id);
-  return meta?.location === null && !meta.place ? null : { removed: true };
+/** Always noted, also when the file of the camera has none: a picture developed meanwhile, or a copy, can have the one set before. */
+export const removalFor = (): LocationEdit => ({ removed: true });
+
+/** Where a developed picture still contains a location that is not the one of the photo any more. The file stays; its copies get the current one. */
+export function outdatedVersions(photo: PagePhoto) {
+  const original = state.meta.get(photo.id)?.location;
+  const isOutdated = ({ writtenLocation }: PagePhoto['versions'][number]) => {
+    const isWithout = writtenLocation === 'none' || (!writtenLocation && !original);
+    return !isWithout && !isSameResult(writtenLocation, editKey(photo.location), original);
+  };
+  return { original: photo.versions.some((v) => v.place === 'original' && isOutdated(v)), folder: photo.versions.some((v) => v.place === 'folder' && isOutdated(v)) };
 }

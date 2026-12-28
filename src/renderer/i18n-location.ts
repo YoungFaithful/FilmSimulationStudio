@@ -11,6 +11,7 @@ export const de: typeof en = {
   locationPlace: 'Ort', locationCoordinates: 'Koordinaten',
   locationSet: 'Festlegen…', locationChange: 'Ändern…', locationCopy: 'Kopieren', locationPaste: 'Einsetzen', locationRemove: 'Entfernen', locationReset: 'Zurücksetzen',
   locationResetHint: 'Zurück zum Ort in der Datei', locationCopyHint: 'Ort dieses Fotos merken, um ihn bei anderen einzusetzen', locationPasteHint: 'Kopierten Ort einsetzen', locationPasteShort: 'Ort einsetzen', locationPasteTo: (count) => `Ort bei ${photos(count)} einsetzen`, locationRemoveHint: 'Die Kopien erhalten keinen Ort',
+  locationOldBeside: 'Das entwickelte Bild auf der Karte enthält noch den früheren Ort. Kopien erhalten den aktuellen Stand.', locationOldInFolder: 'Das entwickelte Bild im Ordner auf diesem Computer enthält noch den früheren Ort. Kopien aus dieser App erhalten den aktuellen Stand.',
   locationAt: (where: string) => `Ort: ${where}`,
   // Messages
   locationSetDone: (count) => `Ort festgelegt · ${photos(count)}`, locationRemoveDone: (count) => `Ort entfernt · ${photos(count)}`, locationResetDone: (count) => `Ort zurückgesetzt · ${photos(count)}`,
@@ -43,6 +44,9 @@ export const de: typeof en = {
   uploadWithoutLocation: 'Ohne Aufnahmeort',
   locationSummary: (count) => `Aufnahmeort bei ${photos(count)} geändert oder entfernt. Die Kopien erhalten das.`,
   locationOutdated: (count) => `${count} schon früher erstellte ${count === 1 ? 'Kopie behält ihren' : 'Kopien behalten ihren'} bisherigen Aufnahmeort.`,
+  refreshUploads: (count) => `${count === 1 ? 'Die frühere Kopie' : `${count} frühere Kopien`} im Upload-Ordner mit dem aktuellen Stand ersetzen`,
+  refreshUploadsHint: 'Nur Kopien, die seit dem Kopieren unverändert sind. Schon hochgeladene Bilder in Google Fotos ändern sich dadurch nicht.',
+  locationLeft: (count) => `${count === 1 ? 'Ein Bild davon liegt' : `${count} Bilder davon liegen`} nicht mehr im Upload-Ordner. ${count === 1 ? 'Wurde es' : 'Wurden sie'} schon hochgeladen, ${count === 1 ? 'behält es' : 'behalten sie'} den früheren Ort und ${count === 1 ? 'muss' : 'müssen'} in Google Fotos selbst korrigiert werden.`,
   keptLocationText: 'Das Bild ist fertig, aber der geänderte Aufnahmeort ließ sich nicht hineinschreiben. Ohne die Änderung gespeichert, behält es den Ort des Originals, falls es einen hat.',
 };
 
@@ -51,6 +55,7 @@ export const en = {
   locationPlace: 'Place', locationCoordinates: 'Coordinates',
   locationSet: 'Set…', locationChange: 'Change…', locationCopy: 'Copy', locationPaste: 'Paste', locationRemove: 'Remove', locationReset: 'Reset',
   locationResetHint: 'Back to the location in the file', locationCopyHint: 'Remember the location of this photo to paste it to others', locationPasteHint: 'Use the copied location', locationPasteShort: 'Paste location', locationPasteTo: (count: number) => `Paste location to ${photosEn(count)}`, locationRemoveHint: 'The copies get no location',
+  locationOldBeside: 'The developed picture on the card still contains the earlier location. Copies get the current one.', locationOldInFolder: 'The developed picture in the folder on this computer still contains the earlier location. Copies from this app get the current one.',
   locationAt: (where: string) => `Location: ${where}`,
   locationSetDone: (count: number) => `Location set · ${photosEn(count)}`, locationRemoveDone: (count: number) => `Location removed · ${photosEn(count)}`, locationResetDone: (count: number) => `Location reset · ${photosEn(count)}`,
   locationCopied: 'Location copied', locationFailed: 'The location could not be changed.', undoFailed: 'That could not be undone or repeated.',
@@ -78,5 +83,8 @@ export const en = {
   uploadWithoutLocation: 'Without location',
   locationSummary: (count: number) => `Location changed or removed for ${photosEn(count)}. The copies get that.`,
   locationOutdated: (count: number) => `${count} ${count === 1 ? 'copy' : 'copies'} made earlier ${count === 1 ? 'keeps its' : 'keep their'} previous location.`,
+  refreshUploads: (count: number) => `Replace ${count === 1 ? 'the earlier copy' : `${count} earlier copies`} in the upload folder with the current state`,
+  refreshUploadsHint: 'Only copies that were not changed since they were made. Pictures already uploaded to Google Photos do not change.',
+  locationLeft: (count: number) => `${count === 1 ? 'One of these pictures is' : `${count} of these pictures are`} no longer in the upload folder. If already uploaded, ${count === 1 ? 'it keeps its' : 'they keep their'} earlier location and must be corrected in Google Photos itself.`,
   keptLocationText: 'The picture is finished, but the changed location could not be written into it. Saved without the change, it keeps the location of the original, if that has one.',
 };
