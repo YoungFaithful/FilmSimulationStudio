@@ -97,6 +97,7 @@ the packaged app use `out/`; nothing in there is edited or committed.
 | `heif.ts` | Find the JPEG thumbnail items embedded in Fujifilm HIF files and return their bytes + rotation |
 | `raf.ts` | Read the RAF header and return the embedded JPEG preview bytes |
 | `meta.ts` | Capture data via ExifTool (`exiftool-vendored`): time, lens, exposure, film simulation, rating, location; corrects times and writes locations in copies |
+| `finder-marks.ts` | Whether somebody gave a file tags, a comment or a label in the Finder (macOS, through `xattr`) |
 | `fuji.ts` | Pure mapping from raw MakerNote values to display names (film simulation etc.) |
 | `store.ts` | Small JSON stores in the user-data folder (settings, marks, history, versions, leftovers), atomic writes |
 | `legacy.ts` | Names of version 0.1.0 and the one-time carry-over of its stores |
@@ -191,7 +192,8 @@ place name in a file is shown only while its location is not edited.
 
 **Developed pictures and an older location.** A picture developed earlier can contain a location that was changed, removed or reset since. It is
 never rewritten. Its copies therefore never rely on what is in it: `editForCopy()` gives every one the location of today, without an edit that of the
-original, and none when the original cannot be read. `versions.json` and `developed.json` record as `writtenLocation` what was
+original. When the original cannot be read, a picture into which nothing was written is copied as it is; one with a written location gets none in its
+copies, and `summary.located.lost` counts these. `versions.json` and `developed.json` record as `writtenLocation` what was
 written into each picture (as `editKey()`, `''` for nothing, missing up to 0.4.0, when nothing was). With that the info panel says when a
 picture on the card or in the folder still has an earlier location.
 
@@ -224,7 +226,7 @@ plus the folders from settings (`backupDir`, `uploadDir`, `rejectsDir`).
   a run ends. `transfer.ts` never uses them: it compares again.
 - **Copies made earlier.** Correcting the time changes the content of a file, so comparing would not recognise such a
   copy and create a ` (2)`. The store therefore records every finished copy (`copies.json`: destination, key and
-  source file name -> path, size and time of the original, size of the copy, shift). Records of 0.2.0 have no time of the
+  source file name -> path, size and time of the original, size, time and SHA-256 of the copy, shift). Records of 0.2.0 have no time of the
   original; they are never taken for a version. The plan consults this first: if it is about exactly this original and the
   recorded file is still inside the destination folder with its recorded size, it is already there, whatever day
   folder the photo belongs to now. Only without a valid record the name and content rule applies. If `copies.json` is
@@ -238,9 +240,13 @@ plus the folders from settings (`backupDir`, `uploadDir`, `rejectsDir`).
   already there is left alone and counts as `outdated` when it should have another location.
 - **Uploaded before with another location.** Every file of a kept photo that was uploaded is compared too, also when a developed picture took its
   place since. It counts as `outdated`, and as `left` when it is no longer in the upload folder: then only Google Photos can correct it.
-  While the copy is still there exactly as this app wrote it (`mtimeMs` and size in its record), it is `refreshable`, and with the option `refreshUploads`
-  (never remembered) a new copy takes its place. `Job.replaces` is checked again before the copy and right before the rename. What was changed,
-  or was in the folder before, has no such record and is never replaced. What is deleted from the card does not depend on any of this.
+  While the copy is still there with the size and `mtimeMs` of its record, it is `refreshable`, and with the option `refreshUploads`
+  (never remembered) a new copy takes its place. Size and time prove nothing, so with that option the plan also compares the `hash` (SHA-256 of the
+  finished copy) and looks for tags and comments (`finder-marks.ts`), and `transfer.ts` does both again before the copy and right before the
+  rename (`Job.replaces`). What was changed or tagged, was in the folder before, or was copied by 0.4.0 or older (no hash) is never replaced.
+- **A crash between replacing a copy and noting it** leaves an old record. When the copy is not as recorded, `saysLocation()` reads it; if it
+  says exactly the wanted location, it does not count as outdated and `Plan.repairs` puts the record right. The new record has no time and no hash:
+  nobody can tell whether the file is ours, so it is never replaced. What is deleted from the card does not depend on any of this.
 - The plan reports, per destination: file count by kind, bytes to copy, files skipped, free space on the target.
 - `summary.warnings` holds codes that the renderer translates. `noFolder:<dest>` (none chosen, or drive not
   connected) and `insideSource:<dest>` are also in `plan.blocked`; `runPlan` refuses a blocked plan and neither
@@ -269,7 +275,8 @@ checking use it. Latitude and longitude are written with their hemispheres to EX
 everything else is gone, the block of the camera included), an altitude only when the edit has one. The old altitude and the names of place, city, state and country go
 with the old location; the time of the GPS fix stays in pictures. Removing takes everything. A file that says the right thing already is
 not rewritten. Then all of it is read back: the wanted location is the only one in every group and every copy of a tag (or nothing is left, also in
-embedded pictures), all dates are the same, and the hash of the picture data is unchanged. What ExifTool cannot take out therefore makes the copy fail. The rest is as for the time: failure is a failed job, so nothing is deleted, and without the function
+embedded pictures), all dates are the same, and the hash of the picture data is unchanged. What ExifTool cannot take out therefore makes the copy fail. So does a video with timed data when its location is to be removed
+(`locationInVideo`): ExifTool only warns that `ExtractEmbedded` may find more, and cannot remove it. Such tracks are not read, because that means reading the whole video. The rest is as for the time: failure is a failed job, so nothing is deleted, and without the function
 the run fails with `locationUnavailable` before anything is copied.
 
 Deletion runs only when `del` was confirmed **and** every copy job of the run succeeded. Each file is re-checked
@@ -513,12 +520,12 @@ readRafPreview(path)                     // -> Promise<Buffer | null>   the embe
 
 // meta.ts
 createMetaReader()                       // -> { read(photo): Promise<Meta>, readMany(photos): Promise<Meta[]>,
-                                         //      shiftDates(path, minutes): Promise<void>, writeLocation(path, edit): Promise<void>, close(): Promise<void> }
+                                         //      shiftDates(path, minutes): Promise<void>, writeLocation(path, edit): Promise<void>, saysLocation(path, edit): Promise<bool>, close(): Promise<void> }
 
 // store.ts
 createStore(dir)                         // -> { getSettings(), setSettings(patch), getMarks(root), setMarks(root, [{key, mark}]),
                                          //      getHistory(), addHistory(dest, key, fileNames),
-                                         //      addCopy(job) /* history + record */, getCopies(), getShifts(root),
+                                         //      addCopy(job) /* history + record */, repairCopy(repair) /* from Plan.repairs */, getCopies(), getShifts(root),
                                          //      getDeveloped(key) /* [{ path, size, mtimeMs, look }] */, addDeveloped(key, file),
                                          //      addVersion(raw, file), isOwnVersion(file, raw), journal /* { begin(entry), end(entry) } */, getLeftovers(),
                                          //      copyOf(dest, key, name),
@@ -528,11 +535,11 @@ createStore(dir)                         // -> { getSettings(), setSettings(patc
                                          //    history shape: { upload: { [key]: [fileName] }, backup: {...} }
 
 // plan.ts
-buildPlan({ root, photos, marks, history, copies, shifts, locations, originalLocation, settings, options, isRawWanted, hashes /* Map, reused between plans */ })
+buildPlan({ root, photos, marks, history, copies, shifts, locations, originalLocation, saysLocation, settings, options, isRawWanted, hashes /* Map, reused between plans */ })
                                          // -> Promise<Plan>  { jobs: [{ dest: 'backup'|'upload'|'rejects', key, src, name, dst, size, mtimeMs, kind, verifyOnly?,
                                          //                              shiftMin?, correctedTime?, location?, replaces? }],
                                          //                     deletes: [{ key, path, size, mtimeMs, reason: 'reject'|'unmarkedRaw', needsCopy }],
-                                         //                     blocked: [code],
+                                         //                     blocked: [code], repairs: [{ dest, key, name, was, now }],
                                          //                     summary: { backup, upload, rejects: { files, images, raws, videos, bytes, skipped, freeBytes, dir },
                                          //                                del: { photos, files, bytes }, shifted: { photos, files, outdated }, located: { … }, keptDeveloped, warnings: [string] } }
 // transfer.ts

@@ -1,14 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 – 2026-12-28
+
+You can see, set, change and remove where a photo was taken. It is written only into the copies; the card is never touched.
 
 New:
 
 - **Where a photo was taken.** The capture data of a photo show its location. You can set, change, copy, paste and remove it for one photo or a selection: under "Info", with the right mouse button or in the menu "Photo > Location". While a location is copied, the bar offers "Paste location to 3 photos" for a selection. Type or paste coordinates or a link from Google Maps, Apple Maps or OpenStreetMap. The card is never changed; the location is written into the copies for backup, upload and dragging, and into newly developed pictures.
-- **Map and place search from OpenStreetMap** (off until you agree, on all systems): search for a place or click on the map. The app says beforehand what is sent, and you can switch it off in the settings. While the map is on, the app also fetches a small settings file of this project from GitHub, at most once a day, with which a map service can be switched off or changed without an update.
+- **Map and place search from OpenStreetMap** (off until you agree, on all systems): search for a place or click on the map. The app says beforehand what is sent: the piece of the map you look at and the words you search for, never photos, file names or capture times. You can switch it off in the settings. While the map is on, the app also fetches a small settings file of this project from GitHub (`map-services.json`), at most once a day, with which a map service can be switched off or changed without an update.
 - **Show place names** next to photos: a switch of its own in the settings, off at first, because it sends the position of the photo, rounded to about 100 m. The names are only shown, not written into photos.
-- **Without location:** an option in the explanation of the drag field and for the upload folder removes the location from the copies you share.
-- **Pictures developed or uploaded before** you changed or removed a location: copies of developed pictures always get the current one, and the summary says which earlier uploads still have the old one. Copies that are still unchanged in the upload folder can be replaced there; what is already in Google Photos has to be corrected in Google Photos.
+- **Without location:** an option in the explanation of the drag field and for the upload folder removes the location from the copies you share. A video with data recorded while filming, which can hold a GPS track, cannot be cleaned: it counts as failed and is not handed out.
+- **Pictures developed or uploaded before** you changed or removed a location: copies of developed pictures always get the current one, and the summary says which earlier uploads still have the old one. Copies that are still exactly as the app wrote them can be replaced in the upload folder, checked by their SHA-256 right before; copies made with 0.4.0 or earlier, and copies with tags or comments from the Finder, are left alone; what is already in Google Photos has to be corrected in Google Photos.
 - A small pin marks photos with a location. "View > Only photos without location" shows the others.
 
 Changed:
@@ -17,6 +19,13 @@ Changed:
 - The bar in the single photo says what it is about: "Drag out this photo", "Back up and clear card…".
 - The capture data of photos you opened with an earlier version are read once more, to find their location.
 - If a location cannot be written into a copy, that copy counts as failed and nothing is deleted, as with a corrected capture time.
+
+Limits:
+
+- GPS tracks inside videos are neither read nor removed.
+- Originals and developed pictures on the card can still contain a location you changed or removed. That matters if you switch on "Drag originals directly" or copy files from the card yourself.
+- Short map links (`maps.app.goo.gl`) are not opened. Paste the long address instead.
+- Not tried with a real card, with real videos or with Google Photos yet.
 
 ## 0.4.0 – 2026-12-28
 
