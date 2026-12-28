@@ -1,7 +1,8 @@
 import type { CommandName, MenuEntry } from '../shared/ipc.js';
 import type { FlowStep, Source } from '../shared/types.js';
 import { commandButton, initActionBar, PHOTO_MENU } from './actionbar.js';
-import { about, defineCommands, popupMenu, run, runFromMenu, syncMenu, type Command } from './commands.js';
+import { about, defineCommands, isTyping, popupMenu, run, runFromMenu, syncMenu, type Command } from './commands.js';
+import { decided, hasExtraRaw, isTakenBack, type Decision } from './decision.js';
 import { developKey, developKeyUp, initDevelop, labPhotos, labZoom, labZoomFull, showSafety } from './develop.js';
 import { h, icon, type IconName } from './dom.js';
 import { initTray, openShare, type ToastAction } from './drag-tray.js';
@@ -15,7 +16,7 @@ import { closeLibrary, initLibrary, runExport, runImport } from './library.js';
 import { initLoupe, isInfoOpen, leaveZoom, toggleInfo, toggleZoom, zoomKey } from './loupe.js';
 import { askFlow, firstRun, openSettings } from './setup.js';
 import {
-  addMeta, canRedo, canUndo, changeMarks, clearSelection, clearSource, clickedPhotos, emit, faceOf, FILTERS, hasStep, keyPhotos, markOf, on, redo, selectAll, setCurrent, setFilter, setMode,
+  addMeta, canRedo, canUndo, changeMarks, clearSelection, clearSource, clickedPhotos, emit, faceOf, FILTERS, hasStep, hintDone, keyPhotos, markOf, on, redo, selectAll, setCurrent, setFilter, setMode,
   setSource, startRange, state, step, targetPhotos, toggleSelected, undo, updateVersions, type FilterName, type Mode, type PagePhoto,
 } from './state.js';
 import { initTimeShift, openTimeShift } from './timeshift.js';
@@ -27,7 +28,7 @@ import { renderWelcome } from './welcome.js';
 
 const { ft } = window;
 const FILTER_LABELS = {
-  all: 'filterAll', open: 'filterOpen', rejected: 'filterRejected', raw: 'filterRaw', developed: 'filterDeveloped', video: 'filterVideo', new: 'filterNew',
+  all: 'filterAll', rejected: 'filterRejected', raw: 'filterRaw', developed: 'filterDeveloped', video: 'filterVideo', new: 'filterNew',
 } as const;
 const LAB_MENU: MenuEntry[] = [
   'developPhoto', 'developSelection', '-', 'copyLook', 'pasteLook', 'saveLook', 'resetLook', '-', 'toggleSelect', 'selectAll', 'selectNone', '-', 'recipes', 'before', 'reveal',
@@ -206,46 +207,20 @@ function announce(photos: PagePhoto[], label: string, kind: string, isChanged: b
   else toast(text, kind);
 }
 
-function decide(name: 'keep' | 'reject') {
-  const photos = targets();
-  const isSelection = state.mode === 'grid' && !state.menuPhotos && state.selection.size > 0;
-  const before = state.current;
-  const other = name === 'reject' ? 'keep' : 'reject';
-  const isChanged = changeMarks(photos, (mark) => {
-    delete mark[other];
-    return { ...mark, [name]: true };
-  });
-  announce(photos, t(name === 'reject' ? 'rejected' : 'kept'), name, isChanged);
-  if (isSelection) clearSelection(); // done with these, the next ones can be ticked
-  else if (photos.length === 1 && photos[0] === before && state.current === before) step(1);
-}
-
-/** Takes one mark off again. Unlike deciding, it stays where it is: the photographer is still thinking. */
-function unmark(name: 'keep' | 'reject') {
-  const photos = targets();
-  announce(photos, t('cleared'), '', changeMarks(photos, (mark) => {
-    delete mark[name];
-    return mark;
-  }));
-}
-
-function clearMarks() {
-  const photos = targets();
-  announce(photos, t('cleared'), '', changeMarks(photos, () => ({})));
-}
-
-function toggleRaw() {
+/** The same action again takes it back. Nothing is deleted here: marks only count once "Back up and clear" is confirmed. */
+function decide(decision: 'dropped' | 'raw') {
   const all = targets();
-  const photos = all.filter((p) => p.raw && p.image);
+  const photos = decision === 'raw' ? all.filter(hasExtraRaw) : all;
   if (!photos.length) return toast(t(all[0]!.raw ? 'rawAnyway' : 'noRaw'));
-  const enable = !photos.every((p) => markOf(p).raw);
-  const isChanged = changeMarks(photos, (mark) => {
-    if (enable) mark.raw = true;
-    else delete mark.raw;
-    return mark;
-  });
-  announce(photos, t(enable ? 'rawTaken' : 'rawOff'), enable ? 'raw' : '', isChanged);
+  const isSelection = state.mode === 'grid' && !state.menuPhotos && state.selection.size > 0;
+  const isBack = isDecided(photos, decision);
+  const isChanged = changeMarks(photos, (mark) => decided(mark, decision, isBack));
+  hintDone('marks');
+  const label = t(decision === 'dropped' ? (isBack ? 'undropped' : 'droppedNote') : isBack ? 'rawOff' : 'rawKept');
+  announce(photos, label, isBack ? '' : decision === 'dropped' ? 'reject' : 'raw', isChanged);
+  if (isSelection) clearSelection(); // done with these; otherwise the next mark would mean them again
 }
+const isDecided = (photos: PagePhoto[], decision: Decision) => isTakenBack(photos.map(markOf), decision);
 
 async function replayStep(action: () => Promise<boolean>, done: 'undone' | 'redone') {
   try {
@@ -291,10 +266,8 @@ function initCommands() {
     selectAll: { when: () => listed().length > 0, run: () => selectAll(listed()) },
     selectNone: { when: () => state.selection.size > 0, run: clearSelection },
     toggleSelect: { when: () => listed().length > 0 && Boolean(state.menuPhotos?.[0] || state.current), run: () => toggleSelected((state.menuPhotos?.[0] || state.current)!) },
-    keep: { when: hasTarget, run: () => decide('keep') },
-    reject: { when: hasTarget, run: () => decide('reject') },
-    clearMarks: { when: () => hasTarget() && targets().some((p) => Object.keys(markOf(p)).length), run: clearMarks },
-    takeRaw: { when: () => hasTarget() && targets().some((p) => p.raw), run: toggleRaw },
+    drop: { when: hasTarget, isOn: () => hasTarget() && isDecided(targets(), 'dropped'), run: () => decide('dropped') },
+    keepRaw: { when: hasTarget, isOn: () => hasTarget() && isDecided(targets().filter(hasExtraRaw), 'raw'), run: () => decide('raw') },
     shift: { when: hasTarget, run: () => openTimeShift() },
     reveal: { when: () => listed().length > 0 && targets().length > 0, run: revealTarget },
     areaSelect: { isOn: () => !inLab(), run: toSelect },
@@ -352,14 +325,15 @@ const KEYS: Record<string, (event: KeyboardEvent) => unknown> = {
 };
 const COMMAND_KEYS: Record<string, CommandName> = {
   Home: 'newest', End: 'oldest', s: 'toggleSelect', t: 'shift', d: 'develop', l: 'library', i: 'info',
-  x: 'reject', Delete: 'reject', Backspace: 'reject', p: 'keep', u: 'clearMarks', f: 'takeRaw',
+  Backspace: 'drop', Delete: 'drop', r: 'keepRaw',
+  x: 'drop', f: 'keepRaw', // the keys until 0.3.0
 };
 const LAB_KEYS: Record<string, CommandName> = { ArrowLeft: 'previous', ArrowRight: 'next', s: 'toggleSelect', l: 'library', r: 'recipes', z: 'zoomFull' };
 /** Single keys of a step the user has hidden do nothing. The menu still has these commands. */
-const COMMAND_STEPS: Partial<Record<CommandName, FlowStep>> = { reject: 'cull', keep: 'cull', clearMarks: 'cull', takeRaw: 'cull', develop: 'develop', library: 'develop' };
+const COMMAND_STEPS: Partial<Record<CommandName, FlowStep>> = { drop: 'cull', keepRaw: 'cull', develop: 'develop', library: 'develop' };
 const isHidden = (name: CommandName) => !inLab() && Boolean(COMMAND_STEPS[name]) && !hasStep(COMMAND_STEPS[name]!);
 /** Keys that are about keyPhotos(). */
-const ABOUT_CURRENT: CommandName[] = ['reject', 'keep', 'clearMarks', 'takeRaw'];
+const ABOUT_CURRENT: CommandName[] = ['drop', 'keepRaw'];
 
 function runKey(name: CommandName) {
   if (isHidden(name)) return;
@@ -368,14 +342,14 @@ function runKey(name: CommandName) {
 }
 
 /** Holding one of these down must not run through the card. */
-const ONCE: CommandName[] = ['reject', 'keep', 'clearMarks', 'takeRaw', 'toggleSelect', 'recipes'];
+const ONCE: CommandName[] = ['drop', 'keepRaw', 'toggleSelect', 'recipes'];
 
 function onKey(event: KeyboardEvent) {
   if (document.querySelector('dialog[open]')) {
     if (event.key === '?' && document.querySelector('dialog.help[open]')) toggleHelp();
     return;
   }
-  if (isBusy() || event.metaKey || event.ctrlKey || event.altKey) return; // those are in the menu
+  if (isBusy() || isTyping() || event.metaKey || event.ctrlKey || event.altKey) return; // those are in the menu
   if ((event.key === 'Enter' || event.key === ' ') && (event.target as Element).closest?.('button, [role="button"], input, select, summary')) return; // it is about that
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
   if (key === '?') return toggleHelp();
@@ -447,7 +421,7 @@ async function start() {
     if (count) toast(minutes ? t('shiftDone', count, formatShift(minutes)) : t('shiftCleared'), '', UNDO_MS, { label: t('kUndo'), run: () => run('undo') });
   }, () => toast(t('shiftFailed')));
   initFinish(({ ejected }) => (ejected ? showWelcome() : openSource(state.source!.root)));
-  const drawActionBar = initActionBar(unmark);
+  const drawActionBar = initActionBar();
   for (const event of ['photos', 'view', 'marks', 'versions', 'settings'] as const) on(event, drawToolbar);
   for (const event of ['photos', 'mode', 'settings'] as const) on(event, drawAppBar);
   for (const event of ['photos', 'mode', 'selection', 'current'] as const) on(event, syncMenu);

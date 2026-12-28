@@ -5,7 +5,7 @@ import type { DevelopPlace, Flow, FlowStep, Hint, LabGroup, PlanOptions, Setting
 const FLOW_STEPS: FlowStep[] = ['cull', 'develop', 'share', 'backup'];
 const DEVELOP_PLACES: DevelopPlace[] = ['folder', 'original'];
 const LAB_GROUPS: LabGroup[] = ['gFilm', 'gLight', 'gColour', 'gDetail', 'gOutput'];
-const HINTS: Hint[] = ['select', 'batch'];
+const HINTS: Hint[] = ['select', 'marks', 'batch'];
 /** Whether it is a list of nothing but these names. */
 const isListOf = (names: readonly string[], value: unknown) => Array.isArray(value) && value.every((name) => names.includes(name));
 /** Settings of earlier versions that mean nothing any more: the hand-off to X RAW Studio, until 0.2.0. */

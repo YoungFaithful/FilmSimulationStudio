@@ -213,7 +213,7 @@ class Session {
     this.confirmedPreview = null;
     const plan = await this.#plan(options);
     if (number === this.previewNumber) this.confirmedPreview = fingerprint(plan);
-    return { ...plan.summary, blocked: plan.blocked.length > 0 };
+    return { ...plan.summary, blocked: plan.blocked.length > 0, unmarkedRaws: plan.deletes.filter((d) => d.reason === 'unmarkedRaw').length };
   }
 
   /** Runs exactly what the summary showed. Anything that deletes needs the native confirmation first. */

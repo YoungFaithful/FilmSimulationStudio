@@ -8,10 +8,11 @@ import { hotkey } from './format.js';
 import { t } from './i18n.js';
 import { photoLine } from './loupe.js';
 import { hintDone, markOf, needsHint, on, selectedPhotos, state, type PagePhoto } from './state.js';
-import { allMarked, barContent } from './visible.js';
+import { hasExtraRaw, isTakenBack } from './decision.js';
+import { barContent } from './visible.js';
 
 export const PHOTO_MENU: MenuEntry[] = [
-  'single', 'toggleSelect', '-', 'keep', 'reject', 'clearMarks', 'takeRaw', '-', 'develop', 'pasteLook', '-', 'shift', 'reveal', '-', 'selectAll', 'selectNone',
+  'single', 'toggleSelect', '-', 'drop', 'keepRaw', '-', 'develop', 'pasteLook', '-', 'shift', 'reveal', '-', 'selectAll', 'selectNone',
 ];
 
 export interface CommandButton extends HTMLButtonElement { action: CommandName }
@@ -23,32 +24,21 @@ export function commandButton(name: CommandName, tag: '' | `.${string}`, content
   return button;
 }
 
-/** @param unmark takes one mark off again: what a click on a pressed button does */
-export function initActionBar(unmark: (name: 'keep' | 'reject') => void) {
+export function initActionBar() {
   const bar = document.getElementById('actionbar')!;
   const count = h('strong.selected-count');
   const hint = h('span.dim.select-hint', null, t('selectHint'));
   const all = commandButton('selectAll', '.quiet', t('selectAll'), t('selectAll'), '⌘A');
   const none = commandButton('selectNone', '.quiet', t('selectNone'), t('selectNone'), 'Esc');
-  /** One decision with two answers. A second click on the same answer takes it back. */
-  const answer = (name: 'keep' | 'reject', label: string, title: string, key: string) => {
-    const button = commandButton(name, `.mark-${name}`, [icon(name), label], title, key);
-    button.addEventListener('click', (event) => {
-      if (button.ariaPressed !== 'true') return;
-      event.stopImmediatePropagation();
-      unmark(name);
-    }, { capture: true });
-    return button;
-  };
-  const reject = answer('reject', t('doReject'), t('kReject'), 'X');
-  const keep = answer('keep', t('doKeep'), t('kKeep'), 'P');
-  const decide = h('div.segments.decide', { role: 'group', aria: t('decision') }, reject, keep);
-  const raw = commandButton('takeRaw', '.mark-raw', [icon('disk'), h('span.short', null, 'RAW'), h('span.long', null, t('doTakeRaw'))], t('takeRawHint'), 'F');
+  // One decision: kept unless one of these is pressed. The keys are about the photo with the frame, so they are only named there.
+  const key = (name: string) => h('kbd', { ariaHidden: 'true' }, hotkey(name));
+  const drop = commandButton('drop', '.mark-drop', [icon('reject'), t('drop'), key('⌫')], t('dropHint'));
+  const raw = commandButton('keepRaw', '.mark-raw', [icon('disk'), t('keepRaw'), key('R')], t('keepRawHint'));
   const tray = createTray(() => (state.selection.size ? selectedPhotos() : [state.current].filter(Boolean) as PagePhoto[]), () => state.selection.size > 0);
   const finish = commandButton('finish', '.primary', t('finish'), t('finishHint'), '⌘↩');
   const develop = commandButton('develop', '.primary', h('span'), t('developKey'), 'D');
-  const buttons = [all, none, reject, keep, raw, finish, develop];
-  bar.append(h('div.ab-select', null, count, none, all, hint, photoLine), h('div.ab-next', null, decide, raw, tray.element, finish, develop));
+  const buttons = [all, none, drop, raw, finish, develop];
+  bar.append(h('div.ab-select', null, count, none, all, hint, photoLine), h('div.ab-next', null, drop, raw, tray.element, finish, develop));
 
   function draw() {
     const isSingle = state.mode === 'loupe';
@@ -57,24 +47,27 @@ export function initActionBar(unmark: (name: 'keep' | 'reject') => void) {
     const selected = state.selection.size;
     if (selected) hintDone('select');
     const about = isSingle ? [state.current].filter(Boolean) as PagePhoto[] : selectedPhotos();
-    const { actions } = barContent(about, state.settings.flow);
+    const { actions } = barContent(about, state.settings.flow, isSingle && state.photos.some(hasExtraRaw));
     count.textContent = selected ? t('selected', selected) : '';
     count.hidden = none.hidden = isSingle || !selected;
     all.hidden = isSingle || selected > 0;
     hint.hidden = isSingle || selected > 0 || !needsHint('select');
     photoLine.hidden = !isSingle;
-    decide.hidden = !actions.includes('decide');
-    raw.hidden = !actions.includes('takeRaw');
+    bar.classList.toggle('is-single', isSingle);
+    drop.hidden = !actions.includes('drop');
+    raw.hidden = !actions.includes('keepRaw');
     tray.element.hidden = !actions.includes('drag');
     finish.hidden = !actions.includes('finish');
     develop.hidden = !actions.includes('develop');
-    const marks = about.map(markOf);
-    reject.ariaPressed = String(allMarked(marks, 'reject'));
-    keep.ariaPressed = String(allMarked(marks, 'keep'));
-    raw.ariaPressed = String(allMarked(about.filter((p) => p.raw && p.image).map(markOf), 'raw'));
+    const raws = about.filter(hasExtraRaw);
+    drop.ariaPressed = String(isTakenBack(about.map(markOf), 'dropped'));
+    raw.ariaPressed = String(isTakenBack(raws.map(markOf), 'raw'));
     tray.update();
     develop.lastChild!.textContent = about.length > 1 ? t('developThese', about.length) : t('developThis');
     for (const button of buttons) button.disabled = !isPossible(button.action);
+    raw.disabled ||= !raws.length;
+    raw.title = raws.length ? `${t('keepRawHint')} (R)` : about[0] ? t(about[0].raw ? 'rawAnyway' : 'noRaw') : '';
+    drop.title = `${t('dropHint')} (${hotkey('⌫')})`;
     syncMenu();
   }
   for (const event of ['photos', 'view', 'marks', 'selection', 'current', 'mode', 'versions', 'settings'] as const) on(event, draw);

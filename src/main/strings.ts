@@ -35,10 +35,10 @@ const STRINGS: Record<'en' | 'de', Strings> = {
     deleteTitle: (files) => `Permanently delete ${files} ${files === 1 ? 'file' : 'files'} from the source?`,
     deleteDetail: ({ photos, size, source, copies, kept, developed, raws }) =>
       `${photos} ${photos === 1 ? 'photo' : 'photos'}, ${size}, from “${source}”.\n\n` +
-      (raws ? `This includes ${raws === 1 ? '1 RAW file of a photo' : `${raws} RAW files of photos`} you are keeping. ` : '') +
+      (raws ? `This includes ${raws === 1 ? '1 RAW file of a photo' : `${raws} RAW files of photos`} not marked “Keep RAW”. The pictures themselves stay. ` : '') +
       (copies ? `First ${copies} ${copies === 1 ? 'file is' : 'files are'} copied and verified. If any copy fails, nothing is deleted. ` : '') +
       (kept ? 'The files to be deleted stay on this computer for 30 days. '
-        : developed ? 'Only photos with developed pictures stay on this computer for 30 days, no copy of the others is kept. ' : 'No copy of the rejected photos is kept. ') +
+        : developed ? 'Only photos with developed pictures stay on this computer for 30 days, no copy of the others is kept. ' : 'No copy of the dropped photos is kept. ') +
       'Deleting cannot be undone.',
     deleteConfirm: 'Copy and delete',
     deleteOnly: 'Delete',
@@ -56,8 +56,8 @@ const STRINGS: Record<'en' | 'de', Strings> = {
       folders: 'Choose folders…', settings: 'Settings…', flow: 'What do you want to do?…', finish: 'Back up and clear card…', upload: 'Copy to the upload folder for Google Photos…', share: 'Drag to other apps…',
       undo: 'Undo', redo: 'Redo', selectAll: 'Select all', selectNone: 'Clear selection',
       toggleSelect: 'Select or deselect photo', copyLook: 'Copy look', pasteLook: 'Apply copied look to selection', saveLook: 'Save look…',
-      resetLook: 'Reset to as shot', keep: 'Keep', reject: 'Reject', clearMarks: 'Clear mark',
-      takeRaw: 'Take RAW along', develop: 'Open in photo lab', developPhoto: 'Develop photo', developSelection: 'Develop selection with this look…',
+      resetLook: 'Reset to as shot', drop: 'Drop',
+      keepRaw: 'Keep RAW', develop: 'Open in photo lab', developPhoto: 'Develop photo', developSelection: 'Develop selection with this look…',
       shift: 'Correct capture time…', reveal: process.platform === 'darwin' ? 'Show in Finder' : process.platform === 'win32' ? 'Show in Explorer' : 'Show in folder', areaSelect: 'Select', areaLab: 'Photo lab',
       grid: 'Overview', single: 'Single photo', info: 'Capture data', recipes: 'Recipe list',
       library: 'Recipe library', previous: 'Previous photo', next: 'Next photo', newest: 'Newest photo',
@@ -71,7 +71,7 @@ const STRINGS: Record<'en' | 'de', Strings> = {
     deleteTitle: (files) => `${files} ${files === 1 ? 'Datei' : 'Dateien'} endgültig von der Quelle löschen?`,
     deleteDetail: ({ photos, size, source, copies, kept, developed, raws }) =>
       `${photos} ${photos === 1 ? 'Foto' : 'Fotos'}, ${size}, aus „${source}“.\n\n` +
-      (raws ? `Darunter ${raws === 1 ? 'ist 1 RAW-Datei eines Fotos, das' : `sind ${raws} RAW-Dateien von Fotos, die`} Sie behalten. ` : '') +
+      (raws ? `Darunter ${raws === 1 ? 'ist 1 RAW-Datei eines Fotos' : `sind ${raws} RAW-Dateien von Fotos`} ohne „RAW behalten“. Die Bilder selbst bleiben. ` : '') +
       (copies ? `Vorher ${copies === 1 ? 'wird 1 Datei' : `werden ${copies} Dateien`} kopiert und geprüft. Schlägt eine Kopie fehl, wird nichts gelöscht. ` : '') +
       (kept ? 'Die gelöschten Dateien bleiben 30 Tage auf diesem Computer. '
         : developed ? 'Nur Fotos mit entwickelten Bildern bleiben 30 Tage auf diesem Computer, von den anderen bleibt keine Kopie. ' : 'Von den verworfenen Fotos bleibt keine Kopie. ') +
@@ -92,8 +92,8 @@ const STRINGS: Record<'en' | 'de', Strings> = {
       folders: 'Ordner wählen…', settings: 'Einstellungen…', flow: 'Was möchten Sie tun?…', finish: 'Sichern und Karte aufräumen…', upload: 'In den Upload-Ordner für Google Fotos kopieren…', share: 'In andere Programme ziehen…',
       undo: 'Widerrufen', redo: 'Wiederholen', selectAll: 'Alle auswählen', selectNone: 'Auswahl aufheben',
       toggleSelect: 'Foto aus- oder abwählen', copyLook: 'Look kopieren', pasteLook: 'Kopierten Look auf Auswahl anwenden', saveLook: 'Look sichern…',
-      resetLook: 'Zurücksetzen wie aufgenommen', keep: 'Behalten', reject: 'Verwerfen', clearMarks: 'Markierung entfernen',
-      takeRaw: 'RAW mitnehmen', develop: 'Im Fotolabor öffnen', developPhoto: 'Foto entwickeln', developSelection: 'Auswahl mit diesem Look entwickeln…',
+      resetLook: 'Zurücksetzen wie aufgenommen', drop: 'Verwerfen',
+      keepRaw: 'RAW behalten', develop: 'Im Fotolabor öffnen', developPhoto: 'Foto entwickeln', developSelection: 'Auswahl mit diesem Look entwickeln…',
       shift: 'Aufnahmezeit korrigieren…', reveal: process.platform === 'darwin' ? 'Im Finder zeigen' : process.platform === 'win32' ? 'Im Explorer zeigen' : 'Im Ordner zeigen', areaSelect: 'Auswählen', areaLab: 'Fotolabor',
       grid: 'Übersicht', single: 'Einzelbild', info: 'Aufnahmedaten', recipes: 'Rezeptliste',
       library: 'Rezept-Bibliothek', previous: 'Vorheriges Foto', next: 'Nächstes Foto', newest: 'Neuestes Foto',

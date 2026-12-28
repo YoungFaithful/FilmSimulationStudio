@@ -25,8 +25,8 @@ export function toggleHelp() {
       h('ul.tips', null, t('helpTips', mod, shift).map((tip) => h('li', null, tip))),
       h('div.columns', null,
       table(t('helpMark'), [
-        [['X', key.delete], t('kReject')], [['P'], t('kKeep')], [['F'], t('kRaw')], [['T'], t('kShift')],
-        [['U'], t('kClear')], [[`${mod} Z`], t('kUndo')], [[`${mod} ${shift} Z`], t('kRedo')]]),
+        [[mac ? '⌫' : key.delete], t('drop')], [['R'], t('keepRaw')], [['T'], t('kShift')],
+        [[`${mod} Z`], t('kUndo')], [[`${mod} ${shift} Z`], t('kRedo')]]),
       h('div', null,
         table(t('helpBrowse'), [
           [['←', '→'], t('kArrows')], [['↑', '↓'], t('kRows')], [[key.home, key.end], t('kHome')],

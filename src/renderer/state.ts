@@ -1,6 +1,7 @@
 // All view state and the rules for marks, filters and undo. Views subscribe to the events they care about.
 import type { InitInfo, MetaUpdate, ScanResult } from '../shared/ipc.js';
 import type { ExportResult, FlowStep, Hint, History, Mark, MarkChange, Meta, PhotoLite, Settings } from '../shared/types.js';
+import { decisionOf } from './decision.js';
 import type { Shot } from './develop.js';
 
 /** Event -> what the listeners get. */
@@ -51,7 +52,7 @@ export interface UnsavedPicture {
   isTimeProblem: boolean;
 }
 export type Mode = 'welcome' | 'grid' | 'loupe' | 'develop' | 'library';
-export type FilterName = 'all' | 'open' | 'rejected' | 'raw' | 'developed' | 'video' | 'new';
+export type FilterName = 'all' | 'rejected' | 'raw' | 'developed' | 'video' | 'new';
 
 export interface State {
   env: InitInfo;
@@ -130,9 +131,8 @@ export const canRedo = () => redoStack.length > 0;
 
 export const FILTERS: Record<FilterName, (photo: PagePhoto) => unknown> = {
   all: () => true,
-  open: (p) => !markOf(p).reject && !markOf(p).keep,
-  rejected: (p) => markOf(p).reject,
-  raw: (p) => markOf(p).raw,
+  rejected: (p) => decisionOf(markOf(p)) === 'dropped',
+  raw: (p) => decisionOf(markOf(p)) === 'raw',
   developed: (p) => p.versions.length > 0,
   video: (p) => p.video,
   new: (p) => !isBackedUp(p),

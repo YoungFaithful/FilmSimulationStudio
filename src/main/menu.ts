@@ -29,10 +29,8 @@ const COMMANDS: Record<CommandName, { accelerator?: string; key?: string; checkb
   pasteLook: { accelerator: 'CmdOrCtrl+Shift+V' },
   saveLook: { accelerator: 'CmdOrCtrl+S' },
   resetLook: { accelerator: 'CmdOrCtrl+Alt+R' },
-  keep: { key: 'P', step: 'cull' },
-  reject: { key: 'X', step: 'cull' },
-  clearMarks: { key: 'U', step: 'cull' },
-  takeRaw: { key: 'F', step: 'cull' },
+  drop: { key: '⌫', step: 'cull', checkbox: true },
+  keepRaw: { key: 'R', step: 'cull', checkbox: true },
   develop: { key: 'D', step: 'develop' },
   developPhoto: { accelerator: 'CmdOrCtrl+E' },
   developSelection: { accelerator: 'CmdOrCtrl+Shift+E' },
@@ -99,7 +97,7 @@ function createMenus({ window, strings, send, flow }: { window: BrowserWindow; s
           ...items('-', 'selectAll', 'selectNone', 'toggleSelect', '-', 'copyLook', 'pasteLook', 'saveLook', 'resetLook'),
         ],
       },
-      { label: strings.photo, submenu: items('keep', 'reject', 'clearMarks', 'takeRaw', '-', 'develop', 'developPhoto', 'developSelection', '-', 'shift', 'share', 'reveal') },
+      { label: strings.photo, submenu: items('drop', 'keepRaw', '-', 'develop', 'developPhoto', 'developSelection', '-', 'shift', 'share', 'reveal') },
       {
         label: strings.view,
         submenu: [

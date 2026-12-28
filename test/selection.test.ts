@@ -34,18 +34,19 @@ test('circle, Cmd-click, Shift-click and clear', async (t) => {
   assert.equal(s.targetPhotos().length, 4);
   s.state.mode = 'loupe';
   s.setCurrent(photos[3]);
-  assert.deepEqual(s.targetPhotos(), [photos[3]], 'Keep and Reject mean the photo on the screen');
-  s.setFilter('open');
-  assert.equal(names(), 'ABCE');
+  assert.deepEqual(s.targetPhotos(), [photos[3]], 'Drop and Keep RAW mean the photo on the screen');
   s.selectAll(s.state.view);
+  assert.equal(names(), 'ABCDE');
   s.setFilter('rejected');
+  assert.equal(names(), 'D');
+  s.setFilter('raw');
   assert.equal(names(), '', 'hidden photos are never selected');
   s.clearSelection();
 
   globalThis.window = { ft: { setMarks: () => {} } } as unknown as typeof globalThis.window;
   t.after(() => { delete (globalThis as Partial<typeof globalThis>).window; });
-  assert.equal(s.changeMarks([photos[0]], () => ({ keep: true })), true);
-  assert.equal(s.changeMarks([photos[0]], () => ({ keep: true })), false, 'nothing to undo');
+  assert.equal(s.changeMarks([photos[0]], () => ({ raw: true })), true);
+  assert.equal(s.changeMarks([photos[0]], () => ({ raw: true })), false, 'nothing to undo');
 
   s.updateVersions({ id: 0, key: 'A', size: 1, files: [], versions: [{ id: 'v1', name: 'A_velvia.HIF' }] } as unknown as PhotoLite);
   assert.equal(s.faceOf(photos[0]), 'v1', 'the newest developed picture stands for the photo');

@@ -85,7 +85,7 @@ export function exposureLine(meta: Meta = {}) {
 /** A key written for the Mac, such as '⇧⌘Z', as it is on this computer: 'Ctrl+Shift+Z'. */
 export function hotkey(keys: string) {
   if (state.env.platform === 'darwin') return keys;
-  const { ctrl, shift, enter } = t('key');
-  const rest = keys.replace(/[⌘⇧]/g, '').replace('↩', enter);
+  const { ctrl, shift, enter, delete: del } = t('key');
+  const rest = keys.replace(/[⌘⇧]/g, '').replace('↩', enter).replace('⌫', del);
   return [keys.includes('⌘') && ctrl, keys.includes('⇧') && shift, rest].filter(Boolean).join('+');
 }

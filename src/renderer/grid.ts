@@ -42,7 +42,7 @@ export function initGrid() {
   root.addEventListener('scroll', schedule, { passive: true });
   root.addEventListener('click', onClick);
   root.addEventListener('dblclick', (e) => {
-    if ((e.target as Element).closest('.tile') && !(e.target as Element).closest('.tick, .enlarge')) setMode('loupe');
+    if ((e.target as Element).closest('.tile') && !(e.target as Element).closest('.tick, .enlarge, .tile-mark')) setMode('loupe');
   });
   new ResizeObserver(() => relayout()).observe(root);
   on('photos', () => {
@@ -235,7 +235,7 @@ export function moveRow(delta: number) {
 
 function onClick(event: MouseEvent) {
   const photo = (event.target as Element).closest<Tile>('.tile')?.photo;
-  if (!photo) return;
+  if (!photo || (event.target as Element).closest('.tile-mark')) return; // about this photo alone, whatever is selected
   const isOpen = Boolean((event.target as Element).closest('.enlarge'));
   if (!isOpen) clickSelects(state.view, photo, event);
   setCurrent(photo);

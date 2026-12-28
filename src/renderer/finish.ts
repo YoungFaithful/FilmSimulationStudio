@@ -1,6 +1,7 @@
 // The "Finish…" dialog: summary, progress and result. Nothing is copied or deleted before it is confirmed here
 // (and, for deletions, once more in the system dialog shown by the main process).
 import type { DestSummary, FolderSetting, PlanOptionName, PlanOptions, PlanPreview, Progress, RunOutcome, RunResult } from '../shared/types.js';
+import { decisionOf, hasExtraRaw, type Decision } from './decision.js';
 import { h, icon, type Child } from './dom.js';
 import { formatBytes } from './format.js';
 import { problemText, t } from './i18n.js';
@@ -39,7 +40,7 @@ export function openFinish({ withUpload = false } = {}) {
     backup: true, upload: true, backupVideos: true, uploadVideos: true, uploadAsHeic: true, keepRejects: true,
     ...state.settings.finishOptions,
     // What gets deleted is decided anew every time and never remembered.
-    del: state.photos.some((p) => markOf(p).reject),
+    del: state.photos.some((p) => decisionOf(markOf(p)) === 'dropped'),
     delUnmarkedRaw: false,
     ...hidden(),
     ...(withUpload && { upload: true }),
@@ -133,6 +134,11 @@ function copyStep(name: 'backup' | 'upload', title: string, setting: FolderSetti
   ], [folderRow(setting, info), extras]);
 }
 
+/** Photos with a picture and a RAW file that have this decision. */
+const withDecision = (decision: Decision) => state.photos.filter((p) => hasExtraRaw(p) && decisionOf(markOf(p)) === decision).length;
+/** Their RAW files are not copied: worth saying before somebody formats the card. */
+const rawsLeft = () => withDecision(null);
+
 function deleteStep() {
   const del = summary?.del;
   return step('del', t('stepDelete'), '.delete',
@@ -141,7 +147,8 @@ function deleteStep() {
       check('keepRejects', t('keepRejects')),
       !options.keepRejects && summary?.keptDeveloped! > 0 && h('p.note', null, t('keptDeveloped', summary!.keptDeveloped)),
       (options.keepRejects || summary?.keptDeveloped! > 0) && del?.files! > 0 && folderRow('rejectsDir', summary!.rejects),
-      check('delUnmarkedRaw', t('delUnmarkedRaw')),
+      state.photos.some(hasExtraRaw) && check('delUnmarkedRaw', t('delUnmarkedRaw')),
+      options.delUnmarkedRaw && summary && h('p.raw-rule', null, t('rawRule', summary.unmarkedRaws, withDecision('raw'))),
       h('p.note', null, t('delNote')),
     ]);
 }
@@ -160,7 +167,7 @@ function renderSummary(note = '') {
       note && warning(note),
       summary?.shifted.photos! > 0 && h('p.shift-line', null, icon('clock'), t('shiftSummary', summary!.shifted.photos)),
       summary?.shifted.outdated! > 0 && h('p.shift-line', null, icon('clock'), t('shiftOutdated', summary!.shifted.outdated)),
-      copyStep('backup', t('stepBackup'), 'backupDir', [hasVideo && check('backupVideos', t('includeVideos'))]),
+      copyStep('backup', t('stepBackup'), 'backupDir', [hasVideo && check('backupVideos', t('includeVideos')), rawsLeft() > 0 && h('p.note', null, t('rawsNotCopied', rawsLeft()))]),
       hasUpload && copyStep('upload', t('stepUpload'), 'uploadDir', [hasVideo && check('uploadVideos', t('includeVideos')), check('uploadAsHeic', t('asHeic'), '', t('asHeicHint'))]),
       deleteStep(),
       summary?.warnings.map((w) => warning(problemText(w)))),

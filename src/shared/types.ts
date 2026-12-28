@@ -8,12 +8,13 @@ import type { Look, SettingKey } from '../core/look.mjs';
 
 export type FileKind = 'image' | 'raw' | 'video';
 
-/** What the photographer decided about a photo. An empty mark is never stored. */
+/** What the photographer decided about a photo. An empty mark is never stored: the photo is kept. */
 export interface Mark {
+  /** Dropped: deleted from the source once "Back up and clear" was confirmed. */
   reject?: true;
-  /** Excludes `reject`; should both be set, "keep" counts. */
+  /** Set by versions up to 0.3.0, where keeping was an answer of its own. Means kept; should `reject` be set too, "keep" counts. */
   keep?: true;
-  /** Take the RAW file along. */
+  /** Keep RAW: the RAW file is backed up and never deleted as unmarked. */
   raw?: true;
   /** Set by versions before 0.3.0 (hand-off to X RAW Studio). Still protects the RAW file. */
   edit?: true;
@@ -113,7 +114,7 @@ export type Flow = Record<FlowStep, boolean>;
 /** Groups of controls in the photo lab. */
 export type LabGroup = 'gFilm' | 'gLight' | 'gColour' | 'gDetail' | 'gOutput';
 /** Hints that are shown until the user has done it once. */
-export type Hint = 'select' | 'batch';
+export type Hint = 'select' | 'marks' | 'batch';
 
 export type DevelopFormat = 'heif' | 'jpeg';
 
@@ -200,7 +201,7 @@ export interface PlanSummary extends Record<Dest, DestSummary> {
   keptDeveloped: number;
   warnings: PlanWarning[];
 }
-export type PlanPreview = PlanSummary & { blocked: boolean };
+export type PlanPreview = PlanSummary & { blocked: boolean; /** RAW files of kept photos that would be deleted. */ unmarkedRaws: number };
 
 export interface Progress {
   phase: 'copy' | 'delete';

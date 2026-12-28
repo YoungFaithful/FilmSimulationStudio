@@ -19,7 +19,7 @@ const commands = new Map<CommandName, Command>();
 let timer: ReturnType<typeof setTimeout> | 0 = 0;
 let popupPhotos: PagePhoto[] | null = null;
 
-const isTyping = () => Boolean(document.activeElement?.matches('input[type="text"], input[type="number"]'));
+export const isTyping = () => Boolean(document.activeElement?.matches('input[type="text"], input[type="number"]'));
 const isBlocked = () => Boolean(document.querySelector('dialog[open]')) || document.body.ariaBusy === 'true';
 
 export function defineCommands(entries: Partial<Record<CommandName, Command>>) {

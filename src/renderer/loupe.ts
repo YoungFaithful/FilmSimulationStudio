@@ -4,7 +4,8 @@ import { h, icon, type IconName } from './dom.js';
 import { exposureLine, filmLine, formatStamp } from './format.js';
 import { t } from './i18n.js';
 import { infoPanel } from './info.js';
-import { aspectOf, clickSelects, faceOf, hasStep, imageUrl, isSelected, markOf, on, setCurrent, setMode, state, videoUrl, type PagePhoto } from './state.js';
+import { aspectOf, clickSelects, faceOf, hasStep, needsHint, imageUrl, isSelected, markOf, on, setCurrent, setMode, state, videoUrl, type PagePhoto } from './state.js';
+import { decisionOf } from './decision.js';
 import { createTile, fitFrame, markChips, tickBox, updateTile, type Tile } from './thumb.js';
 import { openTimeShift } from './timeshift.js';
 import { lookLabel, versionTitle } from './versions.js';
@@ -34,6 +35,7 @@ const versionBar = h('div.version-bar.segments', { hidden: true });
 const title = h('div.loupe-title');
 const position = h('div.loupe-position');
 const marksBox = h('div.loupe-marks');
+const hint = h('p.stage-hint', { hidden: true });
 const film = h('div.film-line');
 const exposure = h('div.exposure-line');
 /** Look and exposure in one quiet line; the action bar shows it at the left. */
@@ -55,7 +57,8 @@ export function initLoupe() {
     return { button, delta };
   };
   arrows = [arrow(-1, 'back', 'previous'), arrow(1, 'forward', 'next')];
-  stage.append(frame, marksBox, zoomBar(zoom, pill), versionBar, tick, ...arrows.map((a) => a.button));
+  hint.textContent = t('marksHint');
+  stage.append(frame, marksBox, hint, zoomBar(zoom, pill), versionBar, tick, ...arrows.map((a) => a.button));
   strip.append(stripTrack);
   root.append(
     h('header.loupe-top', null,
@@ -345,10 +348,10 @@ function renderPosition() {
 function renderMarks() {
   if (!shown) return;
   const mark = markOf(shown);
-  stage.classList.toggle('rejected', Boolean(mark.reject));
+  stage.classList.toggle('dropped', decisionOf(mark) === 'dropped');
   tick.ariaPressed = String(isSelected(shown));
-  // The buttons below show the marks. Without them a mark that is there all the same must not go unnoticed.
-  marksBox.replaceChildren(...(hasStep('cull') ? [] : markChips(mark)));
+  marksBox.replaceChildren(...markChips(mark));
+  hint.hidden = !hasStep('cull') || !needsHint('marks');
 }
 
 /** The filmstrip keeps the current photo in the centre and only holds the tiles that fit. */
