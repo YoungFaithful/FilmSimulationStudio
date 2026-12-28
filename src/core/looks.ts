@@ -59,6 +59,13 @@ function createLooks(file: LooksFile) {
       entry.name = freeName(cleanName(name), entry);
       file.changed();
     },
+    /** Name and values together, or neither. */
+    updateLook(id: string, name: string, look: Look) {
+      const entry = find(id);
+      Object.assign(entry, { name: freeName(cleanName(name), entry), look: cleanLook(look) });
+      file.changed();
+      return structuredClone(entry);
+    },
     deleteLook(id: string) {
       looks.splice(looks.indexOf(find(id)), 1);
       file.changed();

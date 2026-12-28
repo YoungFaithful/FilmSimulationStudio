@@ -96,6 +96,7 @@ export interface IpcCalls {
   getLibrary(): { recipes: Recipe[]; looks: SavedLook[]; /** Ids of the films that have a picture. */ art: string[] };
   saveLook(name: string, look: Look): SavedLook;
   renameLook(id: string, name: string): void;
+  updateLook(id: string, name: string, look: Look): SavedLook;
   deleteLook(id: string): void;
   /** @returns false when the user cancelled */
   exportLooks(): boolean;

@@ -45,14 +45,20 @@ export const filmOf = (values: SlotValues) => {
   return setting ? filmById(setting[1])!.id : values.film >= 13 && values.film <= 15 ? 'acros' : null;
 };
 
-const SHOWN: SlotField[] = ['rangePriority', 'dynamicRange', 'whiteBalance', 'highlight', 'shadow', 'colour', 'sharpness', 'noiseReduction', 'clarity', 'grain', 'colourChrome', 'chromeBlue', 'smoothSkin', 'monoWarmCool', 'monoMagentaGreen'];
-const NEUTRAL: Partial<Record<SlotField, number[]>> = { noiseReduction: [0x2000], grain: [1, 6, 7], colourChrome: [1], chromeBlue: [1], smoothSkin: [1], dynamicRange: [], whiteBalance: [] };
-/** What makes this slot different from a neutral one, for its card. */
-export const keyValues = (values: SlotValues): [name: string, value: string][] => SHOWN
-  .filter((field) => !isIdle(field, values) && !(NEUTRAL[field] ?? [0]).includes(values[field]))
-  .map((field) => {
-    if (field !== 'whiteBalance') return [fieldName(field), fieldText(field, values)];
-    const [red, blue] = [values.wbShiftRed, values.wbShiftBlue].map(signedValue) as [number, number];
-    const mode = values.whiteBalance === WB_KELVIN ? fieldText('kelvin', values) : fieldText(field, values);
-    return [fieldName(field), red || blue ? `${mode}  ${valueText('wb-shift', `${red}:${blue}`).replaceAll(' ', '\u00a0')}` : mode];
-  });
+/** The most telling first. */
+const SHOWN: SlotField[] = ['rangePriority', 'dynamicRange', 'highlight', 'shadow', 'colour', 'whiteBalance', 'grain', 'clarity', 'sharpness', 'noiseReduction', 'colourChrome', 'chromeBlue', 'smoothSkin', 'monoWarmCool', 'monoMagentaGreen'];
+const NEUTRAL: Partial<Record<SlotField, number[]>> = { dynamicRange: [100], noiseReduction: [0x2000], grain: [1, 6, 7], colourChrome: [1], chromeBlue: [1], smoothSkin: [1], whiteBalance: [2] };
+const MOST = 4;
+/** What makes this slot different from a neutral one, in one line: "DR400 · Highlights −1 · Colour +2 · Grain Weak, small". */
+export function keyLine(values: SlotValues) {
+  const isShifted = values.wbShiftRed !== 0 || values.wbShiftBlue !== 0;
+  return SHOWN
+    .filter((field) => !isIdle(field, values) && (!(NEUTRAL[field] ?? [0]).includes(values[field]) || (field === 'whiteBalance' && isShifted)))
+    .slice(0, MOST)
+    .map((field) => {
+      if (field === 'dynamicRange') return fieldText(field, values);
+      if (field !== 'whiteBalance') return `${fieldName(field)} ${fieldText(field, values)}`;
+      const mode = values.whiteBalance === WB_KELVIN ? fieldText('kelvin', values) : `${t('camWb')} ${fieldText(field, values)}`;
+      return isShifted ? `${mode} ${valueText('wb-shift', `${signedValue(values.wbShiftRed)}:${signedValue(values.wbShiftBlue)}`)}` : mode;
+    }).join(' · ') || t('neutral');
+}

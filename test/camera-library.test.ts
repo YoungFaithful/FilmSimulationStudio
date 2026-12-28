@@ -52,11 +52,14 @@ test('a backup goes into a file and back, without anything that is not known', a
   assert.equal(library.get().backups.length, 3);
 });
 
-test('snapshots are kept newest first, and not for ever', async (t) => {
+test('of each slot the newest five snapshots are kept, newest first', async (t) => {
   const library = open(await tempDir(t));
-  for (let i = 0; i < 305; i++) library.addSnapshot({ ...slots[i % 7], name: `N${i}` }, origin);
+  for (let i = 0; i < 70; i++) library.addSnapshot({ ...slots[i % 7], name: `N${i}` }, origin);
   const { snapshots } = library.get();
-  assert.deepEqual([snapshots.length, snapshots[0].name, snapshots.at(-1)!.name], [300, 'N304', 'N5']);
+  assert.deepEqual([snapshots.length, snapshots[0].name, snapshots.at(-1)!.name], [35, 'N69', 'N35']);
+  for (let i = 0; i < 9; i++) library.addSnapshot({ ...slots[0], name: `M${i}` }, origin);
+  assert.deepEqual(library.get().snapshots.filter((s) => s.slot === 1).map((s) => s.name), ['M8', 'M7', 'M6', 'M5', 'M4']);
+  assert.equal(library.get().snapshots.length, 35, 'the other slots keep theirs');
 });
 
 test('a damaged entry is set aside, a newer file is left alone', async (t) => {

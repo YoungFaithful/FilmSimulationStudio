@@ -14,7 +14,7 @@ const FORMAT = 'FilmSimulationStudio camera backup';
 const MAX_NAME = 60;
 const MAX_LOOKS = 1000;
 const MAX_BACKUPS = 500;
-const MAX_SNAPSHOTS = 300; // the oldest ones go
+const SNAPSHOTS_PER_SLOT = 5; // the oldest ones go
 
 export interface CameraLibraryData {
   version?: number;
@@ -43,7 +43,7 @@ function createCameraLibrary(file: JsonFile<CameraLibraryData>) {
   });
   const looks = read(file.data.looks, cleanOwnLook);
   const backups = read(file.data.backups, cleanBackup);
-  const snapshots = read(file.data.snapshots, cleanSnapshot);
+  const snapshots = newestPerSlot(read(file.data.snapshots, cleanSnapshot));
   const lists: Record<Kind, Entry[]> = { looks, backups, snapshots };
   const before = Array.isArray(file.data.unreadable) ? file.data.unreadable : [];
   if (!isLocked) file.data = { version: SCHEMA, looks, backups, snapshots, unreadable: before.length + unreadable.length ? [...before, ...unreadable] : undefined };
@@ -120,7 +120,7 @@ function createCameraLibrary(file: JsonFile<CameraLibraryData>) {
       const snapshot = cleanSnapshot({ ...slot, id: randomUUID(), created: Date.now(), model, firmware });
       changed();
       snapshots.push(snapshot);
-      snapshots.splice(0, Math.max(0, snapshots.length - MAX_SNAPSHOTS));
+      snapshots.splice(0, snapshots.length, ...newestPerSlot(snapshots));
       return snapshot.id;
     },
 
@@ -142,6 +142,9 @@ function createCameraLibrary(file: JsonFile<CameraLibraryData>) {
     },
   };
 }
+
+/** Oldest first, as they were added. */
+const newestPerSlot = (list: CameraSnapshot[]) => list.filter((entry, i) => list.slice(i + 1).filter((later) => later.slot === entry.slot).length < SNAPSHOTS_PER_SLOT);
 
 function cleanName(name: unknown) {
   const clean = typeof name === 'string' ? name.replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, MAX_NAME).trim() : '';

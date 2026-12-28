@@ -18,6 +18,9 @@ test('looks survive a restart, can be renamed and deleted', async (t) => {
 
   const again = createStore(dir);
   assert.deepEqual(again.getLooks().map((l) => [l.name, l.look]), [['Harbour evening', { film: 'velvia', highlight: '1' }], ['harbour evening 2', { film: 'astia' }]]);
+  assert.deepEqual(again.updateLook(a.id, 'HARBOUR EVENING 2', { film: 'eterna' }).name, 'HARBOUR EVENING 2 2', 'no second look of this name');
+  assert.throws(() => again.updateLook(a.id, '', { film: 'velvia' }));
+  assert.deepEqual(again.getLooks()[0]!.look, { film: 'eterna' }, 'name and values together, or neither');
   again.deleteLook(a.id);
   assert.equal(again.getLooks().length, 1);
   assert.throws(() => again.deleteLook(a.id));

@@ -333,6 +333,7 @@ function registerIpc({ window, page, session, develop, cameraLooks, cameraLibrar
     check(isText(id) && isText(name), 'name');
     store.renameLook(id, name);
   });
+  handle('updateLook', store.updateLook); // checks all three
   handle('deleteLook', store.deleteLook); // refuses anything but the id of a look
   handle('exportLooks', async () => {
     const { canceled, filePath } = await dialog.showSaveDialog(window, { defaultPath: `${strings.looksFile}.json`, filters: LOOK_FILES });
