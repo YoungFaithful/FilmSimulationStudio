@@ -24,6 +24,10 @@ These screenshots use a simulated camera. The developed castle in them is an ear
 | **Photo lab** | **Recipe library** |
 | ![RAW development with film simulations, light and colour next to a large picture](docs/screenshots/develop.jpg) | ![Shelf of film canisters with recipes](docs/screenshots/library.jpg) |
 
+## Sponsors
+
+**Premium sponsor: [RIZM](https://www.rizm.de/de/careers).** RIZM is looking for people who build. [See the open positions →](https://www.rizm.de/de/careers)
+
 ## How it works
 
 The first time, the app asks what you want to do and shows only that: sort out photos, develop with the camera, drag pictures into Google Photos, back up and clear the card. You can change this under Settings. Two tabs at the top lead to the two areas, **Select** and **Photo lab**.
