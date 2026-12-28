@@ -37,6 +37,12 @@ const COMMANDS: Record<CommandName, { accelerator?: string; key?: string; checkb
   developPhoto: { accelerator: 'CmdOrCtrl+E' },
   developSelection: { accelerator: 'CmdOrCtrl+Shift+E' },
   shift: { key: 'T' },
+  locationSet: {},
+  locationCopy: {},
+  locationPaste: {},
+  locationRemove: {},
+  locationReset: {},
+  noLocation: { checkbox: true },
   share: {},
   reveal: { accelerator: 'CmdOrCtrl+Shift+R' },
   areaSelect: { accelerator: 'CmdOrCtrl+1', checkbox: true },
@@ -82,6 +88,10 @@ function createMenus({ window, strings, send, flow }: { window: BrowserWindow; s
   }
   const items = (...names: MenuEntry[]) => names.map((name) => item(name));
 
+  const LOCATION: MenuEntry[] = ['locationSet', 'locationCopy', 'locationPaste', 'locationRemove', 'locationReset'];
+  /** Together in one submenu, wherever they are offered. */
+  const locationMenu = (popup = false): MenuItemConstructorOptions[] => [{ label: strings.location, submenu: LOCATION.map((name) => item(name, popup)) }];
+
   function build() {
     bar = Menu.buildFromTemplate([
       ...(process.platform === 'darwin' ? [{ role: 'appMenu' } as const] : []),
@@ -99,11 +109,11 @@ function createMenus({ window, strings, send, flow }: { window: BrowserWindow; s
           ...items('-', 'selectAll', 'selectNone', 'toggleSelect', '-', 'copyLook', 'pasteLook', 'saveLook', 'resetLook'),
         ],
       },
-      { label: strings.photo, submenu: items('keep', 'reject', 'clearMarks', 'takeRaw', '-', 'develop', 'developPhoto', 'developSelection', '-', 'shift', 'share', 'reveal') },
+      { label: strings.photo, submenu: items('keep', 'reject', 'clearMarks', 'takeRaw', '-', 'develop', 'developPhoto', 'developSelection', '-', 'shift').concat(locationMenu(), items('share', 'reveal')) },
       {
         label: strings.view,
         submenu: [
-          ...items('areaSelect', 'areaLab', '-', 'grid', 'single', 'info', '-', 'recipes', 'library', 'before', '-', 'previous', 'next', 'newest', 'oldest', '-',
+          ...items('areaSelect', 'areaLab', '-', 'grid', 'single', 'info', '-', 'recipes', 'library', 'before', 'noLocation', '-', 'previous', 'next', 'newest', 'oldest', '-',
             'zoomIn', 'zoomOut', 'zoomFit', 'zoomFull', '-'),
           { role: 'togglefullscreen' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as const]),
         ],
@@ -133,7 +143,7 @@ function createMenus({ window, strings, send, flow }: { window: BrowserWindow; s
     },
     /** A context menu at the pointer. */
     popup(names: MenuEntry[]) {
-      Menu.buildFromTemplate(names.map((name) => item(name, true))).popup({ window });
+      Menu.buildFromTemplate(names.flatMap((name) => (name === 'locationSet' ? locationMenu(true) : item(name, true)))).popup({ window });
     },
   };
 }

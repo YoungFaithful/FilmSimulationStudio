@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { itemsToDrag, type DragItem } from '../core/drag.js';
 import library from '../core/recipe-library.json';
+import { cleanEdit, cleanLocation, cleanView } from '../core/location.mjs';
 import type { Photo } from '../core/scan.js';
 import { cleanFlow, DEVELOP_PLACES } from '../core/settings.js';
 import type { Store } from '../core/store.js';
@@ -14,6 +15,7 @@ import type { InitInfo, IpcCallName, IpcCalls } from '../shared/ipc.js';
 import type { DevelopPlace, FolderSetting, PlanOptionName, PlanOptions, Settings } from '../shared/types.js';
 import type { Develop } from './develop.js';
 import type { DragCopies } from './drag-copies.js';
+import type { Maps } from './maps.js';
 import type { Previews } from './previews.js';
 import type { Session } from './session.js';
 import type { Strings } from './strings.js';
@@ -26,6 +28,7 @@ export interface IpcDeps {
   develop: Develop;
   previews: Previews;
   dragCopies: DragCopies;
+  maps: Maps;
   menus: Menus;
   store: Store;
   getSettings: () => Settings;
@@ -41,10 +44,13 @@ type Handler<Name extends IpcCallName> = (...args: Parameters<IpcCalls[Name]>) =
 
 const GOOGLE_PHOTOS_URL = 'https://photos.google.com/';
 const PROJECT_URL = 'https://github.com/YoungFaithful/FilmSimulationStudio';
+/** What Apple names as the source of its maps. */
+const MAPS_LEGAL_URL = 'https://gspe21-ssl.ls.apple.com/html/attribution.html';
+const MAX_SEARCH = 200;
 const FOLDER_SETTINGS: FolderSetting[] = ['backupDir', 'uploadDir', 'rejectsDir', 'developDir'];
 const FILM_ART = path.join(__dirname, '../../../assets/films');
 const PLAN_OPTIONS: PlanOptionName[] = [
-  'backup', 'upload', 'del', 'delUnmarkedRaw', 'keepRejects', 'uploadVideos', 'backupVideos', 'uploadAsHeic',
+  'backup', 'upload', 'del', 'delUnmarkedRaw', 'keepRejects', 'uploadVideos', 'backupVideos', 'uploadAsHeic', 'uploadWithoutLocation',
 ];
 const LOOK_FILES = [{ name: 'JSON', extensions: ['json'] }];
 const MAX_TEXT = 4096;
@@ -70,7 +76,7 @@ async function openPath(target: string) {
  * Every call from the renderer arrives here; nothing is trusted. In particular the renderer cannot name a folder
  * the user did not pick: paths must come from the source list or from a native folder dialog.
  */
-function registerIpc({ window, page, session, develop, previews, dragCopies, menus, store, getSettings, info, strings, allowedPaths, playbackDir }: IpcDeps) {
+function registerIpc({ window, page, session, develop, previews, dragCopies, maps, menus, store, getSettings, info, strings, allowedPaths, playbackDir }: IpcDeps) {
   const handle = <Name extends IpcCallName>(name: Name, fn: Handler<Name>) => ipcMain.handle(`ft:${name}`, (event, ...args) => {
     const trusted = event.sender === window.webContents && isPage(event.senderFrame, page);
     if (!trusted) throw new Error('not allowed');
@@ -131,7 +137,32 @@ function registerIpc({ window, page, session, develop, previews, dragCopies, men
     return session.setTimeShift(ids, minutes);
   });
 
-  handle('setSettings', (patch) => {
+  handle('setLocation', (ids, edit) => {
+    checkIds(ids);
+    const clean = cleanEdit(edit);
+    check(edit === null || clean, 'location');
+    return session.setLocation(ids, clean);
+  });
+  // These three send something to Apple. `maps` refuses unless the user agreed.
+  handle('mapPicture', (slot, view, width, height) => {
+    check(slot === 'details' || slot === 'picker', 'slot');
+    const clean = cleanView(view);
+    check(clean, 'view');
+    for (const length of [width, height]) check(Number.isInteger(length) && isWithin(length, 50, 1024), 'size');
+    return maps.picture(slot, clean, width, height);
+  });
+  handle('findPlaces', (text) => {
+    check(isText(text) && text.trim() && text.length <= MAX_SEARCH, 'text');
+    return maps.search(text.trim());
+  });
+  handle('placeName', (location) => {
+    const clean = cleanLocation(location);
+    check(clean, 'location');
+    return maps.name(clean);
+  });
+  handle('openMapsLegal', () => shell.openExternal(MAPS_LEGAL_URL));
+
+  handle('setSettings', async (patch) => {
     check(isObject(patch), 'settings');
     const clean: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(patch)) {
@@ -141,12 +172,16 @@ function registerIpc({ window, page, session, develop, previews, dragCopies, men
       else if (key === 'developFormat') check(value === 'heif' || value === 'jpeg', key);
       else if (key === 'developAccepted') check(value === true, key);
       else if (key === 'developPlace') check(DEVELOP_PLACES.includes(value as DevelopPlace), key);
-      else if (['recipePanel', 'tourDone', 'dragOriginals', 'dragOriginalsWarned'].includes(key)) check(typeof value === 'boolean', key);
+      else if (['recipePanel', 'tourDone', 'dragOriginals', 'dragOriginalsWarned', 'dragWithoutLocation', 'onlineMaps'].includes(key)) check(typeof value === 'boolean', key);
       else if (key === 'flow') check(cleanFlow(value), key);
       else check(key === 'finishOptions', key);
       clean[key] = key === 'finishOptions' ? planOptions(value) : key === 'flow' ? cleanFlow(value) : value;
     }
+    // The originals cannot be handed out without their location, so whoever chooses one gives up the other.
+    if (clean.dragOriginals) clean.dragWithoutLocation = false;
+    else if (clean.dragWithoutLocation) clean.dragOriginals = false;
     store.setSettings(clean as Partial<Settings>);
+    if (clean.onlineMaps === false) await maps.stop();
     if (clean.flow) menus.setFlow(getSettings().flow);
     return getSettings();
   });

@@ -3,6 +3,7 @@
 import type { DragState } from '../shared/types.js';
 import { h, icon, openDialog } from './dom.js';
 import { t } from './i18n.js';
+import { dragLocationChoice } from './location-online.js';
 import { emit, state, type PagePhoto } from './state.js';
 
 const { ft } = window;
@@ -82,7 +83,7 @@ export function createTray(photosOf: () => PagePhoto[], isChosen: () => boolean 
   const line = h('span');
   const dragged = () => photosOf().filter((photo) => hasPicture(photo) || (raw.checked && photo.raw));
   /** Changes with everything that leads to other copies. */
-  const keyOf = (photos: PagePhoto[]) => JSON.stringify([state.source?.scan, raw.checked, photos.map((p) => [p.id, p.versions[0]?.id, p.shiftMin])]);
+  const keyOf = (photos: PagePhoto[]) => JSON.stringify([state.source?.scan, raw.checked, state.settings.dragWithoutLocation, photos.map((p) => [p.id, p.versions[0]?.id, p.shiftMin, p.location])]);
   const explain = () => (onExplain ? onExplain() : openShare(photosOf()));
   /** @param isNow the user is about to drag */
   const start = (isNow: boolean) => {
@@ -150,13 +151,15 @@ export function createTray(photosOf: () => PagePhoto[], isChosen: () => boolean 
 }
 
 function openOptions() {
-  const box = h('input', { type: 'checkbox', checked: usesOriginals(), onchange: async () => {
-    await setDragOriginals(box.checked);
-    box.checked = usesOriginals();
-  } });
+  const body = h('div.sheet-body');
+  const draw = () => {
+    body.replaceChildren(h('p', null, t('dragCopiesText')),
+      originalsChoice(h('input', { type: 'checkbox', checked: usesOriginals(), onchange: (e) => setDragOriginals(e.target.checked).then(draw) })), dragLocationChoice(draw));
+  };
+  draw();
   const dialog: HTMLDialogElement = h('dialog.sheet.explain', null,
     h('header', null, h('h2', null, t('dragOptions'))),
-    h('div.sheet-body', null, h('p', null, t('dragCopiesText')), originalsChoice(box)),
+    body,
     h('footer', null, h('button.primary', { onclick: () => dialog.close() }, t('done'))));
   return openDialog(dialog);
 }

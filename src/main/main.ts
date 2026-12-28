@@ -13,6 +13,7 @@ import { Develop } from './develop.js';
 import { DragCopies } from './drag-copies.js';
 import { ImageHelper } from './helper.js';
 import { registerIpc } from './ipc.js';
+import { Maps } from './maps.js';
 import { createMenus } from './menu.js';
 import { Previews } from './previews.js';
 import { handleScheme, registerScheme } from './protocol.js';
@@ -105,20 +106,22 @@ async function start() {
     simulated: isSimulated, unavailable: whyNoCamera(developHelper),
   });
   await develop.prepare();
-  const dragCopies = new DragCopies({ folder: path.join(userData, 'drag'), metaReader, onState: (state) => send('drag', state) });
+  const maps = new Maps({ binary: path.join(nativeDir, 'filmsimulationstudio-helper'), folder: path.join(userData, 'maps'), isAllowed: () => getSettings().onlineMaps === true, locale });
+  await maps.prepare();
+  const dragCopies = new DragCopies({ folder: path.join(userData, 'drag'), metaReader, withoutLocation: () => getSettings().dragWithoutLocation === true, onState: (state) => send('drag', state) });
   await dragCopies.reset();
-  handleScheme((scan, id) => session.findPhoto(scan, id), previews, (token) => develop.findPicture(token));
+  handleScheme((scan, id) => session.findPhoto(scan, id), previews, (token) => develop.findPicture(token), maps.findPicture);
   registerIpc({
-    window, page: PAGE, session, develop, previews, dragCopies, menus: createMenus({ window, strings, send, flow: getSettings().flow }), store, getSettings, strings,
+    window, page: PAGE, session, develop, previews, dragCopies, maps, menus: createMenus({ window, strings, send, flow: getSettings().flow }), store, getSettings, strings,
     playbackDir,
     allowedPaths: new Set([openOnStart].filter(Boolean) as string[]),
-    info: () => ({ locale, platform: process.platform, version: app.getVersion(), openOnStart, fullscreen: window!.isFullScreen(), simulatedCamera: isSimulated }),
+    info: () => ({ locale, platform: process.platform, version: app.getVersion(), openOnStart, fullscreen: window!.isFullScreen(), simulatedCamera: isSimulated, hasMaps: maps.available }),
   });
   window.on('enter-full-screen', () => send('fullscreen', true));
   window.on('leave-full-screen', () => send('fullscreen', false));
   pollSources(send);
 
-  cleanup.push(() => develop.dispose(), () => dragCopies.dispose(), () => helper.close(), () => metaReader.close(), () => store.flush());
+  cleanup.push(() => develop.dispose(), () => dragCopies.dispose(), () => maps.stop(), () => helper.close(), () => metaReader.close(), () => store.flush());
   app.on('before-quit', (event) => {
     if (closing) return;
     event.preventDefault();
@@ -177,10 +180,10 @@ function whyNoCamera(binary: string): DevelopErrorCode | null {
   return shotFile && !isSimulated ? 'screenshot' : null;
 }
 
-async function reportDamagedFiles({ marks, shifts, settings, history, copies, developed, versions, leftovers, looks }: Record<string, string>, strings: Strings) {
+async function reportDamagedFiles({ marks, shifts, settings, history, copies, developed, versions, leftovers, looks, locations }: Record<string, string>, strings: Strings) {
   const other = [settings, history, copies, developed, versions, leftovers].filter(Boolean) as string[];
   const detail = [
-    marks && strings.damagedMarks(marks), shifts && strings.damagedShifts(shifts), looks && strings.damagedLooks(looks), other.length && strings.damagedOther(other),
+    marks && strings.damagedMarks(marks), shifts && strings.damagedShifts(shifts), locations && strings.damagedLocations(locations), looks && strings.damagedLooks(looks), other.length && strings.damagedOther(other),
   ].filter(Boolean).join('\n\n');
   if (detail) await dialog.showMessageBox({ type: 'warning', message: strings.damagedTitle, detail });
 }

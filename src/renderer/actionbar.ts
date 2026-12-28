@@ -8,7 +8,7 @@ import { t } from './i18n.js';
 import { hasStep, isSelected, markOf, on, selectedPhotos, state, type PagePhoto } from './state.js';
 
 export const PHOTO_MENU: MenuEntry[] = [
-  'single', 'toggleSelect', '-', 'keep', 'reject', 'clearMarks', 'takeRaw', '-', 'develop', 'pasteLook', '-', 'shift', 'reveal', '-', 'selectAll', 'selectNone',
+  'single', 'toggleSelect', '-', 'keep', 'reject', 'clearMarks', 'takeRaw', '-', 'develop', 'pasteLook', '-', 'shift', 'locationSet', 'reveal', '-', 'selectAll', 'selectNone',
 ];
 
 export interface CommandButton extends HTMLButtonElement { action: CommandName }

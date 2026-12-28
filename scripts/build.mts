@@ -9,4 +9,4 @@ const out = join(root, 'out');
 rmSync(out, { recursive: true, force: true });
 const { status } = spawnSync(process.execPath, [join(root, 'node_modules/typescript/bin/tsc'), '-b', join(root, 'tsconfig.json')], { stdio: 'inherit' });
 if (status !== 0) process.exit(status ?? 1);
-for (const name of ['index.html', 'style.css']) copyFileSync(join(root, 'src/renderer', name), join(out, 'src/renderer', name));
+for (const name of ['index.html', 'style.css', 'location.css']) copyFileSync(join(root, 'src/renderer', name), join(out, 'src/renderer', name));

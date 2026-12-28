@@ -2,9 +2,10 @@
  * The one contract between the page and the main process. `preload.ts` exposes it as `window.ft`, `ipc.ts` answers the calls.
  * A name that is not in here, a call that preload.ts does not pass on, or other types on one of the sides do not compile.
  */
+import type { Location, LocationEdit, MapView } from '../core/location.mjs';
 import type { Look } from '../core/look.mjs';
 import type {
-  Answer, CameraEvent, Dest, DevelopedPicture, DevelopError, DevelopFormat, DevelopProgress, DragState, ExportResult, History, MarkChange, Marks, Meta, OpenedPhoto, PhotoLite, PlanOptions,
+  Answer, CameraEvent, Dest, DevelopedPicture, DevelopError, DevelopFormat, DevelopProgress, DragState, ExportResult, FoundPlace, History, MapAnswer, MapSlot, MarkChange, Marks, Meta, OpenedPhoto, PhotoLite, PlanOptions,
   PlanPreview, Progress, Recipe, RenderSlot, RunOutcome, SavedLook, Settings, Source,
 } from './types.js';
 
@@ -18,6 +19,8 @@ export interface InitInfo {
   openOnStart: string | null;
   fullscreen: boolean;
   simulatedCamera: boolean;
+  /** Whether maps, search and place names are possible here at all; the user still has to agree. */
+  hasMaps: boolean;
 }
 
 export interface ScanResult {
@@ -44,6 +47,16 @@ export interface IpcCalls {
   setMarks(changes: MarkChange[]): void;
   /** @param minutes the total correction, 0 removes it @returns all photos, newest first */
   setTimeShift(ids: number[], minutes: number): PhotoLite[];
+  /** Only in the app: the card is not touched, copies get it. @param edit `null`: what the camera wrote counts again @returns these photos */
+  setLocation(ids: number[], edit: LocationEdit | null): PhotoLite[];
+  /** Sends the piece of the map to Apple, if the user agreed. The picture is ft://map/<token>. @param width in points */
+  mapPicture(slot: MapSlot, view: MapView, width: number, height: number): MapAnswer<{ token: string }>;
+  /** Sends the words to Apple, if the user agreed. */
+  findPlaces(text: string): MapAnswer<{ places: FoundPlace[] }>;
+  /** Sends the coordinates to Apple, if the user agreed. */
+  placeName(location: Location): MapAnswer<{ name: string[] }>;
+  /** Opens Apple's page about the sources of the map in the browser. */
+  openMapsLegal(): void;
   setSettings(patch: Partial<Settings>): Settings;
   previewPlan(options: PlanOptions): PlanPreview;
   runPlan(options: PlanOptions): RunOutcome;
@@ -68,7 +81,7 @@ export interface IpcCalls {
   developExport(ids: number[], look: Look, format: DevelopFormat, name: string): ExportResult;
   /**
    * Asks where to save a developed picture that could be saved nowhere before.
-   * @param kept from the result of developExport() @param isUncorrected without the corrected capture time, after the error `time`
+   * @param kept from the result of developExport() @param isUncorrected without the corrected capture time, after the error `time`, or the changed location, after `location`
    * @returns `null` when the user cancelled
    */
   developSaveAs(kept: string, isUncorrected: boolean): { file: string; error?: never } | { error: DevelopError; file?: never } | null;
@@ -122,6 +135,7 @@ export type FtApi = {
 export type CommandName =
   | 'open' | 'changeSource' | 'importLooks' | 'exportLooks' | 'folders' | 'settings' | 'flow' | 'finish' | 'upload' | 'share' | 'undo' | 'redo' | 'selectAll' | 'selectNone' | 'toggleSelect'
   | 'copyLook' | 'pasteLook' | 'saveLook' | 'resetLook' | 'keep' | 'reject' | 'clearMarks' | 'takeRaw' | 'develop' | 'developPhoto' | 'developSelection' | 'shift'
+  | 'locationSet' | 'locationCopy' | 'locationPaste' | 'locationRemove' | 'locationReset' | 'noLocation'
   | 'reveal' | 'areaSelect' | 'areaLab' | 'grid' | 'single' | 'info' | 'recipes' | 'library' | 'previous' | 'next' | 'newest' | 'oldest' | 'zoomIn' | 'zoomOut'
   | 'zoomFit' | 'zoomFull' | 'before' | 'tour' | 'help' | 'safety' | 'projectPage';
 /** A command or a separator line. */

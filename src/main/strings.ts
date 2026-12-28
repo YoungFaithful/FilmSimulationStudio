@@ -14,6 +14,7 @@ export interface Strings {
   damagedTitle: string;
   damagedMarks(file: string): string;
   damagedShifts(file: string): string;
+  damagedLocations(file: string): string;
   damagedOther(files: string[]): string;
   damagedLooks(file: string): string;
   /** Suggested file name. */
@@ -21,6 +22,8 @@ export interface Strings {
   file: string;
   edit: string;
   photo: string;
+  /** Of the submenu. */
+  location: string;
   view: string;
   window: string;
   help: string;
@@ -46,10 +49,11 @@ const STRINGS: Record<'en' | 'de', Strings> = {
     damagedTitle: 'Some saved data could not be read',
     damagedMarks: (file) => `Your saved marks were reset. Photos you had marked appear unmarked again. The unreadable file was kept:\n${file}`,
     damagedShifts: (file) => `Your saved capture-time corrections were reset. The unreadable file was kept:\n${file}`,
+    damagedLocations: (file) => `The locations you set or removed were reset; photos show the location the camera wrote. The unreadable file was kept:\n${file}`,
     damagedOther: (files) => `Your settings or the record of earlier copies and uploads were reset. Please check your folders; photos you already imported may be offered again. Unreadable files were kept:\n${files.join('\n')}`,
     damagedLooks: (file) => `Your saved looks could not be read, the list starts empty. The unreadable file was kept:\n${file}`,
     looksFile: 'FilmSimulationStudio looks',
-    file: 'File', edit: 'Edit', photo: 'Photo', view: 'View', window: 'Window', help: 'Help',
+    file: 'File', edit: 'Edit', photo: 'Photo', location: 'Location', view: 'View', window: 'Window', help: 'Help',
     keys: { '↩': 'Enter', '↖': 'Home', '↘': 'End' },
     commands: {
       open: 'Open card or folder…', changeSource: 'Close card or folder', importLooks: 'Import looks…', exportLooks: 'Export looks…',
@@ -58,6 +62,7 @@ const STRINGS: Record<'en' | 'de', Strings> = {
       toggleSelect: 'Select or deselect photo', copyLook: 'Copy look', pasteLook: 'Apply copied look to selection', saveLook: 'Save look…',
       resetLook: 'Reset to as shot', keep: 'Keep', reject: 'Reject', clearMarks: 'Clear mark',
       takeRaw: 'Take RAW along', develop: 'Open in photo lab', developPhoto: 'Develop photo', developSelection: 'Develop selection with this look…',
+      locationSet: 'Set location…', locationCopy: 'Copy location', locationPaste: 'Paste location', locationRemove: 'Remove location', locationReset: 'Back to the location in the file', noLocation: 'Only photos without location',
       shift: 'Correct capture time…', reveal: process.platform === 'darwin' ? 'Show in Finder' : process.platform === 'win32' ? 'Show in Explorer' : 'Show in folder', areaSelect: 'Select', areaLab: 'Photo lab',
       grid: 'Overview', single: 'Single photo', info: 'Capture data', recipes: 'Recipe list',
       library: 'Recipe library', previous: 'Previous photo', next: 'Next photo', newest: 'Newest photo',
@@ -82,10 +87,11 @@ const STRINGS: Record<'en' | 'de', Strings> = {
     damagedTitle: 'Gespeicherte Daten konnten nicht gelesen werden',
     damagedMarks: (file) => `Ihre gespeicherten Markierungen wurden zurückgesetzt. Bereits markierte Fotos erscheinen wieder ohne Markierung. Die unlesbare Datei wurde aufbewahrt:\n${file}`,
     damagedShifts: (file) => `Ihre gespeicherten Zeitkorrekturen wurden zurückgesetzt. Die unlesbare Datei wurde aufbewahrt:\n${file}`,
+    damagedLocations: (file) => `Ihre gesetzten und entfernten Aufnahmeorte wurden zurückgesetzt; Fotos zeigen wieder den Ort, den die Kamera geschrieben hat. Die unlesbare Datei wurde aufbewahrt:\n${file}`,
     damagedOther: (files) => `Ihre Einstellungen oder das Verzeichnis früherer Kopien und Uploads wurden zurückgesetzt. Bitte prüfen Sie Ihre Ordner; bereits importierte Fotos werden eventuell erneut angeboten. Unlesbare Dateien wurden aufbewahrt:\n${files.join('\n')}`,
     damagedLooks: (file) => `Ihre gespeicherten Looks konnten nicht gelesen werden, die Liste beginnt leer. Die unlesbare Datei wurde aufbewahrt:\n${file}`,
     looksFile: 'FilmSimulationStudio Looks',
-    file: 'Datei', edit: 'Bearbeiten', photo: 'Foto', view: 'Darstellung', window: 'Fenster', help: 'Hilfe',
+    file: 'Datei', edit: 'Bearbeiten', photo: 'Foto', location: 'Aufnahmeort', view: 'Darstellung', window: 'Fenster', help: 'Hilfe',
     keys: { '↩': 'Enter', '↖': 'Pos1', '↘': 'Ende' },
     commands: {
       open: 'Karte oder Ordner öffnen…', changeSource: 'Karte oder Ordner schließen', importLooks: 'Looks importieren…', exportLooks: 'Looks exportieren…',
@@ -94,6 +100,7 @@ const STRINGS: Record<'en' | 'de', Strings> = {
       toggleSelect: 'Foto aus- oder abwählen', copyLook: 'Look kopieren', pasteLook: 'Kopierten Look auf Auswahl anwenden', saveLook: 'Look sichern…',
       resetLook: 'Zurücksetzen wie aufgenommen', keep: 'Behalten', reject: 'Verwerfen', clearMarks: 'Markierung entfernen',
       takeRaw: 'RAW mitnehmen', develop: 'Im Fotolabor öffnen', developPhoto: 'Foto entwickeln', developSelection: 'Auswahl mit diesem Look entwickeln…',
+      locationSet: 'Ort festlegen…', locationCopy: 'Ort kopieren', locationPaste: 'Ort einsetzen', locationRemove: 'Ort entfernen', locationReset: 'Zurück zum Ort in der Datei', noLocation: 'Nur Fotos ohne Aufnahmeort',
       shift: 'Aufnahmezeit korrigieren…', reveal: process.platform === 'darwin' ? 'Im Finder zeigen' : process.platform === 'win32' ? 'Im Explorer zeigen' : 'Im Ordner zeigen', areaSelect: 'Auswählen', areaLab: 'Fotolabor',
       grid: 'Übersicht', single: 'Einzelbild', info: 'Aufnahmedaten', recipes: 'Rezeptliste',
       library: 'Rezept-Bibliothek', previous: 'Vorheriges Foto', next: 'Nächstes Foto', newest: 'Neuestes Foto',

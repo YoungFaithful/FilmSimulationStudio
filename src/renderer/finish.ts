@@ -160,8 +160,10 @@ function renderSummary(note = '') {
       note && warning(note),
       summary?.shifted.photos! > 0 && h('p.shift-line', null, icon('clock'), t('shiftSummary', summary!.shifted.photos)),
       summary?.shifted.outdated! > 0 && h('p.shift-line', null, icon('clock'), t('shiftOutdated', summary!.shifted.outdated)),
+      summary?.located.photos! > 0 && h('p.shift-line', null, icon('pin'), t('locationSummary', summary!.located.photos)),
+      summary?.located.outdated! > 0 && h('p.shift-line', null, icon('pin'), t('locationOutdated', summary!.located.outdated)),
       copyStep('backup', t('stepBackup'), 'backupDir', [hasVideo && check('backupVideos', t('includeVideos'))]),
-      hasUpload && copyStep('upload', t('stepUpload'), 'uploadDir', [hasVideo && check('uploadVideos', t('includeVideos')), check('uploadAsHeic', t('asHeic'))]),
+      hasUpload && copyStep('upload', t('stepUpload'), 'uploadDir', [hasVideo && check('uploadVideos', t('includeVideos')), check('uploadAsHeic', t('asHeic')), check('uploadWithoutLocation', t('uploadWithoutLocation'))]),
       deleteStep(),
       summary?.warnings.map((w) => warning(problemText(w)))),
     h('footer', null, h('p.note', null, summary ? t('hiddenNote') : note ? '' : t('calculating')), goButton, cancel));

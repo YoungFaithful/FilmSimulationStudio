@@ -1,4 +1,5 @@
 // All view state and the rules for marks, filters and undo. Views subscribe to the events they care about.
+import { locationAfter } from '../core/location.mjs';
 import type { InitInfo, MetaUpdate, ScanResult } from '../shared/ipc.js';
 import type { ExportResult, FlowStep, History, Mark, MarkChange, Meta, PhotoLite, Settings } from '../shared/types.js';
 import type { Shot } from './develop.js';
@@ -49,9 +50,11 @@ export interface UnsavedPicture {
   name: string;
   /** Its capture time could not be corrected; it can be saved without that. */
   isTimeProblem: boolean;
+  /** The same for its changed location. */
+  isLocationProblem?: boolean;
 }
 export type Mode = 'welcome' | 'grid' | 'loupe' | 'develop' | 'library';
-export type FilterName = 'all' | 'open' | 'rejected' | 'raw' | 'developed' | 'video' | 'new';
+export type FilterName = 'all' | 'open' | 'rejected' | 'raw' | 'developed' | 'video' | 'new' | 'noLocation';
 
 export interface State {
   env: InitInfo;
@@ -101,9 +104,11 @@ export const state: State = {
 };
 
 interface ShiftChange { id: number; minutes: number }
+type Replay = () => Promise<void>;
 type UndoEntry = { current: PagePhoto | null } & (
   | { shifts: true; before: ShiftChange[]; after: ShiftChange[] }
   | { shifts?: never; before: MarkChange[]; after: MarkChange[] }
+  | { shifts?: never; before: Replay; after: Replay }
 );
 
 let anchor: PagePhoto | null = null; // where a range selection starts
@@ -129,6 +134,7 @@ export const FILTERS: Record<FilterName, (photo: PagePhoto) => unknown> = {
   developed: (p) => p.versions.length > 0,
   video: (p) => p.video,
   new: (p) => !isBackedUp(p),
+  noLocation: (p) => locationAfter(state.meta.get(p.id)?.location, p.location) === null, // not those that are still unread
 };
 
 /** The picture that stands for the photo: the version the user looked at last, else the newest developed one, else (null) the original. */
@@ -174,7 +180,7 @@ export const labList = (scope: Set<number> | null, showsAll: boolean) => state.v
 
 export const unsavedPicture = (token: string | null | undefined) => state.unsaved.find((p) => p.token === token);
 export function addUnsaved(failed: ExportResult['failed']) {
-  const added = failed.flatMap(({ kept, name, error }) => (kept ? [{ token: kept, name, isTimeProblem: error.code === 'time' }] : []));
+  const added = failed.flatMap(({ kept, name, error }) => (kept ? [{ token: kept, name, isTimeProblem: error.code === 'time', isLocationProblem: error.code === 'location' }] : []));
   if (!added.length) return;
   state.unsaved = [...state.unsaved, ...added];
   emit('unsaved');
@@ -273,6 +279,7 @@ function refilter() {
   state.view = state.photos.filter((p) => passes(p) && (!state.film || state.meta.get(p.id)?.filmSim === state.film));
 }
 
+export const refreshView = () => updateView();
 /** Applies the filter again. When the current photo drops out, its neighbour in the old view takes over. */
 function updateView() {
   const before = state.view;
@@ -334,6 +341,12 @@ async function writeShifts(changes: ShiftChange[]) {
   emit('shifts');
 }
 
+/** Adds a step that knows itself how to go back and forth. */
+export function pushStep(step: { before: Replay; after: Replay }) {
+  undoStack.push({ current: state.current, ...step });
+  redoStack.length = 0;
+}
+
 function writeMarks(changes: MarkChange[]) {
   for (const { key, mark } of changes) {
     if (mark) state.marks.set(key, mark);
@@ -348,7 +361,7 @@ function writeMarks(changes: MarkChange[]) {
  * @returns whether anything is different now
  */
 export function changeMarks(photos: PagePhoto[], change: (mark: Mark) => Mark) {
-  const entry: UndoEntry & { shifts?: never } = { current: state.current, before: [], after: [] };
+  const entry: { current: PagePhoto | null; before: MarkChange[]; after: MarkChange[] } = { current: state.current, before: [], after: [] };
   for (const photo of photos) {
     const old = state.marks.get(photo.key) || null;
     const next = change({ ...old });
@@ -366,7 +379,7 @@ export function changeMarks(photos: PagePhoto[], change: (mark: Mark) => Mark) {
 }
 
 function afterMarks() {
-  if (state.filter !== 'all' && state.filter !== 'video' && state.filter !== 'new' && state.filter !== 'developed') updateView();
+  if (state.filter !== 'all' && state.filter !== 'video' && state.filter !== 'new' && state.filter !== 'developed' && state.filter !== 'noLocation') updateView();
   emit('marks');
 }
 
@@ -374,16 +387,17 @@ async function replay(from: UndoEntry[], to: UndoEntry[], side: 'before' | 'afte
   const entry = from.pop();
   if (!entry) return false;
   to.push(entry);
-  if (entry.shifts) {
+  const change = entry[side];
+  if (entry.shifts || typeof change === 'function') {
     try {
-      await writeShifts(entry[side]);
+      await (typeof change === 'function' ? change() : writeShifts(change as ShiftChange[]));
     } catch (error) {
       const index = to.indexOf(entry);
       if (index >= 0) from.push(...to.splice(index, 1));
       throw error;
     }
   } else {
-    writeMarks(entry[side]);
+    writeMarks(change as MarkChange[]);
     afterMarks();
   }
   if (state.view.includes(entry.current!)) setCurrent(entry.current);
@@ -405,7 +419,7 @@ export function addMeta(batch: MetaUpdate[]) {
     }
   }
   if (timesChanged) resort();
-  else if (state.film) updateView();
+  else if (state.film || state.filter === 'noLocation') updateView();
   emit('meta', batch);
 }
 

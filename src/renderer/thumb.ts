@@ -4,6 +4,7 @@ import { h, icon, type IconName } from './dom.js';
 import { formatShift } from './format.js';
 import { t } from './i18n.js';
 import { aspectOf, imageUrl, isBackedUp, isSelected, isStaged, markOf, state, typeLabel, type PagePhoto } from './state.js';
+import { locationStatus } from './location.js';
 import { lookLabel } from './versions.js';
 
 /** The element of a photo with its parts. */
@@ -21,6 +22,7 @@ export type Status = [icon: IconName, text: string, count?: number];
 export const statusOf = (photo: PagePhoto) => [
   photo.versions.length > 0 && ['develop', `${t('chipDone')}: ${photo.versions.map((v) => lookLabel(v.look)).join(', ')}`, photo.versions.length],
   photo.shiftMin && ['clock', t('shifted', formatShift(photo.shiftMin))],
+  locationStatus(photo),
   isBackedUp(photo) && ['disk', t('backedUp')],
   isStaged(photo) && ['cloud', t('staged')],
 ].filter(Boolean) as Status[];
