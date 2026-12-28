@@ -1,8 +1,9 @@
 // Single-photo view: instant thumbnail, then the 1920 px preview, then full resolution after a short dwell.
 import { can, run } from './commands.js';
-import { h, icon, type IconName } from './dom.js';
+import { h } from './dom.js';
 import { exposureLine, filmLine, formatStamp } from './format.js';
 import { t } from './i18n.js';
+import { icon, type IconName } from './icons.js';
 import { infoPanel } from './info.js';
 import { aspectOf, clickSelects, faceOf, hasStep, needsHint, imageUrl, isSelected, markOf, on, setCurrent, setMode, state, videoUrl, type PagePhoto } from './state.js';
 import { decisionOf } from './decision.js';

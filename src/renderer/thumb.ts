@@ -2,9 +2,10 @@
 import type { Mark } from '../shared/types.js';
 import { about, run } from './commands.js';
 import { decisionOf, hasExtraRaw } from './decision.js';
-import { h, icon, type Child, type IconName } from './dom.js';
+import { h, type Child } from './dom.js';
 import { formatShift } from './format.js';
 import { t } from './i18n.js';
+import { icon, type IconName } from './icons.js';
 import { aspectOf, hasStep, imageUrl, isBackedUp, isSelected, isStaged, markOf, state, typeLabel, type PagePhoto } from './state.js';
 import { rawIsUsual, rawNote } from './visible.js';
 import { lookLabel } from './versions.js';
@@ -25,9 +26,9 @@ export type Status = [icon: IconName, text: string, count?: number];
 
 /** Icon and text for everything the app knows about a photo besides its marks. */
 export const statusOf = (photo: PagePhoto) => [
-  photo.versions.length > 0 && ['develop', `${t('chipDone')}: ${photo.versions.map((v) => lookLabel(v.look)).join(', ')}`, photo.versions.length],
+  photo.versions.length > 0 && ['lab', `${t('chipDone')}: ${photo.versions.map((v) => lookLabel(v.look)).join(', ')}`, photo.versions.length],
   photo.shiftMin && ['clock', t('shifted', formatShift(photo.shiftMin))],
-  isBackedUp(photo) && ['disk', t('backedUp')],
+  isBackedUp(photo) && ['backUp', t('backedUp')],
   isStaged(photo) && ['cloud', t('staged')],
 ].filter(Boolean) as Status[];
 
@@ -61,7 +62,7 @@ export function createTile(photo: PagePhoto, { caption }: { caption: boolean }):
   if (caption) {
     const mark = (name: 'drop' | 'keepRaw', content: Child) =>
       h(`button.tile-mark.is-${name}`, { title: t(`${name}Hint`), aria: t(name), tabIndex: -1, onclick: () => about([photo], () => run(name)) }, content);
-    tile.drop = mark('drop', [icon('reject'), h('span', null, t('dropped'))]);
+    tile.drop = mark('drop', [icon('drop'), h('span', null, t('dropped'))]);
     tile.keepRaw = mark('keepRaw', 'RAW');
     tile.marks.append(tile.drop, tile.keepRaw);
   }
@@ -73,7 +74,7 @@ export function createTile(photo: PagePhoto, { caption }: { caption: boolean }):
 }
 
 /** The checkbox on every photo, the obvious way to select it. */
-export const tickBox = () => h('button.tick', { title: t('selectPhoto'), aria: t('selectPhoto'), tabIndex: -1 }, h('i.box', null, icon('keep')));
+export const tickBox = () => h('button.tick', { title: t('selectPhoto'), aria: t('selectPhoto'), tabIndex: -1 }, h('i.box', null, icon('tick')));
 
 export function fitFrame(tile: Tile) {
   const aspect = aspectOf(tile.photo);
@@ -119,7 +120,7 @@ function noteOf(photo: PagePhoto) {
 export function markChips(mark: Mark) {
   const decision = decisionOf(mark);
   return [
-    decision === 'dropped' && h('span.chip.chip-dropped', { title: t('dropped') }, icon('reject'), h('span', null, t('dropped'))),
+    decision === 'dropped' && h('span.chip.chip-dropped', { title: t('dropped') }, icon('drop'), h('span', null, t('dropped'))),
     decision === 'raw' && h('span.chip.chip-raw', { title: t('rawKept') }, 'RAW'),
   ].filter(Boolean) as HTMLSpanElement[];
 }

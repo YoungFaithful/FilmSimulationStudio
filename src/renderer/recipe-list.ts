@@ -1,9 +1,10 @@
 // The recipes beside the picture in the photo lab: one click tries a look on the photo. The full library is elsewhere.
 import type { Look } from '../core/look.mjs';
 import type { Recipe, SavedLook } from '../shared/types.js';
-import { h, icon } from './dom.js';
+import { h } from './dom.js';
 import { canister, filmLabel } from './films.js';
 import { t } from './i18n.js';
+import { icon } from './icons.js';
 import { lookOf, type LibraryEntry } from './look-text.js';
 
 const ALL = '';
@@ -21,7 +22,7 @@ export function createRecipeList({ onPick, onLibrary }: { onPick: (look: Look, e
   const filter = h('select', { aria: t('filterRecipes'), title: t('filterRecipes'), onchange: () => { filter.blur(); draw(); } });
   const list = h('div.recipe-rows');
   const element = h('div.recipe-list', null,
-    h('div.recipe-tools', null, filter, h('button.quiet', { onclick: onLibrary, title: `${t('libraryTitle')} (L)` }, icon('grid'), t('openLibrary'))),
+    h('div.recipe-tools', null, filter, h('button.quiet', { onclick: onLibrary, title: `${t('libraryTitle')} (L)` }, icon('recipes'), t('openLibrary'))),
     list);
 
   const tagName = (name: string) => t('tags')[name] || name;

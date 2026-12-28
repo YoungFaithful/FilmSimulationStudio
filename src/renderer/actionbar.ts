@@ -2,10 +2,11 @@
 // next step. It stays on one line: when it gets narrow, the drag field gives way (style.css). What it offers is decided in visible.ts.
 import type { CommandName, MenuEntry } from '../shared/ipc.js';
 import { isPossible, run, syncMenu } from './commands.js';
-import { h, icon, type Child } from './dom.js';
+import { h, type Child } from './dom.js';
 import { createTray } from './drag-tray.js';
 import { hotkey } from './format.js';
 import { t } from './i18n.js';
+import { icon } from './icons.js';
 import { photoLine } from './loupe.js';
 import { hintDone, markOf, needsHint, on, selectedPhotos, state, type PagePhoto } from './state.js';
 import { hasExtraRaw, isTakenBack } from './decision.js';
@@ -32,8 +33,8 @@ export function initActionBar() {
   const none = commandButton('selectNone', '.quiet', t('selectNone'), t('selectNone'), 'Esc');
   // One decision: kept unless one of these is pressed. The keys are about the photo with the frame, so they are only named there.
   const key = (name: string) => h('kbd', { ariaHidden: 'true' }, hotkey(name));
-  const drop = commandButton('drop', '.mark-drop', [icon('reject'), t('drop'), key('⌫')], t('dropHint'));
-  const raw = commandButton('keepRaw', '.mark-raw', [icon('disk'), t('keepRaw'), key('R')], t('keepRawHint'));
+  const drop = commandButton('drop', '.mark-drop', [icon('drop'), t('drop'), key('⌫')], t('dropHint'));
+  const raw = commandButton('keepRaw', '.mark-raw', [icon('save'), t('keepRaw'), key('R')], t('keepRawHint'));
   const tray = createTray(() => (state.selection.size ? selectedPhotos() : [state.current].filter(Boolean) as PagePhoto[]), () => state.selection.size > 0);
   const finish = commandButton('finish', '', t('finish'), t('finishHint'), '⌘↩');
   const develop = commandButton('develop', '', h('span'), t('developKey'), 'D');

@@ -212,6 +212,8 @@ Bug reports and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md
 
 [MIT](LICENSE). FilmSimulationStudio includes [ExifTool](https://exiftool.org) by Phil Harvey, which has [its own licence](https://exiftool.org/#license).
 
+The icons of the interface are [Material Design Icons](https://pictogrammers.com/library/mdi/) by the Pictogrammers, under the [Apache License 2.0](THIRD-PARTY-NOTICES.md). The licence is also part of the app, in its resources folder.
+
 The film canister artwork and the app icon were generated with an AI image model. They contain no FUJIFILM logos. The names of the film simulations are trademarks of FUJIFILM and only describe which simulation is meant.
 
 This is an independent project. It is not affiliated with, endorsed by or supported by FUJIFILM Corporation or Google. Their product names are trademarks of their owners.

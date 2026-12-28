@@ -345,6 +345,8 @@ Metadata for all photos is read in the background after a scan and pushed in bat
   (a second click takes them back), the drag field (`drag-tray.ts`), "Back up and clear…" and "Develop". One button is filled, the next step:
   developing chosen RAW files on the Mac, else backing up. The bar is one line that never overlaps from the smallest window (1000 px) on:
   what is secondary disappears in narrow windows, then the drag field gives way, the buttons never do.
+- **Icons** (`icons.ts`): path data copied from Material Design Icons, named by what they mean here. Outlined forms, 16 px next to text. A button
+  without a text needs `title` and `aria-label`. A new icon comes from the same set; the licence is in `THIRD-PARTY-NOTICES.md` and in the packaged app.
 - **Hints** are shown until the function was used once (`needsHint()`); the help dialog repeats them.
 - **Selection** (`state.ts`): the circle on a photo, Cmd/Ctrl-click and Shift-click work alike in the overview and in both
   filmstrips. Clicks and arrow keys keep the selection; Esc and "Clear" end it. In the overview commands act on the selection,

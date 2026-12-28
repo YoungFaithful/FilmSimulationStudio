@@ -4,13 +4,14 @@ import { commandButton, initActionBar, PHOTO_MENU } from './actionbar.js';
 import { about, defineCommands, isTyping, popupMenu, run, runFromMenu, syncMenu, type Command } from './commands.js';
 import { decided, hasExtraRaw, isTakenBack, type Decision } from './decision.js';
 import { developKey, developKeyUp, initDevelop, labPhotos, labZoom, labZoomFull, showSafety } from './develop.js';
-import { h, icon, type IconName } from './dom.js';
+import { h } from './dom.js';
 import { initTray, openShare, type ToastAction } from './drag-tray.js';
 import { setArtwork } from './films.js';
 import { initFinish, openFinish } from './finish.js';
 import { extendSelection, initGrid, moveRow, relayout } from './grid.js';
 import { initHelp, toggleHelp } from './help.js';
 import { formatShift } from './format.js';
+import { icon, type IconName } from './icons.js';
 import { belongsToControl } from './keys.js';
 import { setLocale, t } from './i18n.js';
 import { closeLibrary, initLibrary, runExport, runImport } from './library.js';
@@ -99,7 +100,7 @@ function initAppBar() {
     return button;
   };
   const select = tab('area-select', 'areaSelect', 'grid', t('areaSelect'), '⌘1');
-  const lab = tab('area-lab', 'areaLab', 'develop', t('areaLab'), '⌘2');
+  const lab = tab('area-lab', 'areaLab', 'lab', t('areaLab'), '⌘2');
   document.getElementById('appbar')!.append(
     h('div.appbar-left', null, sourceButton),
     h('nav.areas', null, select, lab),

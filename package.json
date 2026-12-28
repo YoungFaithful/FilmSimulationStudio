@@ -43,6 +43,10 @@
       "assets/films/*.webp",
       "package.json"
     ],
+    "extraResources": [
+      "LICENSE",
+      "THIRD-PARTY-NOTICES.md"
+    ],
     "asarUnpack": [
       "node_modules/exiftool-vendored.*/**"
     ],

@@ -1,8 +1,9 @@
 // The handle for dragging photos out of the app, into a browser or the Finder. The main process picks the files. It hands
 // out temporary copies, which are made in the background as soon as photos are ticked, unless the user wants the originals.
 import type { DragState } from '../shared/types.js';
-import { h, icon, openDialog } from './dom.js';
+import { h, openDialog } from './dom.js';
 import { t } from './i18n.js';
+import { icon } from './icons.js';
 import { emit, state, type PagePhoto } from './state.js';
 
 const { ft } = window;
@@ -123,7 +124,7 @@ export function createTray(photosOf: () => PagePhoto[], isChosen: () => boolean 
       } else if (missing) notify(t('trayMissing', missing), 'reject', 5000);
       else if (files) notify(t('trayDragging', files));
     },
-  }, icon('drag'), h('span', null, title, line));
+  }, icon('dragOut'), h('span', null, title, line));
   const rawLabel = h('label.check.tray-raw', { title: t('trayRawHint') }, raw, h('span', null, t('trayRaw')));
   const element = h('div.tray', null, handle, rawLabel);
 

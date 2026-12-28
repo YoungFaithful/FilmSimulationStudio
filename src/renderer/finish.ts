@@ -2,9 +2,10 @@
 // (and, for deletions, once more in the system dialog shown by the main process).
 import type { DestSummary, FolderSetting, PlanOptionName, PlanOptions, PlanPreview, Progress, RunOutcome, RunResult } from '../shared/types.js';
 import { decisionOf, hasExtraRaw, type Decision } from './decision.js';
-import { h, icon, type Child } from './dom.js';
+import { h, type Child } from './dom.js';
 import { formatBytes } from './format.js';
 import { problemText, t } from './i18n.js';
+import { icon } from './icons.js';
 import { hasStep, markOf, state } from './state.js';
 
 const dialog = h('dialog.sheet.finish');
@@ -231,9 +232,9 @@ function renderResult({ result, error, saveError }: { result?: RunResult; error?
   const lines = [
     error && warning(error.message || t('unknownError')),
     saveError && warning(t('saveFailed', saveError)),
-    result && h('p.result-line', null, icon('keep'), t('resCopied', result.copied)),
+    result && h('p.result-line', null, icon('done'), t('resCopied', result.copied)),
     result?.skipped! > 0 && h('p.result-line.dim', null, t('resSkipped', result!.skipped)),
-    result?.deleted! > 0 && h('p.result-line', null, icon('reject'), t('resDeleted', result!.deleted)),
+    result?.deleted! > 0 && h('p.result-line', null, icon('trash'), t('resDeleted', result!.deleted)),
     failed.length > 0 && problemList(t('resFailed', failed.length), failed.map((f) => [f.path, f.error])),
     notDeleted.length > 0 && problemList(t('resDeleteSkipped', notDeleted.length), notDeleted.map((f) => [f.path, f.reason])),
     whyKept && h('p.note', null, t(whyKept)),

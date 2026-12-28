@@ -1,11 +1,12 @@
 // A short round through the app: at most four pages, each about something that is on the screen right now.
 import type { FlowStep } from '../shared/types.js';
-import { h, icon, openDialog, type IconName } from './dom.js';
+import { h, openDialog } from './dom.js';
 import { t } from './i18n.js';
+import { icon, type IconName } from './icons.js';
 import { hasStep, state } from './state.js';
 
 const PAGES: [name: 'select' | 'develop' | 'share' | 'backup', step: FlowStep | null, sign: IconName, target: string][] = [
-  ['select', null, 'keep', '#area-select'], ['develop', 'develop', 'film', '#area-lab'], ['share', 'share', 'cloud', '#actionbar'], ['backup', 'backup', 'disk', '#actionbar'],
+  ['select', null, 'tick', '#area-select'], ['develop', 'develop', 'lab', '#area-lab'], ['share', 'share', 'dragOut', '#actionbar'], ['backup', 'backup', 'backUp', '#actionbar'],
 ];
 
 export async function showTour() {

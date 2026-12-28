@@ -1,5 +1,6 @@
-import { h, icon } from './dom.js';
+import { h } from './dom.js';
 import { t } from './i18n.js';
+import { icon } from './icons.js';
 import { state } from './state.js';
 import { showTour } from './tour.js';
 

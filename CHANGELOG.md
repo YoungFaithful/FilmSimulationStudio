@@ -19,6 +19,7 @@ A simpler interface with the same functions, and a simpler way to sort out photo
 - **Bar at the bottom:** almost empty until you select something, then only what fits these photos, with one filled button for the next step. "Back up and clear…" is always there. The "…" menu is gone.
 - **Single photo:** arrows and the circle for selecting are on the picture, film and exposure in the bar.
 - **Photo lab:** the picture is larger. One panel at the right shows either Recipes or Adjust, with the settings grouped as Film, Light, Colour, Detail and Output. The film simulations are two rows of small canisters. Closed groups say their values in one line, and the app remembers which are open. The 100 % window is a small sample in the corner that grows with a click. The line above the picture mentions the camera only while there is something to wait for.
+- **New icons** from one set, the Material Design Icons: Settings is a gear, the photo lab a flask, recipes an open book.
 - **Dialogs** with shorter texts. The pause that starts a new group is now chosen in the settings.
 - "With RAW" for dragging is asked where it matters: in the explanation of the drag field, and in the bar when a photo is only a RAW file.
 
