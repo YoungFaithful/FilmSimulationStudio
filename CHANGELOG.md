@@ -1,9 +1,21 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 – 2026-12-28
 
-- New view Develop (`D`, macOS, experimental): an X-T5 connected by USB develops RAF files again with another look. With camera previews, a 100 % window, looks for several photos at once, and JPEG or HEIF as the result.
-- New recipe library (`L`): 26 looks to try, and your own saved looks with export and import.
+New:
+
+- **Develop** (`D`, macOS, experimental): an X-T5 connected by USB develops RAF files again with another look. With camera previews, a 100 % window, looks for several photos at once, and JPEG or HEIF as the result.
+- **Recipe library** (`L`): 26 original recipes to try on your photos.
+- **Saved looks**: keep your own looks, and export or import them as a file.
+- Film canister artwork for all twelve film simulations, and a new app icon.
+
+Please read before you use Develop:
+
+- It is experimental and unofficial, not affiliated with, endorsed by or supported by FUJIFILM. Use it at your own risk.
+- The commands were proven on one X-T5 with firmware 4.31, using a separate test program. The app's own connection to the camera has so far run only against a simulated camera.
+- "Send to camera" is a disabled placeholder. The app cannot write looks to the camera.
+
+Credits: the canister artwork and the app icon were generated with an AI image model and contain no FUJIFILM logos. The names of the film simulations are trademarks of FUJIFILM, used only to describe them.
 
 ## 0.1.1
 

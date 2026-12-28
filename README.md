@@ -10,7 +10,7 @@ FilmSimulationStudio is a free desktop app for photographers who shoot HIF or JP
 
 FilmSimulationStudio was called Fototresor until version 0.1.0. Your settings and marks are carried over the first time you start the new version, see the [changelog](CHANGELOG.md).
 
-**Status: version 0.1, an early release.** macOS is the main platform. Linux and Windows are experimental. Please read [what has not been tested yet](#known-limitations) and make your first runs with a card whose photos are also stored somewhere else.
+**Status: version 0.2, an early release.** macOS is the main platform. Linux and Windows are experimental. Please read [what has not been tested yet](#known-limitations) and make your first runs with a card whose photos are also stored somewhere else.
 
 ## Screenshots
 
@@ -115,7 +115,7 @@ Every change is rendered by the camera as a small preview, followed by a 100 % d
 - Only RAF files taken with an X-T5 in the format L 3:2 work, no HDR shots and no multiple exposures.
 - HEIF is possible only with clarity 0 and sRGB. Dynamic range cannot be higher than the photo was taken with.
 
-The recipe library (`L`) holds 26 ready-made looks next to your own. Try them on a photo, save them, or export yours as a file. Sending a look to the camera's custom slots is not possible yet.
+The recipe library (`L`) holds 26 ready-made looks next to your own, each with the film canister of its film simulation. Try them on a photo, save them, or export yours as a file. Sending a look to the camera's custom slots is not possible yet.
 
 ![A recipe with all its values](docs/screenshots/recipe.jpg)
 
@@ -194,6 +194,8 @@ Bug reports and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md
 ## Licence
 
 [MIT](LICENSE). FilmSimulationStudio includes [ExifTool](https://exiftool.org) by Phil Harvey, which has [its own licence](https://exiftool.org/#license).
+
+The film canister artwork and the app icon were generated with an AI image model. They contain no FUJIFILM logos. The names of the film simulations are trademarks of FUJIFILM and only describe which simulation is meant.
 
 This is an independent project. It is not affiliated with, endorsed by or supported by FUJIFILM Corporation or Google. Their product names are trademarks of their owners.
 
