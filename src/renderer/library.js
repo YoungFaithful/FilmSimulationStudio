@@ -1,7 +1,7 @@
 // The recipe library: a shelf of film canisters. The user's own looks first, then the recipes that come with the app.
 import { h, icon } from './dom.js';
 import { applyLook } from './develop.js';
-import { canister, filmColour, filmLabel, setArtwork } from './films.js';
+import { canister, filmColour, filmLabel } from './films.js';
 import { getLocale, t } from './i18n.js';
 import { lookSheet } from './look-text.js';
 import { askName } from './prompt.js';
@@ -27,7 +27,7 @@ const showFilm = (element, film) => element.style.setProperty('--film', film ? f
 /** Runs an action and says so when it fails. */
 const act = (action, failed = 'lookFailed', duration) => () => action().catch(() => toast(t(failed), 'reject', duration));
 
-export async function initLibrary(options) {
+export function initLibrary(options) {
   toast = options.toast;
   root.append(
     h('header.loupe-top', null,
@@ -45,7 +45,6 @@ export async function initLibrary(options) {
     }
     mode = next;
   });
-  setArtwork((await ft.getLibrary()).art);
 }
 
 export const closeLibrary = () => setMode(back === 'library' || (back !== 'welcome' && !state.source) ? 'welcome' : back);

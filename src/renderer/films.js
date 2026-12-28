@@ -1,5 +1,5 @@
 // Film canisters: a generic 35 mm cartridge, drawn here, with colours of its own for every film simulation. A file
-// assets/films/<film-id>.png replaces the drawing.
+// assets/films/<film-id>.webp replaces the drawing.
 import { filmById } from '../core/look.mjs';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -7,9 +7,9 @@ const NS = 'http://www.w3.org/2000/svg';
 const DESIGNS = {
   provia: ['#2c5aa8', '#f0c75e', '#fdf6e3', 'horizon', 'PROVIA'],
   velvia: ['#b81f4a', '#ff8a3c', '#fff3e6', 'sun', 'VELVIA'],
-  astia: ['#e9b9a8', '#c9707a', '#4c2230', 'waves', 'ASTIA'],
+  astia: ['#b795c6', '#c9707a', '#4c2230', 'waves', 'ASTIA'],
   'classic-chrome': ['#59656e', '#c56a3d', '#f3ece0', 'bars', 'CLASSIC', 'CHROME'],
-  'reala-ace': ['#5b4a9e', '#b9a7ef', '#f7f3ff', 'rings', 'REALA', 'ACE'],
+  'reala-ace': ['#2f7fa6', '#a8dcf0', '#f3fbff', 'rings', 'REALA', 'ACE'],
   'pro-neg-hi': ['#d58a24', '#2a1c10', '#1d130a', 'diagonal', 'PRO NEG', 'HI'],
   'pro-neg-std': ['#c9b48c', '#8a6a45', '#35261a', 'diagonal', 'PRO NEG', 'STD'],
   'classic-neg': ['#a8452f', '#5fb0ad', '#fbeedd', 'bars', 'CLASSIC', 'NEG'],
@@ -55,7 +55,7 @@ const MOTIFS = {
 export function canister(filmId, { leader = false } = {}) {
   if (artwork.has(filmId)) {
     const img = document.createElement('img');
-    Object.assign(img, { src: `../../assets/films/${filmId}.png`, alt: '', draggable: false, className: 'canister' });
+    Object.assign(img, { src: `../../assets/films/${filmId}.webp`, alt: '', draggable: false, className: 'canister' });
     return img;
   }
   const [body, second, ink, motif, ...lines] = DESIGNS[filmId] || UNKNOWN;

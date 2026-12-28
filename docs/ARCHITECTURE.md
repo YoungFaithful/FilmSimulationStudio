@@ -252,7 +252,7 @@ Metadata for all photos is read in the background after a scan and pushed in bat
   While a folder is being scanned, keys, time correction and Finish are blocked.
 - **Develop** (`develop.js`, controls in `develop-panel.js`): embedded preview at once, small camera preview after a change,
   full-size render for the 100 % window once that has settled. Edits live in memory until the source changes.
-- **Recipe library** (`library.js`): canisters are drawn in `films.js`; `assets/films/<film-id>.png` replaces a drawing.
+- **Recipe library** (`library.js`): canisters are drawn in `films.js`; `assets/films/<film-id>.webp` replaces a drawing.
   `send-to-camera.js` is an empty interface behind a flag that is off. It needs its own safety review.
 - **Finish dialog**: the full summary of what will be copied where and what will be deleted, including photos
   hidden by the current filter. Cancel is the default.

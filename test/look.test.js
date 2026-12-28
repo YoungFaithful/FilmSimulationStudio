@@ -138,3 +138,8 @@ test('every recipe of the library is a valid look', () => {
     assert.doesNotThrow(() => cleanLook({ film: recipe.film, ...recipe.settings }), recipe.id);
   }
 });
+
+test('every film simulation has its canister picture', () => {
+  const pictures = fs.readdirSync(path.join(__dirname, '../assets/films')).map((name) => path.parse(name).name);
+  assert.deepEqual(pictures.sort(), look.FILMS.map((film) => film.id).sort());
+});

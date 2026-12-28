@@ -167,7 +167,7 @@ function registerIpc({ window, page, session, develop, store, getSettings, info,
   handle('getLibrary', () => ({
     recipes: library,
     looks: store.getLooks(),
-    art: fs.existsSync(FILM_ART) ? fs.readdirSync(FILM_ART).filter((f) => f.endsWith('.png')).map((f) => f.slice(0, -4)) : [],
+    art: fs.existsSync(FILM_ART) ? fs.readdirSync(FILM_ART).filter((f) => f.endsWith('.webp')).map((f) => path.parse(f).name) : [],
   }));
   handle('saveLook', (name, look) => {
     check(isText(name), 'name');

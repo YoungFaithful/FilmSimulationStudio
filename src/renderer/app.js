@@ -1,5 +1,6 @@
 import { developKey, developKeyUp, initDevelop } from './develop.js';
 import { h, icon } from './dom.js';
+import { setArtwork } from './films.js';
 import { initFinish, openFinish } from './finish.js';
 import { extendSelection, initGrid, moveRow, relayout, reveal } from './grid.js';
 import { initHelp, toggleHelp } from './help.js';
@@ -320,6 +321,7 @@ async function start() {
   initToolbar();
   initGrid();
   initLoupe();
+  setArtwork((await ft.getLibrary()).art); // before anything draws a canister
   initDevelop({ toast });
   initLibrary({ toast });
   initHelp();

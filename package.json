@@ -34,7 +34,7 @@
     "productName": "FilmSimulationStudio",
     "files": [
       "src/**/*",
-      "assets/films/*.png",
+      "assets/films/*.webp",
       "package.json"
     ],
     "asarUnpack": [
