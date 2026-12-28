@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- New view Develop (`D`, macOS, experimental): an X-T5 connected by USB develops RAF files again with another look. With camera previews, a 100 % window, looks for several photos at once, and JPEG or HEIF as the result.
+- New recipe library (`L`): 26 looks to try, and your own saved looks with export and import.
+
 ## 0.1.1
 
 - Renamed from Fototresor to FilmSimulationStudio. The app works as before.

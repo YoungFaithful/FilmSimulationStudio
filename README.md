@@ -14,13 +14,15 @@ FilmSimulationStudio was called Fototresor until version 0.1.0. Your settings an
 
 ## Screenshots
 
-The pictures shown are computer-generated.
+The pictures shown are computer-generated, except for the photo of the castle in Develop. The screenshots of Develop use a simulated camera.
 
 | Overview | Single photo |
 |---|---|
 | ![Overview with days, time groups and marks](docs/screenshots/grid.jpg) | ![Single photo with capture data](docs/screenshots/loupe.jpg) |
 | **Finish** | **Adjust capture time** |
 | ![Summary before anything is copied or deleted](docs/screenshots/finish.jpg) | ![Correcting a camera clock that was wrong](docs/screenshots/time-correction.jpg) |
+| **Develop** | **Recipe library** |
+| ![RAW development with film simulations, white balance, tone and a 100 % window](docs/screenshots/develop.jpg) | ![Shelf of film canisters with recipes](docs/screenshots/library.jpg) |
 
 ## How it works
 
@@ -55,6 +57,9 @@ What gets copied:
 | `Enter`, `Esc` | Switch between single photo and grid |
 | `Space` or `Z` | 100 % zoom, drag to pan (in the grid: open the photo) |
 | `I` | Capture data (single photo) |
+| `D` | Develop |
+| `L` | Recipe library |
+| `B` (hold) | Before / after (Develop) |
 | `⌘ Enter` | Finish |
 | `?` | Show these shortcuts |
 
@@ -94,6 +99,24 @@ You can also drag the files into the browser window.
 Photos marked with `E` are copied to a "To develop" folder, and on macOS a button starts X RAW Studio. Open the folder there.
 
 X RAW Studio uses the camera itself to develop the pictures. The camera must be connected by USB, set to "USB RAW CONV./BACKUP RESTORE", and be the same model that took the photo.
+
+## Develop RAW files in the camera (experimental)
+
+In the Develop view (`D`), your camera develops a RAF from the computer again, with another look. You get the camera's own film simulations, as JPEG or HEIF. macOS only.
+
+1. Set the camera's USB mode to "USB RAW CONV./BACKUP RESTORE" and connect it by cable. It needs no card for this.
+2. Quit Preview, Photos, Image Capture and X RAW Studio. They hold on to the camera.
+3. Open a folder or card with RAF files, choose a photo and press `D`.
+
+Every change is rendered by the camera as a small preview, followed by a 100 % detail. Double-click a slider to reset it. Select several photos in the filmstrip to give them all the same look, one after another. The results go to a folder on your computer, never to the card.
+
+- **Unofficial, at your own risk.** The commands are not documented by FUJIFILM. They were tried on one X-T5 with firmware 4.31. The app refuses other models, and firmware other than 4.31 and 4.32.
+- The app sends only a short, fixed list of commands. It does not change camera settings or the custom slots C1 to C7. If anything unexpected happens, it stops and asks you to switch the camera off and on again.
+- HEIF is possible only with clarity 0 and sRGB. Dynamic range cannot be higher than the photo was taken with.
+
+The recipe library (`L`) holds 26 ready-made looks next to your own. Try them on a photo, save them, or export yours as a file. Sending a look to the camera's custom slots is not possible yet.
+
+![A recipe with all its values](docs/screenshots/recipe.jpg)
 
 ## Install on macOS
 
@@ -135,6 +158,7 @@ These points have not been tested on real hardware yet:
 - whether Google Photos accepts and displays the renamed HIF files and the RAF files
 - whether X RAW Studio accepts RAF files with a corrected capture time
 - time correction of very large videos
+- the Develop view as part of this app: its command sequence was tried on an X-T5 with a separate test program, the app itself so far only with a simulated camera
 
 These limits are known:
 

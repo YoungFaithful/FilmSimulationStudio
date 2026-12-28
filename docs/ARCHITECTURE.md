@@ -13,6 +13,11 @@ and then, after one confirmation pop-up, copies, verifies and only then deletes.
    regular file, same size and modification time as scanned) immediately before `unlink`.
 4. **The renderer never touches the file system.** It sends photo ids and options; the main process decides.
 5. No photo data ever leaves the machine. No telemetry.
+   Develop sends a RAF to the user's own camera by cable, nowhere else.
+6. **The camera gets only what `guard.swift` allows**: a fixed list of commands, two properties to write, and deletion
+   only of a result that appeared after our own trigger. After an unexpected answer nothing more is sent, nothing is
+   repeated, and the user is asked to restart the camera.
+7. **Nothing automated may reach a real camera.** Tests, screenshots and development runs set `FSS_FAKE_CAMERA=1`.
 
 ## Layers
 
@@ -21,6 +26,7 @@ src/core/       pure Node.js, no Electron imports, fully unit-tested (node --tes
 src/main/       Electron main process: window, IPC, custom protocol, dialogs, preview helper
 src/renderer/   UI (plain HTML/CSS/ES modules, no build step, no framework)
 native/macos/   filmsimulationstudio-helper (Swift, ImageIO): full-resolution decode and fallback previews
+native/macos/develop/   filmsimulationstudio-develop (Swift, ImageCaptureCore): RAW development in the camera
 ```
 
 Plain JavaScript (CommonJS in core/main, ES modules in the renderer) with JSDoc types. No bundler, no transpiler.
@@ -39,6 +45,10 @@ Plain JavaScript (CommonJS in core/main, ES modules in the renderer) with JSDoc 
 | `plan.js` | Photos + marks + history + options -> plan (copy jobs, delete list, totals); reads destinations, changes nothing |
 | `transfer.js` | Execute a plan: copy to `.part`, hash, fsync, re-read and compare, rename; then delete |
 | `volumes.js` | Find memory cards (folders containing `DCIM`), eject |
+| `look.mjs` | The look model shared with the renderer: films, settings, allowed values, dependencies, fitting a look to a photo |
+| `looks.js` | Saved looks (`looks.json`), export and import |
+| `recipe-library.json` | The bundled recipes, validated by a test |
+| `develop-queue.js` | One camera job at a time: exports first, of previews only the newest; stands still after a camera error until `reset()` |
 
 ### Data shapes
 
@@ -179,6 +189,17 @@ fails between two files can still leave half a photo. Cancelling takes effect be
   requested last, once that is complete. The dialog names the RAW files of kept
   photos that `delUnmarkedRaw` removes.
 
+### Develop
+
+- **One helper process per RAF**, which is one camera session: it uploads the file once, renders as often as asked (JSON
+  lines on stdin and stdout), and ends when the user moves to another photo. A second upload within one session has not been
+  tried on a camera.
+- `camera-session.js` runs the helper, `develop.js` connects queue, sessions, temporary pictures (`ft://develop/<token>`) and
+  the output folder, which must not be on the card or in the source. `develop.log` in the user-data folder records every command.
+- The helper checks everything itself: programs that hold the camera, exactly one Fujifilm device, model, firmware, USB
+  mode, empty object list, value ranges, and every result before it is deleted from the camera.
+- `filmsimulationstudio-develop --selftest` tests it against a simulated camera; `--sample-raf FILE SEED` writes a synthetic RAF.
+
 ### IPC contract (`window.ft` in the renderer, exposed by `preload.js`)
 
 | Call | Returns |
@@ -196,9 +217,17 @@ fails between two files can still leave half a photo. Cancelling takes effect be
 | `ft.cancelRun()` | `void` |
 | `ft.openVideo(id)` | `void`; opens a copy in the default player |
 | `ft.reveal(target)`, `ft.openGooglePhotos()`, `ft.openRawStudio()`, `ft.eject()` | `void` |
+| `ft.developOpen(id)` | `{ asShot, model, firmware }`; wait for it before rendering the same photo |
+| `ft.developRender(id, 'preview' \| 'detail', look)` | `{ token, width, height, warnings, ms }` |
+| `ft.developExport(ids, look, 'heif' \| 'jpeg')` | `{ done, failed, cancelled, error? }`; emits `developProgress` |
+| `ft.developCancel()`, `ft.developClose()`, `ft.developReset()` | `void`; `Reset` only after the user restarted the camera |
+| `ft.getLibrary()` | `{ recipes, looks, art }` |
+| `ft.saveLook(name, look)`, `ft.renameLook(id, name)`, `ft.deleteLook(id)`, `ft.exportLooks()`, `ft.importLooks()` | see `looks.js` |
 | `ft.on('progress' \| 'meta' \| 'sources' \| 'fullscreen' \| 'command', cb)` | unsubscribe function; `fullscreen` carries a bool, `command` the menu command `open`, `shift`, `finish` or `help` |
 
 `PhotoLite = { id, key, name, time, shiftMin, size, image: ext \| null, raw: bool, video: bool, files: [{ name, size, kind }] }`.
+Develop calls return failures as `{ error: { code, reason, powerCycle } }` and outdated requests as `{ superseded: true }`.
+The events `develop` (state of the camera) and `developProgress` belong to them.
 Metadata for all photos is read in the background after a scan and pushed in batches via the `meta` event
 (`[{ id, meta, time }]`); results are cached by photo key.
 
@@ -211,6 +240,10 @@ Metadata for all photos is read in the background after a scan and pushed in bat
 - **Keys**: arrows browse, Home/End newest and oldest photo, `X`/Delete reject and advance, `P` keep and advance, `U` clear, `F` RAW flag, `E` edit
   flag, Space/`Z` zoom, Enter/Esc switch grid and loupe, `I` info, `T` adjust capture time, Cmd/Ctrl+`Z` undo, Cmd/Ctrl+Shift+`Z` redo, `?` help.
   While a folder is being scanned, keys, time correction and Finish are blocked.
+- **Develop** (`develop.js`, controls in `develop-panel.js`): embedded preview at once, small camera preview after a change,
+  full-size render for the 100 % window once that has settled. Edits live in memory until the source changes.
+- **Recipe library** (`library.js`): canisters are drawn in `films.js`; `assets/films/<film-id>.png` replaces a drawing.
+  `send-to-camera.js` is an empty interface behind a flag that is off. It needs its own safety review.
 - **Finish dialog**: the full summary of what will be copied where and what will be deleted, including photos
   hidden by the current filter. Cancel is the default.
 - UI strings in German and English (`i18n.js`), chosen from the system locale.
@@ -228,7 +261,9 @@ they are; the defaults, which are never stored, are now below `Pictures/FilmSimu
 - `FSS_USERDATA=<dir>` use a separate user-data folder.
 - `FSS_SOURCE=<dir>` open this folder on start.
 - `FSS_SHOT=<file.png>` windowed 1600x1000, capture a screenshot once idle and quit;
-  `FSS_EVAL=<js>` run this in the renderer before the screenshot.
+  `FSS_EVAL=<js>` run this in the renderer before the screenshot. Develop refuses to work with `FSS_SHOT` unless the camera is simulated.
+- `FSS_FAKE_CAMERA=1` simulated camera, no device access. `FSS_FAKE_SPEED=<factor>` (0 = no waiting),
+  `FSS_FAKE_FAULT=<stop code or render2>`, `FSS_FAKE_IMAGES=<dir>` pictures `<film-id>.JPG` for sample RAFs with seed 100.
 
 ## Core API (what `src/main` calls)
 
