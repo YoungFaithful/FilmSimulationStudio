@@ -57,14 +57,14 @@ test('shifts: whole minutes, 0 and null clear, survive a restart', async (t) => 
 test('addCopy writes the history and remembers where the copy is', async (t) => {
   const dir = await tempDir(t);
   const store = createStore(dir);
-  store.addCopy({ dest: 'backup', key: 'k', name: 'A.RAF', dst: '/b/A.RAF', size: 10, copySize: 8, shiftMin: 60 });
-  store.addCopy({ dest: 'backup', key: 'k', name: 'A.HIF', dst: '/b/A.HIF', size: 5, copySize: 5 });
+  store.addCopy({ dest: 'backup', key: 'k', name: 'A.RAF', dst: '/b/A.RAF', size: 10, mtimeMs: 5, copySize: 8, shiftMin: 60 });
+  store.addCopy({ dest: 'backup', key: 'k', name: 'A.HIF', dst: '/b/A.HIF', size: 5, mtimeMs: 5, copySize: 5 });
   await store.flush();
   const again = createStore(dir);
   assert.deepEqual(again.getHistory().backup, { k: ['A.RAF', 'A.HIF'] });
   assert.deepEqual(again.getCopies(), { backup: { k: {
-    'A.RAF': { dst: '/b/A.RAF', sourceSize: 10, size: 8, shiftMin: 60 },
-    'A.HIF': { dst: '/b/A.HIF', sourceSize: 5, size: 5, shiftMin: 0 },
+    'A.RAF': { dst: '/b/A.RAF', sourceSize: 10, sourceMtimeMs: 5, size: 8, shiftMin: 60 },
+    'A.HIF': { dst: '/b/A.HIF', sourceSize: 5, sourceMtimeMs: 5, size: 5, shiftMin: 0 },
   } } });
 });
 

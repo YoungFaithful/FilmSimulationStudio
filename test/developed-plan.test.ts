@@ -4,10 +4,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { buildPlan, type Fsp, type Plan, type PlanInput } from '../src/core/plan.js';
-import { scanSource } from '../src/core/scan.js';
 import { runPlan, type RunParams } from '../src/core/transfer.js';
 import type { Dest, DestFolders, Mark, Marks, PlanOptions } from '../src/shared/types.js';
-import { tempDir, tree, writeFile } from './helpers/files.js';
+import { scanAll, tempDir, tree, writeFile } from './helpers/files.js';
 
 const BAD = ['DSCF0001.HIF', 'DSCF0001.RAF', 'DSCF0001_acros.JPG', 'DSCF0001_velvia.HIF'];
 const GOOD = ['DSCF0002.HIF', 'DSCF0002.RAF', 'DSCF0002_velvia.HIF', 'DSCF0002_velvia_2.HIF'];
@@ -19,7 +18,7 @@ async function setup(t: TestContext) {
   const root = path.join(base, 'card');
   for (const [i, name] of [...BAD, ...GOOD].entries()) await writeFile(path.join(root, 'DCIM', name), `content of ${name}`, new Date(2026, 11, 24, 18, i));
   const settings = Object.fromEntries(['backup', 'upload', 'rejects'].map((d) => [`${d}Dir`, path.join(base, d)])) as unknown as DestFolders;
-  const { photos } = await scanSource(root);
+  const { photos } = await scanAll(root);
   const plan = (options: PlanOptions, marksByName: Record<string, Mark> = REJECT, extra: Partial<PlanInput> = {}) => buildPlan({
     root, photos, settings, options, marks: Object.fromEntries(photos.map((p) => [p.key, marksByName[p.name]])), ...extra,
   });
@@ -40,7 +39,7 @@ test('the backup takes the developed pictures of kept photos along, into the day
 test('a RAW-only photo with a developed picture: both go to the backup, only the picture to the upload', async (t) => {
   const { root, settings } = await setup(t);
   await fs.rm(path.join(root, 'DCIM/DSCF0002.HIF'));
-  const photos = (await scanSource(root)).photos.filter((p) => p.name === 'DSCF0002')!;
+  const photos = (await scanAll(root)).photos.filter((p) => p.name === 'DSCF0002')!;
   const p = await buildPlan({ root, photos, settings, options: { backup: true, upload: true, uploadAsHeic: true } });
   assert.deepEqual(jobsFor(p, 'backup'), ['DSCF0002.RAF', 'DSCF0002_velvia.HIF', 'DSCF0002_velvia_2.HIF']);
   assert.deepEqual(p.jobs.filter((j) => j.dest === 'upload').map((j) => path.basename(j.dst)), ['DSCF0002_velvia_2.HEIC']);
@@ -49,8 +48,11 @@ test('a RAW-only photo with a developed picture: both go to the backup, only the
 test('the upload folder gets the newest developed picture instead of the original, once', async (t) => {
   const { plan, photos } = await setup(t);
   assert.deepEqual(jobsFor(await plan({ upload: true }), 'upload'), ['DSCF0002_velvia_2.HIF']);
-  const { key } = photos.find((p) => p.name === 'DSCF0002')!;
-  const history = (...files: string[]) => ({ history: { upload: { [key]: files } } });
+  const { key, versions } = photos.find((p) => p.name === 'DSCF0002')!;
+  const history = (...files: string[]) => ({
+    history: { upload: { [key]: files } },
+    copies: { upload: { [key]: Object.fromEntries(versions.filter((v) => files.includes(v.name)).map((v) => [v.name, { dst: '/gone', sourceSize: v.size, sourceMtimeMs: v.mtimeMs, size: v.size, shiftMin: 0 }])) } },
+  });
   assert.deepEqual(jobsFor(await plan({ upload: true }, REJECT, history('DSCF0002.HIF')), 'upload'), ['DSCF0002_velvia_2.HIF'], 'developed after the last upload');
   assert.deepEqual(jobsFor(await plan({ upload: true }, REJECT, history('DSCF0002_velvia_2.HIF')), 'upload'), []);
 });
@@ -68,7 +70,7 @@ test('rejecting a photo rejects its whole stack, and every file needs a verified
 test('without developed pictures the option decides as before', async (t) => {
   const { root, settings } = await setup(t);
   for (const name of BAD.slice(2)) await fs.rm(path.join(root, 'DCIM', name));
-  const { photos } = await scanSource(root);
+  const { photos } = await scanAll(root);
   const marks: Marks = { [photos.find((p) => p.name === 'DSCF0001')!.key]: { reject: true } };
   const p = await buildPlan({ root, photos, marks, settings, options: { del: true } });
   assert.deepEqual([names(p.deletes), p.jobs, p.deletes.some((d) => d.needsCopy)], [BAD.slice(0, 2), [], false]);
@@ -78,7 +80,7 @@ test('the RAW a picture was developed from is not cleared as "unmarked"', async 
   const { root, settings, plan } = await setup(t);
   assert.deepEqual((await plan({ del: true, delUnmarkedRaw: true }, {})).deletes, []);
   for (const name of GOOD.slice(2)) await fs.rm(path.join(root, 'DCIM', name));
-  const { photos } = await scanSource(root);
+  const { photos } = await scanAll(root);
   const p = await buildPlan({ root, photos, settings, options: { del: true, delUnmarkedRaw: true } });
   assert.deepEqual(names(p.deletes), ['DSCF0002.RAF']);
 });

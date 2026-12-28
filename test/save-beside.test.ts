@@ -5,8 +5,7 @@ import fs, { type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import type { Fsp } from '../src/core/plan.js';
 import { saveBeside, SPARE_BYTES, type SaveJob } from '../src/core/save-beside.js';
-import { scanSource } from '../src/core/scan.js';
-import { linkFile, linkFolder, noFolderPermissions, tempDir, tree, writeFile } from './helpers/files.js';
+import { linkFile, linkFolder, noFolderPermissions, scanAll, tempDir, tree, writeFile } from './helpers/files.js';
 
 const fault = (code: string) => Object.assign(new Error(`${code}: injected`), { code });
 const noLinks: Partial<Fsp> = { link: async () => { throw fault('ENOTSUP'); } }; // like a memory card
@@ -16,7 +15,7 @@ async function setup(t: TestContext, files = ['DSCF0001.HIF', 'DSCF0001.RAF']) {
   const root = path.join(base, 'card');
   for (const name of files) await writeFile(path.join(root, 'DCIM', name), `content of ${name}`);
   const from = await writeFile(path.join(base, 'temp', 'result.HIF'), 'developed picture');
-  const { photos } = await scanSource(root);
+  const { photos } = await scanAll(root);
   const original = photos.find((p) => p.raw)?.raw!;
   const before = await snapshot(root);
   const save = (io?: Partial<Fsp>, more?: Partial<SaveJob>) => saveBeside({ from, root, original, suffix: 'velvia', extension: '.HIF', io: io!, ...more });
@@ -45,7 +44,7 @@ for (const [name, io] of [['with hard links', {}], ['like a memory card, without
     assert.equal(await fs.readFile(file.path, 'utf8'), 'developed picture');
     await assertOnlyAdded('DSCF0001_velvia.HIF');
     assert.equal(file.mtimeMs % 2000, 0, 'a time that a memory card can store');
-    const [photo] = (await scanSource(root)).photos;
+    const [photo] = (await scanAll(root)).photos;
     assert.deepEqual(photo.versions, [file], 'the next scan finds exactly this file');
   });
 
@@ -157,7 +156,7 @@ test('every file that is opened for writing is created by this call, and only th
     unlink: async (file: string) => { removed.push(path.basename(file)); return fs.unlink(file); },
   };
   await save(io as Partial<Fsp>);
-  assert.equal(opened.length, 1);
+  assert.deepEqual(opened.slice(1), [['DSCF0001_velvia.HIF', 'wx']], 'reserves the name');
   assert.match(opened[0][0], /^\.fss-[0-9a-f-]{36}\.part$/);
   assert.equal(opened[0][1], 'wx');
   assert.deepEqual(removed, [opened[0][0]]);

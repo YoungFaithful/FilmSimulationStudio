@@ -92,15 +92,15 @@ async function start() {
   };
   const tidied = purgeOldRejects(getSettings().rejectsDir).catch(() => {}); // tidying up must never keep the app from starting
   const session = new Session({
-    store, metaReader, previews, getSettings, send, tidied, confirmDelete: (plan, name) => confirmDelete(plan, name, locale, strings),
+    store, metaReader, previews, getSettings, send, tidied, isDeveloping: () => Boolean(develop.batch), confirmDelete: (plan, name) => confirmDelete(plan, name, locale, strings),
   });
   const developHelper = path.join(nativeDir, 'filmsimulationstudio-develop');
-  const develop = new Develop({
+  const develop: Develop = new Develop({
     binary: developHelper, folder: path.join(userData, 'develop'), logFile: path.join(userData, 'develop.log'), send, getSettings, metaReader,
     findPhoto: (id) => session.source?.photos[id], getSource: () => session.source,
     loadHalt: () => (isSimulated ? null : store.getSettings().cameraHalt),
     saveHalt: (cameraHalt) => { if (!isSimulated) store.setSettings({ cameraHalt }); },
-    onSaved: (photo, file, place) => session.addDeveloped(photo, file, place), isSourceBusy: () => Boolean(session.run),
+    onSaved: (photo, file, place) => session.addDeveloped(photo, file, place), isSourceBusy: () => Boolean(session.run), journal: store.journal,
     simulated: isSimulated, unavailable: whyNoCamera(developHelper),
   });
   await develop.prepare();
@@ -174,8 +174,8 @@ function whyNoCamera(binary: string): DevelopErrorCode | null {
   return shotFile && !isSimulated ? 'screenshot' : null;
 }
 
-async function reportDamagedFiles({ marks, shifts, settings, history, copies, developed, looks }: Record<string, string>, strings: Strings) {
-  const other = [settings, history, copies, developed].filter(Boolean) as string[];
+async function reportDamagedFiles({ marks, shifts, settings, history, copies, developed, versions, leftovers, looks }: Record<string, string>, strings: Strings) {
+  const other = [settings, history, copies, developed, versions, leftovers].filter(Boolean) as string[];
   const detail = [
     marks && strings.damagedMarks(marks), shifts && strings.damagedShifts(shifts), looks && strings.damagedLooks(looks), other.length && strings.damagedOther(other),
   ].filter(Boolean).join('\n\n');

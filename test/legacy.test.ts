@@ -13,7 +13,7 @@ async function setup(t: TestContext) {
   old.setSettings({ backupDir: '/old/Backup' });
   old.setMarks('/card', [{ key: 'a', mark: { reject: true } }]);
   old.setShifts('/card', [{ key: 'a', minutes: 60 }]);
-  old.addCopy({ dest: 'backup', key: 'a', name: 'A.HIF', dst: '/old/Backup/A.HIF', size: 5, copySize: 5 });
+  old.addCopy({ dest: 'backup', key: 'a', name: 'A.HIF', dst: '/old/Backup/A.HIF', size: 5, mtimeMs: 5, copySize: 5 });
   old.putMeta('a', { iso: 400 });
   await old.flush();
   await writeFile(path.join(oldFolder, 'previews', 'a.jpg'));

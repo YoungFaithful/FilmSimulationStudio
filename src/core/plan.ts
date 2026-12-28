@@ -85,7 +85,7 @@ async function buildPlan({
 }: PlanInput): Promise<Plan> {
   const photos = scanned.map((photo) => withShift(photo, shifts[photo.key] || 0));
   const deletes = options.del ? listDeletes(photos, marks, options, isRawWanted) : [];
-  const wanted = listCopies({ photos, marks, history, options, deletes });
+  const wanted = listCopies({ photos, marks, history, recorded: copies, options, deletes });
   const isActive: Partial<Record<Dest, boolean>> = { ...options, rejects: deletes.some((d) => d.needsCopy) };
 
   // The rest of the summary is filled in below.
@@ -165,8 +165,8 @@ function listDeletes(photos: Photo[], marks: Marks, options: PlanOptions, isRawW
 }
 
 /** Which files go to which destination, before looking at what is already there. */
-function listCopies({ photos, marks, history, options, deletes }: {
-  photos: Photo[]; marks: Marks; history: Partial<History>; options: PlanOptions; deletes: Delete[];
+function listCopies({ photos, marks, history, recorded, options, deletes }: {
+  photos: Photo[]; marks: Marks; history: Partial<History>; recorded: Copies; options: PlanOptions; deletes: Delete[];
 }) {
   const copies: Record<Dest, Item[]> = { backup: [], upload: [], rejects: [] };
   const toBeDeleted = new Set(deletes.filter((d) => d.needsCopy).map((d) => d.path));
@@ -186,7 +186,10 @@ function listCopies({ photos, marks, history, options, deletes }: {
     const picture = developedOf({ versions })[0] || photo.image;
     const uploaded = history.upload?.[photo.key] || [];
     for (const file of [picture, (mark?.raw || !picture) && photo.raw, video(options.uploadVideos)].filter(Boolean) as PhotoFile[]) {
-      if (!uploaded.includes(file.name)) copies.upload.push({ photo, file });
+      const record = recorded.upload?.[photo.key]?.[file.name];
+      // The name alone does not tell whether it was this picture: a deleted version can be developed again under the same name.
+      const isUploaded = uploaded.includes(file.name) && (record ? isCopyOf(record, photo, file) : !versions.includes(file));
+      if (!isUploaded) copies.upload.push({ photo, file });
     }
   }
   return copies;
@@ -216,6 +219,13 @@ function targetName(dest: Dest, file: PhotoFile, options: PlanOptions) {
 const claimOf = (dst: string) => dst.toLowerCase();
 
 /**
+ * Whether the recorded copy was made from exactly this file. The key of a photo stands for its primary file only, so the others
+ * are told apart by size and time. Records of version 0.2.0 have no time; there were no developed versions then.
+ */
+const isCopyOf = (record: CopyRecord, photo: Pick<Photo, 'versions'>, file: PhotoFile) => record.sourceSize === file.size
+  && (record.sourceMtimeMs === undefined ? !photo.versions?.includes(file) : record.sourceMtimeMs === file.mtimeMs);
+
+/**
  * Copies this app made earlier and that are still there unchanged: file -> record. Found by record and not by name,
  * because a later change of the shift can move the photo to another day folder, while its copy stays where it is.
  */
@@ -223,7 +233,7 @@ async function findRecorded(items: Item[], byKey: Record<string, Record<string, 
   const found = new Map<PhotoFile, CopyRecord>();
   for (const { photo, file } of items) {
     const copy = byKey[photo.key]?.[file.name];
-    if (!copy || copy.sourceSize !== file.size || !isInside(path.resolve(dir), copy.dst)) continue;
+    if (!copy || !isCopyOf(copy, photo, file) || !isInside(path.resolve(dir), copy.dst)) continue;
     const existing = await lstatOrNull(copy.dst);
     if (existing?.isFile() && existing.size === copy.size) found.set(file, copy);
   }
@@ -365,4 +375,4 @@ async function unlessMissing<T>(promise: Promise<T>): Promise<T | null> {
   }
 }
 
-export { buildPlan, isInside, dayName, hashFile, nearestExisting, unlessMissing, DESTS };
+export { buildPlan, isCopyOf, isInside, dayName, hashFile, nearestExisting, unlessMissing, DESTS };

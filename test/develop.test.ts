@@ -4,7 +4,7 @@ import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { chmodSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { CameraSession } from '../src/main/camera-session.js';
 import { Develop, saveCopy, type DevelopDeps } from '../src/main/develop.js';
@@ -321,4 +321,47 @@ test('a simulated picture next to an original says so in its name', options, asy
   const { develop, added } = await setUpBeside(t, { simulated: true });
   await develop.export([0], { film: 'acros' }, { format: 'jpeg' });
   assert.deepEqual(await added(), ['DSCF0000_acros-simulated.JPG']);
+});
+
+test('the folder on the computer is checked before the camera works, also when saving next to the original', options, async (t) => {
+  const { develop, root, settings, added, events } = await setUpBeside(t);
+  settings.developDir = path.join(root, 'sub');
+  assert.equal((await develop.export([0], {}, { format: 'jpeg' })).error.code, 'folder');
+  assert.deepEqual([await added(), events], [[], []]);
+});
+
+test('card and folder both fail: the picture is kept and can be saved elsewhere, the others are not developed', { skip: options.skip || noFolderPermissions }, async (t) => {
+  const shifted: string[] = [];
+  const { develop, dir, root, settings, photos, added, saved } = await setUpBeside(t, { metaReader: { shiftDates: async (file) => { shifted.push(file); } } });
+  photos[0].shiftMin = 60;
+  await fs.mkdir(settings.developDir);
+  const { send } = develop;
+  develop.send = (name, payload) => { // both become unusable while the camera is working
+    if (name === 'developProgress') for (const folder of [root, settings.developDir]) chmodSync(folder, 0o555);
+    send(name, payload);
+  };
+  const result = await develop.export([0, 1], {}, { format: 'jpeg' }).finally(() => { for (const folder of [root, settings.developDir]) chmodSync(folder, 0o755); });
+  assert.deepEqual([result.done, result.failed.map((f) => [f.id, f.error.code])], [[], [[0, 'save'], [1, 'save']]]);
+  const kept = result.failed[0].kept!;
+  assert.deepEqual([kept.length > 0, result.failed[1].kept], [true, undefined]);
+  assert.deepEqual([await added(), await fs.readdir(settings.developDir)], [[], []]);
+  assert.equal(develop.nameOfUnsaved(kept), 'DSCF0000.JPG');
+
+  assert.equal((await develop.saveAs(kept, path.join(root, 'DSCF0000.JPG'))).error!.code, 'folder', 'never to the source');
+  const target = path.join(dir, 'elsewhere', 'DSCF0000.JPG');
+  await fs.mkdir(path.dirname(target));
+  await fs.writeFile(target, 'something else');
+  assert.equal((await develop.saveAs(kept, target)).file, path.join(dir, 'elsewhere', 'DSCF0000 (2).JPG'));
+  assert.equal(await fs.readFile(target, 'utf8'), 'something else');
+  assert.ok((await fs.stat(path.join(dir, 'elsewhere', 'DSCF0000 (2).JPG'))).size > 1000);
+  assert.deepEqual([shifted.length > 0, saved.map((s) => s[3])], [true, ['folder']]);
+  await assert.rejects(develop.saveAs(kept, target), TypeError, 'only once');
+});
+
+test('cancelling while a picture is saved next to the original: this one is complete, the others are left out', options, async (t) => {
+  const { develop, added } = await setUpBeside(t);
+  develop.journal = { begin: async () => develop.cancel(), end: () => {} };
+  const result = await develop.export([0, 1, 2], { film: 'velvia' }, { format: 'jpeg' });
+  assert.deepEqual([result.done.map((d) => [d.id, d.place, d.isLeftBehind]), result.failed, result.cancelled], [[[0, 'original', false]], [], true]);
+  assert.deepEqual(await added(), ['DSCF0000_velvia.JPG']);
 });

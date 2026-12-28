@@ -5,10 +5,10 @@ import path from 'node:path';
 import { filesToDrag } from '../src/core/drag.js';
 import { FILMS } from '../src/core/look.mjs';
 import library from '../src/core/recipe-library.json';
-import { addVersion, applyCaptureTimes, scanSource } from '../src/core/scan.js';
+import { addVersion, applyCaptureTimes } from '../src/core/scan.js';
 import { findVersion, parseVersion, slugOf, versionId, versionSuffix } from '../src/core/versions.js';
 import type { Photo, SavedFile } from '../src/core/scan.js';
-import { tempDir, writeFile } from './helpers/files.js';
+import { scanAll, tempDir, writeFile } from './helpers/files.js';
 
 const at = (minute: number) => new Date(2026, 5, 1, 12, minute);
 const names = (files: { name: string }[]) => files.map((f) => f.name);
@@ -46,11 +46,11 @@ test('developed files join the stack of their original, newest first; its key do
   const root = await tempDir(t);
   await writeFile(path.join(root, 'DSCF0001.HIF'), 'image', at(1));
   await writeFile(path.join(root, 'DSCF0001.RAF'), 'raw', at(1));
-  const before = (await scanSource(root)).photos[0];
+  const before = (await scanAll(root)).photos[0];
   await writeFile(path.join(root, 'DSCF0001_velvia.HIF'), 'v1', at(10));
   await writeFile(path.join(root, 'DSCF0001_velvia_2.JPG'), 'v2', at(30));
   await writeFile(path.join(root, 'dscf0001_acros.HIF'), 'v3', at(20));
-  const { photos } = await scanSource(root);
+  const { photos } = await scanAll(root);
   assert.equal(photos.length, 1);
   const [photo] = photos;
   assert.deepEqual(names(photo.versions), ['DSCF0001_velvia_2.JPG', 'dscf0001_acros.HIF', 'DSCF0001_velvia.HIF']);
@@ -62,7 +62,7 @@ test('a photo that exists only as RAW does not get a developed file as its image
   const root = await tempDir(t);
   await writeFile(path.join(root, 'DSCF0001.RAF'), 'raw', at(1));
   await writeFile(path.join(root, 'DSCF0001_velvia.JPG'), 'v1', at(10));
-  const [photo] = (await scanSource(root)).photos;
+  const [photo] = (await scanAll(root)).photos;
   assert.deepEqual([photo.image, photo.raw!.name, names(photo.versions)], [undefined, 'DSCF0001.RAF', ['DSCF0001_velvia.JPG']]);
   // The time is that of the shot, also with a correction, never that of the development.
   applyCaptureTimes([photo], {}, { [photo.key]: 60 });
@@ -75,7 +75,7 @@ test('never stacked: other folders, videos, files without original', async (t) =
   await writeFile(path.join(root, '101/DSCF0001_velvia.HIF'), 'other folder');
   await writeFile(path.join(root, '100/DSCF0002.MOV'), 'film');
   await writeFile(path.join(root, '100/DSCF0002_velvia.HIF'), 'next to a video');
-  const { photos } = await scanSource(root);
+  const { photos } = await scanAll(root);
   assert.equal(photos.length, 4, 'nothing is hidden');
   assert.ok(photos.every((p) => p.versions.length === 0 && p.files.length === 1));
   assert.ok(photos.filter((p) => p.name.endsWith('_velvia')).every((p) => p.image && !p.raw), 'a developed file is never a RAW source');
@@ -84,7 +84,7 @@ test('never stacked: other folders, videos, files without original', async (t) =
 test('with HIF and JPG of the same name the versions go where the RAW is, and to one photo only', async (t) => {
   const root = await tempDir(t);
   for (const name of ['DSCF0001.JPG', 'DSCF0001.HIF', 'DSCF0001.RAF', 'DSCF0001_velvia.JPG']) await writeFile(path.join(root, name), name);
-  const { photos } = await scanSource(root);
+  const { photos } = await scanAll(root);
   assert.deepEqual(photos.map((p) => [p.image!.ext, p.versions.length]).sort(), [['HIF', 1], ['JPG', 0]]);
 });
 
@@ -92,9 +92,9 @@ test('a version added after the scan gives the same photo as a new scan', async 
   const root = await tempDir(t);
   await writeFile(path.join(root, 'DSCF0001.RAF'), 'raw', at(1));
   await writeFile(path.join(root, 'DSCF0001_velvia.HIF'), 'v1', at(10));
-  const [photo] = (await scanSource(root)).photos;
+  const [photo] = (await scanAll(root)).photos;
   await writeFile(path.join(root, 'DSCF0001_acros.HIF'), 'version 2', at(20));
-  const [fresh] = (await scanSource(root)).photos;
+  const [fresh] = (await scanAll(root)).photos;
   addVersion(photo, fresh.versions[0]);
   const sorted = (p: Photo) => ({ ...p, files: names(p.files).sort() });
   assert.deepEqual(sorted(photo), sorted(fresh));
@@ -106,7 +106,7 @@ test('dragged out: the newest developed picture, else the image, else the video;
   const root = await tempDir(t);
   for (const [name, minute] of [['DSCF0001.HIF', 1], ['DSCF0001.RAF', 1], ['DSCF0001_velvia.HIF', 5], ['DSCF0001_acros.JPG', 9], ['DSCF0002.JPG', 2],
     ['DSCF0002.RAF', 2], ['DSCF0003.RAF', 3], ['DSCF0004.MOV', 4]] as [string, number][]) await writeFile(path.join(root, name), name, at(minute));
-  const photos = (await scanSource(root)).photos.sort((a, b) => (a.name < b.name ? -1 : 1));
+  const photos = (await scanAll(root)).photos.sort((a, b) => (a.name < b.name ? -1 : 1));
   assert.deepEqual(names(filesToDrag(photos)), ['DSCF0001_acros.JPG', 'DSCF0002.JPG', 'DSCF0004.MOV']);
   assert.deepEqual(names(filesToDrag(photos, { includeRaw: true })), ['DSCF0001_acros.JPG', 'DSCF0001.RAF', 'DSCF0002.JPG', 'DSCF0002.RAF', 'DSCF0003.RAF', 'DSCF0004.MOV']);
   photos[1].saved = [{ path: '/computer/DSCF0002.HIF', name: 'DSCF0002.HIF', size: 1, mtimeMs: at(50).getTime() } as SavedFile];

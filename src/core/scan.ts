@@ -52,16 +52,23 @@ const EXT_PRIORITY = Object.keys(KIND_BY_EXT);
 
 const isIgnored = (name: string) => name.startsWith('.') || name === 'System Volume Information';
 
-/** @returns photos sorted newest first, ids assigned */
-async function scanSource(root: string): Promise<{ root: string; photos: Photo[] }> {
+/** Whether this app recorded creating `file` from `raw`, which is in the same folder. */
+export type IsOwnVersion = (file: PhotoFile, raw: PhotoFile) => boolean;
+
+/**
+ * @param isOwnVersion see store.isOwnVersion(). Only what it confirms becomes a version of another photo: a name alone proves
+ *   nothing, and a picture that the user edited must not be deleted together with the original
+ * @returns photos sorted newest first, ids assigned
+ */
+async function scanSource(root: string, isOwnVersion: IsOwnVersion = () => false): Promise<{ root: string; photos: Photo[] }> {
   const absRoot = await fs.realpath(path.resolve(root));
   const photos: Photo[] = [];
-  await scanFolder(absRoot, true, photos);
+  await scanFolder(absRoot, true, photos, isOwnVersion);
   makeKeysUnique(photos, absRoot);
   return { root: absRoot, photos: sortAndNumber(photos) };
 }
 
-async function scanFolder(dir: string, isRoot: boolean, photos: Photo[]) {
+async function scanFolder(dir: string, isRoot: boolean, photos: Photo[], isOwnVersion: IsOwnVersion) {
   let entries: Dirent[];
   try {
     entries = await fs.readdir(dir, { withFileTypes: true });
@@ -75,10 +82,10 @@ async function scanFolder(dir: string, isRoot: boolean, photos: Photo[]) {
 
   // Symlinks are neither isFile() nor isDirectory() here, so they are never followed out of the source.
   const files = await Promise.all(entries.filter((e) => e.isFile()).map((e) => toFile(dir, e.name)));
-  photos.push(...groupFiles(dir, files.filter(Boolean) as PhotoFile[]));
+  photos.push(...groupFiles(dir, files.filter(Boolean) as PhotoFile[], isOwnVersion));
 
   for (const e of entries) {
-    if (e.isDirectory()) await scanFolder(path.join(dir, e.name), false, photos);
+    if (e.isDirectory()) await scanFolder(path.join(dir, e.name), false, photos, isOwnVersion);
   }
 }
 
@@ -92,19 +99,20 @@ async function toFile(dir: string, name: string): Promise<PhotoFile | null> {
 }
 
 /** Groups the files of ONE folder. Files with the same base name in different folders are never paired. */
-function groupFiles(dir: string, files: PhotoFile[]) {
+function groupFiles(dir: string, files: PhotoFile[], isOwnVersion: IsOwnVersion) {
   const order = (f: PhotoFile) => EXT_PRIORITY.indexOf(f.ext);
   files.sort((a, b) => order(a) - order(b) || compare(a.name, b.name));
   const byName = new Map<string, Draft>();
   const photos: Draft[] = [];
-  const developed: { file: PhotoFile; original: string }[] = [];
+  const versions = new Map<PhotoFile, PhotoFile>(); // developed picture -> RAW it was made from
   const nameOf = (file: PhotoFile) => path.parse(file.name).name;
-  const rawNames = new Set(files.filter((f) => f.kind === 'raw').map((f) => nameOf(f).toLowerCase()));
+  const raws = Map.groupBy(files.filter((f) => f.kind === 'raw'), (f) => nameOf(f).toLowerCase());
   for (const file of files) {
     const base = nameOf(file);
-    const version = parseVersion(base, file.ext);
-    if (version && !rawNames.has(base.toLowerCase())) {
-      developed.push({ file, original: version.base.toLowerCase() });
+    const original = parseVersion(base, file.ext)?.base.toLowerCase();
+    const raw = original && raws.get(original)?.find((candidate) => isOwnVersion(file, candidate));
+    if (raw && !raws.has(base.toLowerCase())) {
+      versions.set(file, raw);
       continue;
     }
     let photo = file.kind === 'video' ? null : byName.get(base.toLowerCase());
@@ -118,11 +126,7 @@ function groupFiles(dir: string, files: PhotoFile[]) {
     photo[file.kind] = file;
     photo.files.push(file);
   }
-  for (const { file, original } of developed) {
-    const photo = byName.get(original);
-    if (photo) (photo.versions ??= []).push(file);
-    else photos.push({ name: nameOf(file), dir, image: file, files: [file] }); // its original is gone: shown on its own
-  }
+  for (const [file, raw] of versions) (photos.find((photo) => photo.raw === raw)!.versions ??= []).push(file);
   return photos.map(finishPhoto);
 }
 

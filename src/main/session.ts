@@ -2,7 +2,8 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import type { MetaReader } from '../core/meta.js';
 import { scanSource, addVersion, applyCaptureTimes, setCaptureTime, photoKey, newestFirst, type Photo, type PhotoFile, type SavedFile } from '../core/scan.js';
-import { buildPlan, isInside, type Plan } from '../core/plan.js';
+import { buildPlan, isCopyOf, isInside, type Plan } from '../core/plan.js';
+import { removeLeftovers } from '../core/save-beside.js';
 import type { DevelopedRecord, Store } from '../core/store.js';
 import { runPlan } from '../core/transfer.js';
 import { developedOf, parseVersion, versionId } from '../core/versions.js';
@@ -35,6 +36,8 @@ export interface SessionDeps {
   confirmDelete: (plan: Plan, sourceName: string) => Promise<boolean>;
   /** Purging old rejects, which a run has to wait for. */
   tidied?: Promise<unknown>;
+  /** Whether photos are being developed, which may add files to the source. */
+  isDeveloping?: () => boolean;
 }
 
 /** The open source folder and everything that happens to it. */
@@ -63,7 +66,8 @@ class Session {
     const number = ++this.scanNumber;
     this.source = null;
     this.hashes = new Map();
-    const [{ root: absRoot, photos }, sources] = await Promise.all([scanSource(root), listSources()]);
+    await removeLeftovers(root, this.store.getLeftovers(), this.store.journal).catch(() => {}); // an unreadable folder is reported by the scan
+    const [{ root: absRoot, photos }, sources] = await Promise.all([scanSource(root, this.store.isOwnVersion), listSources()]);
     await this.#findSaved(photos);
     if (number !== this.scanNumber) throw new Error('superseded by a newer scan');
     const cache = this.store.getMetaCache();
@@ -80,7 +84,7 @@ class Session {
     setImmediate(() => this.#readAhead(source));
     return {
       root: absRoot, name: source.name, card: source.card, scan: number,
-      photos: photos.map(toLite), marks: Object.fromEntries(photos.filter((p) => marks[p.key]).map((p) => [p.key, marks[p.key]!])), history: this.store.getHistory(),
+      photos: photos.map((photo) => this.#toLite(photo)), marks: Object.fromEntries(photos.filter((p) => marks[p.key]).map((p) => [p.key, marks[p.key]!])), history: this.store.getHistory(),
     };
   }
 
@@ -92,9 +96,10 @@ class Session {
 
   /** Pictures developed earlier and saved on this computer, as far as they are still there. Never part of a plan. */
   async #findSaved(photos: Photo[]) {
-    const records = this.store.getDeveloped();
-    await Promise.all(photos.filter((photo) => records[photo.key]).map(async (photo) => {
-      const found = await Promise.all(records[photo.key]!.map(async (record) => {
+    await Promise.all(photos.map(async (photo) => {
+      const records = this.store.getDeveloped(photo.key);
+      if (!records.length) return;
+      const found = await Promise.all(records.map(async (record) => {
         const st = await fs.lstat(record.path).catch(() => null);
         return st?.isFile() && st.size === record.size && savedFile(record);
       }));
@@ -109,12 +114,14 @@ class Session {
    * @returns id of the new picture
    */
   addDeveloped(photo: Photo, file: DevelopedRecord, place: DevelopPlace) {
-    if (place === 'original') addVersion(photo, file as SavedFile);
-    else {
+    if (place === 'original') {
+      addVersion(photo, file as SavedFile);
+      this.store.addVersion(photo.raw!, file as SavedFile);
+    } else {
       photo.saved = [...(photo.saved || []), savedFile(file)];
       this.store.addDeveloped(photo.key, file);
     }
-    if (this.source?.photos.includes(photo)) this.send('versions', toLite(photo));
+    if (this.source?.photos.includes(photo)) this.send('versions', this.#toLite(photo));
     return versionId(file);
   }
 
@@ -180,7 +187,7 @@ class Session {
     const cache = this.store.getMetaCache();
     this.store.setShifts(root, ids.map((id) => ({ key: photos[id]!.key, minutes })));
     for (const id of ids) setCaptureTime(photos[id]!, cache[photos[id]!.key], minutes);
-    return [...photos].sort(newestFirst).map(toLite);
+    return [...photos].sort(newestFirst).map((photo) => this.#toLite(photo));
   }
 
   async #plan(options: PlanOptions) {
@@ -211,6 +218,7 @@ class Session {
   /** Runs exactly what the summary showed. Anything that deletes needs the native confirmation first. */
   async runPlan(options: PlanOptions): Promise<RunOutcome> {
     if (this.run) throw new Error('already running');
+    if (this.isDeveloping?.()) throw new Error('photos are being developed');
     const controller = new AbortController();
     this.run = { controller };
     try {
@@ -247,8 +255,25 @@ class Session {
     const card = this.source?.card;
     if (!card) throw new Error('the source is not a card');
     if (this.run) throw new Error('still running');
+    if (this.isDeveloping?.()) throw new Error('photos are being developed');
     this.source = null; // stops the background reading that would keep the card busy
     await eject(card);
+  }
+
+  #toLite(photo: Photo): PhotoLite {
+    return {
+      id: photo.id, key: photo.key, name: photo.name, time: photo.time, shiftMin: photo.shiftMin, size: photo.size,
+      image: photo.image?.ext || null, raw: Boolean(photo.raw), video: Boolean(photo.video),
+      files: photo.files.map(({ name, size, kind }) => ({ name, size, kind })),
+      versions: developedOf(photo).map((file) => this.#versionToLite(photo, file)),
+    };
+  }
+
+  #versionToLite(photo: Photo, file: PhotoFile): VersionLite {
+    const version = { id: versionId(file), name: file.name };
+    if (!photo.versions.includes(file)) return { ...version, look: (file as SavedFile).look, place: 'folder', isBackedUp: false };
+    const copy = this.store.copyOf('backup', photo.key, file.name);
+    return { ...version, look: parseVersion(path.parse(file.name).name, file.ext)?.look, place: 'original', isBackedUp: Boolean(copy) && isCopyOf(copy!, photo, file) };
   }
 }
 
@@ -256,18 +281,6 @@ const savedFile = ({ path: file, size, mtimeMs, look }: DevelopedRecord): SavedF
   const name = path.basename(file);
   return { path: file, name, ext: path.extname(name).slice(1).toUpperCase(), kind: 'image', size, mtimeMs, look };
 };
-
-const versionToLite = (photo: Photo) => (file: PhotoFile): VersionLite => {
-  const isBeside = photo.versions.includes(file);
-  return { id: versionId(file), name: file.name, look: isBeside ? parseVersion(path.parse(file.name).name, file.ext)?.look : (file as SavedFile).look, place: isBeside ? 'original' : 'folder' };
-};
-
-const toLite = (photo: Photo): PhotoLite => ({
-  id: photo.id, key: photo.key, name: photo.name, time: photo.time, shiftMin: photo.shiftMin, size: photo.size,
-  image: photo.image?.ext || null, raw: Boolean(photo.raw), video: Boolean(photo.video),
-  files: photo.files.map(({ name, size, kind }) => ({ name, size, kind })),
-  versions: developedOf(photo).map(versionToLite(photo)),
-});
 
 /** Two plans with the same fingerprint copy and delete exactly the same files. */
 const fingerprint = (plan: Plan) => JSON.stringify([

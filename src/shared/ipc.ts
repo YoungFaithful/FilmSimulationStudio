@@ -4,7 +4,7 @@
  */
 import type { Look } from '../core/look.mjs';
 import type {
-  Answer, CameraEvent, Dest, DevelopedPicture, DevelopFormat, DevelopProgress, ExportResult, History, MarkChange, Marks, Meta, OpenedPhoto, PhotoLite, PlanOptions,
+  Answer, CameraEvent, Dest, DevelopedPicture, DevelopError, DevelopFormat, DevelopProgress, ExportResult, History, MarkChange, Marks, Meta, OpenedPhoto, PhotoLite, PlanOptions,
   PlanPreview, Progress, Recipe, RenderSlot, RunOutcome, SavedLook, Settings, Source,
 } from './types.js';
 
@@ -64,6 +64,11 @@ export interface IpcCalls {
   developRender(id: number, slot: RenderSlot, look: Look): Answer<DevelopedPicture>;
   /** @param name of the look or recipe applied unchanged, else '' */
   developExport(ids: number[], look: Look, format: DevelopFormat, name: string): ExportResult;
+  /**
+   * Asks where to save a developed picture that could be saved nowhere before.
+   * @param kept from the result of developExport() @returns `null` when the user cancelled
+   */
+  developSaveAs(kept: string): { file: string; error?: never } | { error: DevelopError; file?: never } | null;
   developCancel(): void;
   developClose(): void;
   /** Only after the user restarted the camera. */

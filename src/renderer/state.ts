@@ -99,10 +99,7 @@ const redoStack: UndoEntry[] = [];
 
 export const markOf = (photo: PagePhoto): Mark => state.marks.get(photo.key) || {};
 /** Also every picture developed since then. */
-export const isBackedUp = (photo: PagePhoto) => {
-  const copied = state.history.backup[photo.key];
-  return Boolean(copied) && photo.versions.every((v) => v.place !== 'original' || copied!.includes(v.name));
-};
+export const isBackedUp = (photo: PagePhoto) => Boolean(state.history.backup[photo.key]) && photo.versions.every((v) => v.place !== 'original' || v.isBackedUp);
 export const isStaged = (photo: PagePhoto) => Boolean(state.history.upload[photo.key]);
 
 /** Whether the user wants this step of the work shown. All until asked. */
@@ -127,7 +124,7 @@ export const imageUrl = (photo: PagePhoto, size: 'thumb' | 'preview' | 'full', v
 export const videoUrl = (photo: PagePhoto) => `ft://video/${photo.id}?s=${state.source!.scan}`;
 
 /** "HIF+RAF", "RAF", "MOV": the files of the shot, without what was developed from it */
-export const typeLabel = (photo: PagePhoto) => photo.files.filter((f) => !photo.versions.some((v) => v.name === f.name)).map((f) => f.name.split('.').pop()!.toUpperCase()).join('+');
+export const typeLabel = (photo: PagePhoto) => photo.files.filter((f) => !photo.versions.some((v) => v.place === 'original' && v.name === f.name)).map((f) => f.name.split('.').pop()!.toUpperCase()).join('+');
 
 /** Width / height as displayed. Falls back to the 3:2 sensor format until metadata or an image tells more. */
 export function aspectOf(photo: PagePhoto) {

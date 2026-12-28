@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
+import { scanSource } from '../../src/core/scan.js';
 
 /** Fresh folder, removed after the test. */
 async function tempDir(t: TestContext) {
@@ -19,6 +20,9 @@ async function writeFile(file: string, content: string | Uint8Array = path.basen
   await fs.utimes(file, time, time);
   return file;
 }
+
+/** Scans as if the app had recorded every file with the name of a developed version. */
+const scanAll = (root: string) => scanSource(root, () => true);
 
 /** All files below `dir` as sorted relative paths. */
 async function tree(dir: string) {
@@ -58,4 +62,4 @@ function inTimeZone<T>(zone: string, fn: () => T) {
   }
 }
 
-export { inTimeZone, linkFile, linkFolder, noFolderPermissions, tempDir, writeFile, tree, DEFAULT_TIME };
+export { inTimeZone, linkFile, linkFolder, noFolderPermissions, scanAll, tempDir, writeFile, tree, DEFAULT_TIME };

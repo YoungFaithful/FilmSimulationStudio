@@ -149,7 +149,6 @@ function registerIpc({ window, page, session, develop, previews, menus, store, g
 
   handle('previewPlan', (options) => session.previewPlan(planOptions(options)));
   handle('runPlan', async (options) => {
-    if (develop.batch) throw new Error('photos are being developed'); // they may be saved on the source
     const awake = powerSaveBlocker.start('prevent-app-suspension');
     try {
       return await session.runPlan(planOptions(options));
@@ -158,10 +157,7 @@ function registerIpc({ window, page, session, develop, previews, menus, store, g
     }
   });
   handle('cancelRun', () => session.cancelRun());
-  handle('eject', () => {
-    if (develop.batch) throw new Error('photos are being developed');
-    return session.eject();
-  });
+  handle('eject', () => session.eject());
 
   handle('reveal', (target) => {
     check(FOLDER_SETTINGS.includes(`${target}Dir`), 'target');
@@ -234,6 +230,12 @@ function registerIpc({ window, page, session, develop, previews, menus, store, g
     check(format === 'heif' || format === 'jpeg', 'format');
     check(isText(name), 'name');
     return develop.export(ids, look, { format, name });
+  });
+  handle('developSaveAs', async (kept) => {
+    const name = isText(kept) && develop.nameOfUnsaved(kept);
+    check(name, 'kept');
+    const { canceled, filePath } = await dialog.showSaveDialog(window, { defaultPath: name });
+    return canceled || !filePath ? null : develop.saveAs(kept, filePath);
   });
   handle('developCancel', () => develop.cancel());
   handle('developClose', () => develop.close());

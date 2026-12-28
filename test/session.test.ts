@@ -173,7 +173,7 @@ test('a picture developed after the scan belongs to its photo: shown at once, re
   const { size, mtimeMs } = await fs.lstat(file);
   const id = session.addDeveloped(photo, { path: file, name: 'DSCF0001_velvia.HIF', ext: 'HIF', kind: 'image', size, mtimeMs, look: 'velvia' } as DevelopedRecord, 'original');
   const [name, payload] = sent.at(-1) as [name: string, payload: IpcEvents['versions']];
-  assert.deepEqual([name, payload.id, payload.key, payload.versions], ['versions', 0, photos[0].key, [{ id, name: 'DSCF0001_velvia.HIF', look: 'velvia', place: 'original' }]]);
+  assert.deepEqual([name, payload.id, payload.key, payload.versions], ['versions', 0, photos[0].key, [{ id, name: 'DSCF0001_velvia.HIF', look: 'velvia', place: 'original', isBackedUp: false }]]);
   assert.ok(!JSON.stringify(payload).includes(root), 'the page gets no paths');
   session.setMarks([{ key: photo.key, mark: { reject: true } }]);
   await session.previewPlan({ del: true, keepRejects: false });
@@ -210,4 +210,38 @@ test('pictures saved on the computer are found again after a rescan, but are nev
   await session.previewPlan(OPTIONS);
   await session.runPlan(OPTIONS);
   assert.deepEqual(await tree(path.join(base, 'developed')), ['DSCF0001.HIF']);
+});
+
+test('while photos are being developed neither a run nor ejecting starts', async (t) => {
+  const { root, session, mark, confirmed, outside } = await setup(t);
+  mark('BAD', { reject: true });
+  await session.previewPlan(OPTIONS);
+  let isDeveloping = true;
+  session.isDeveloping = () => isDeveloping;
+  session.source!.card = '/nonexistent card';
+  await assert.rejects(session.runPlan(OPTIONS), /being developed/);
+  await assert.rejects(session.eject(), /being developed/);
+  assert.deepEqual([confirmed, await tree(root), await outside()], [[], CARD, []]);
+  assert.ok(session.source, 'still open');
+  isDeveloping = false;
+  assert.equal((await session.runPlan(OPTIONS)).status, 'done');
+});
+
+test('a developed picture is recognised after a restart by its record, and leftovers are removed by the scan', async (t) => {
+  const { root, userData, session, store } = await setup(t, { card: ['DSCF0001.HIF', 'DSCF0001.RAF', 'DSCF0001_edit.JPG'] });
+  const photo = session.source!.photos.find((p) => p.raw)!;
+  const file = await writeFile(path.join(root, 'DSCF0001_velvia.HIF'), 'developed');
+  const { size, mtimeMs } = await fs.lstat(file);
+  session.addDeveloped(photo, { path: file, name: 'DSCF0001_velvia.HIF', ext: 'HIF', kind: 'image', size, mtimeMs, look: 'velvia' } as DevelopedRecord, 'original');
+  const leftover = await writeFile(path.join(root, '.fss-11111111-2222-3333-4444-555555555555.part'), 'half a pic');
+  await store.journal.begin({ path: leftover, size: 100, original: photo.raw! });
+  await store.flush();
+  session.store = createStore(userData);
+  const { photos } = await session.scan(root);
+  assert.deepEqual(photos.map((p) => [p.name, p.versions.map((v) => [v.name, v.isBackedUp])]).sort(), [['DSCF0001', [['DSCF0001_velvia.HIF', false]]], ['DSCF0001_edit', []]]);
+  assert.deepEqual(await tree(root), ['DSCF0001.HIF', 'DSCF0001.RAF', 'DSCF0001_edit.JPG', 'DSCF0001_velvia.HIF']);
+  await session.previewPlan({ backup: true });
+  await session.runPlan({ backup: true });
+  assert.equal((await session.scan(root)).photos.find((p) => p.raw)!.versions[0].isBackedUp, true);
+  await session.store.flush();
 });

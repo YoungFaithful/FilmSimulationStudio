@@ -7,12 +7,16 @@ import path from 'node:path';
 import { createLooks } from './looks.js';
 import { wallClockToTime } from './wall-clock.js';
 import type { Dest, History, Mark, MarkChange, Marks, Meta, SavedLook, Settings } from '../shared/types.js';
+import type { Leftover } from './save-beside.js';
+import type { PhotoFile } from './scan.js';
 import type { CopiedJob } from './transfer.js';
 
 /** Where a finished copy is. */
 export interface CopyRecord {
   dst: string;
   sourceSize: number;
+  /** Missing in records of version 0.2.0. */
+  sourceMtimeMs?: number;
   size: number;
   /** Minutes by which the dates inside the copy were corrected. */
   shiftMin: number;
@@ -21,6 +25,8 @@ export interface CopyRecord {
 export type Copies = Partial<Record<Dest, Record<string, Record<string, CopyRecord>>>>;
 /** A picture developed from a photo and saved on this computer. */
 export interface DevelopedRecord { path: string; size: number; mtimeMs: number; look: string }
+/** Name, size and time of a file; the folder does not matter, because a card can be mounted elsewhere. */
+type FileIdentity = Pick<PhotoFile, 'name' | 'size' | 'mtimeMs'>;
 
 /** Values per source folder and photo. */
 type PerRoot<T> = Record<string, Record<string, T>>;
@@ -40,20 +46,22 @@ type Files = [
   metaCache: JsonFile<Record<string, Meta>>,
   looks: JsonFile<{ looks?: SavedLook[]; unreadable?: unknown[] | undefined }>,
   developed: JsonFile<Record<string, DevelopedRecord[]>>,
+  versions: JsonFile<Record<string, FileIdentity[]>>,
+  leftovers: JsonFile<{ files?: Leftover[] }>,
 ];
 export type Store = ReturnType<typeof createStore>;
 
 const WRITE_DELAY_MS = 200;
 const MARK_FLAGS: (keyof Mark)[] = ['reject', 'keep', 'raw', 'edit']; // 'edit' is no longer set (until 0.2.0: hand-off to X RAW Studio), but still protects the RAW
 
-type CopyToRecord = Pick<CopiedJob, 'dest' | 'key' | 'name' | 'dst' | 'size' | 'copySize' | 'shiftMin'>;
+type CopyToRecord = Pick<CopiedJob, 'dest' | 'key' | 'name' | 'dst' | 'size' | 'mtimeMs' | 'copySize' | 'shiftMin'>;
 
 function createStore(dir: string) {
   fs.mkdirSync(dir, { recursive: true });
   const damaged: Record<string, string> = {};
   const open = (name: string) => jsonFile(path.join(dir, `${name}.json`), (keptAs) => { damaged[name] = keptAs; });
-  const files = ['settings', 'marks', 'history', 'shifts', 'copies', 'meta-cache', 'looks', 'developed'].map(open) as Files;
-  const [settings, marks, history, shifts, copies, metaCache, looks, developed] = files;
+  const files = ['settings', 'marks', 'history', 'shifts', 'copies', 'meta-cache', 'looks', 'developed', 'versions', 'leftovers'].map(open) as Files;
+  const [settings, marks, history, shifts, copies, metaCache, looks, developed, versions, leftovers] = files;
   refreshTimes(metaCache.data);
   dropFlatFormat(marks);
   dropFlatFormat(shifts);
@@ -95,21 +103,47 @@ function createStore(dir: string) {
      * original, so later plans cannot recognise it by its content and look it up here.
      * @param job as passed to onCopied by runPlan()
      */
-    addCopy({ dest, key, name, dst, size, copySize, shiftMin = 0 }: CopyToRecord) {
+    addCopy({ dest, key, name, dst, size, mtimeMs, copySize, shiftMin = 0 }: CopyToRecord) {
       store.addHistory(dest, key, [name]);
       const byKey = (copies.data[dest] ??= {});
-      (byKey[key] ??= {})[name] = { dst, sourceSize: size, size: copySize, shiftMin };
+      (byKey[key] ??= {})[name] = { dst, sourceSize: size, sourceMtimeMs: mtimeMs, size: copySize, shiftMin };
       copies.changed();
     },
     getCopies: () => structuredClone(copies.data),
+    /** The live object, not a copy: treat as read-only. */
+    copyOf: (dest: Dest, key: string, name: string): CopyRecord | undefined => copies.data[dest]?.[key]?.[name],
 
-    /** By photo key. The live object, not a copy: treat as read-only. */
-    getDeveloped: () => developed.data,
+    /** What was developed from a photo and saved on this computer. */
+    getDeveloped: (key: string) => listOf(developed.data[key]).filter(isDevelopedRecord),
     addDeveloped(key: string, { path: file, size, mtimeMs, look }: DevelopedRecord) {
-      const others = (developed.data[key] || []).filter((d) => d.path !== file);
+      const others = store.getDeveloped(key).filter((d) => d.path !== file);
       developed.data[key] = [...others, { path: file, size, mtimeMs, look }];
       developed.changed();
     },
+
+    /** Notes that this app put `file` next to the RAW it was developed from. Nothing else makes a file a version of a photo. */
+    addVersion(raw: FileIdentity, { name, size, mtimeMs }: FileIdentity) {
+      const id = identityOf(raw);
+      versions.data[id] = [...listOf(versions.data[id]).filter((v) => v?.name !== name), { name, size, mtimeMs }];
+      versions.changed();
+    },
+    isOwnVersion: (file: FileIdentity, raw: FileIdentity) => listOf(versions.data[identityOf(raw)])
+      .some((v) => v?.name === file.name && v.size === file.size && v.mtimeMs === file.mtimeMs),
+
+    /** Files that are being created on a source; see save-beside.ts. */
+    journal: {
+      begin(entry: Leftover) {
+        leftovers.data.files = [...listOf(leftovers.data.files), entry];
+        leftovers.changed();
+        return leftovers.flush();
+      },
+      end(file: string) {
+        leftovers.data.files = listOf(leftovers.data.files).filter((entry) => entry?.path !== file);
+        leftovers.changed();
+      },
+    },
+    /** What `journal` still holds. */
+    getLeftovers: () => listOf(leftovers.data.files).filter(isLeftover),
 
     /** Minutes by photo key, corrections of the camera clock in one source folder */
     getShifts: (root: string): Record<string, number> => ({ ...shifts.data[root] }),
@@ -143,6 +177,13 @@ function refreshTimes(cache: Record<string, Meta>) {
     else if (meta.time !== undefined) delete cache[key]; // unknown origin: read the photo again
   }
 }
+
+// These stores decide what belongs to a photo and what may be removed, so nothing in them is taken for granted.
+const listOf = <T>(value: T[] | undefined): T[] => (Array.isArray(value) ? value : []);
+const isDevelopedRecord = (r: DevelopedRecord) => typeof r?.path === 'string' && path.isAbsolute(r.path) && Number.isFinite(r.size) && Number.isFinite(r.mtimeMs);
+const isLeftover = (e: Leftover) => typeof e?.path === 'string' && path.isAbsolute(e.path) && Number.isFinite(e.size)
+  && typeof e.original?.path === 'string' && Number.isFinite(e.original.size) && Number.isFinite(e.original.mtimeMs);
+const identityOf = ({ name, size, mtimeMs }: FileIdentity) => `${name}|${size}|${Math.round(mtimeMs)}`;
 
 const withoutFolder = (key: string) => /^.*?\|\d+\|-?\d+/.exec(key)?.[0] ?? key;
 

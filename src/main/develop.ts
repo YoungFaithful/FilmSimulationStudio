@@ -6,7 +6,7 @@ import { DevelopQueue, CameraError, type Superseded } from '../core/develop-queu
 import { cleanLook, fitLook, HEIF_NEEDS, heifProblem, lookText, readAsShot, type Look } from '../core/look.mjs';
 import { hashFile, isInside, nearestExisting } from '../core/plan.js';
 import type { MetaReader } from '../core/meta.js';
-import { saveBeside, SaveError, type SaveJob } from '../core/save-beside.js';
+import { saveBeside, SaveError, type Journal, type SaveJob } from '../core/save-beside.js';
 import type { Photo } from '../core/scan.js';
 import type { DevelopedRecord } from '../core/store.js';
 import { versionSuffix } from '../core/versions.js';
@@ -32,6 +32,8 @@ export interface DevelopDeps {
   metaReader: Pick<MetaReader, 'shiftDates'>;
   /** @returns the id of the picture */
   onSaved?: (photo: Photo, file: DevelopedRecord, place: DevelopPlace) => string;
+  /** Where files are noted before they are created next to an original. */
+  journal?: Journal;
   /** Whether files of the source are being copied or deleted. */
   isSourceBusy?: () => boolean;
   /** A camera error of an earlier run of the app that still counts. */
@@ -61,6 +63,8 @@ interface Picture extends RenderedEvent { slot: RenderSlot; token: string }
 interface Target { folder: string; isBeside: boolean; lookName: string }
 type Extension = SaveJob['extension'];
 type SavedAt = { file: Omit<DevelopedRecord, 'look'>; place: DevelopPlace; fallback?: SaveErrorCode | undefined };
+/** A finished picture that could not be saved anywhere. It stays in the temporary folder until the app quits. */
+interface Unsaved { file: string; photo: DevelopPhoto; look: string; extension: Extension }
 
 const KINDS: Record<RenderSlot, RenderKind> = { preview: 'small-jpeg', detail: 'full-jpeg' };
 const MIN_FREE_BYTES = 150e6; // a result that cannot be saved would leave the camera in the middle of its work
@@ -73,6 +77,8 @@ class Develop {
   pictures: Map<string, Picture>;
   /** Number of the next temporary file or token. */
   nextFile: number;
+  /** By token. */
+  unsaved: Map<string, Unsaved>;
   /** The export that is running. */
   batch: ExportResult | null;
   queue: DevelopQueue<DevelopPhoto, ReadyEvent, CameraSession>;
@@ -81,6 +87,7 @@ class Develop {
   constructor(deps: DevelopDeps) {
     Object.assign(this, deps);
     this.pictures = new Map();
+    this.unsaved = new Map();
     this.nextFile = 1;
     this.batch = null;
     this.queue = new DevelopQueue((photo) => this.#openSession(photo));
@@ -128,7 +135,7 @@ class Develop {
   /**
    * Develops photos one after the other and saves them. Progress is sent as 'developProgress'.
    * Next to the original when the user chose that (`developPlace`), otherwise, or when that does not work, in the folder on
-   * this computer; `fallback` in the result then says why.
+   * this computer; `fallback` in the result then says why. So that folder has to be usable in any case, before the camera works.
    * @param options name: of the saved look or recipe, if applied unchanged
    */
   async export(ids: number[], look: Look, { format, name = '' }: { format: DevelopFormat; name?: string }): Promise<ExportResult> {
@@ -141,19 +148,20 @@ class Develop {
     this.batch = result; // cancel() notes it there
     const progress = (photo: DevelopPhoto, state: DevelopProgress['state']) => this.send('developProgress', { id: photo.photoId, state, done: result.done.length + result.failed.length, total: photos.length });
     try {
-      if (!target.isBeside) await this.#checkFolder(folder);
+      await this.#checkFolder(folder);
       if (result.cancelled) return result;
       await Promise.all(photos.map(async (photo) => {
+        let kept: string | undefined;
         try {
           const saved: (SavedPicture & { superseded?: never }) | Superseded = await this.queue.add(photo, async (session, info) => {
             progress(photo, 'running');
-            return this.#develop(session, info, photo, style, format, target);
+            return this.#develop(session, info, photo, style, format, target, (token) => { kept = token; });
           });
           if (saved.superseded) return;
           result.done.push({ id: photo.photoId, ...saved });
           progress(photo, 'done');
         } catch (error) {
-          result.failed.push({ id: photo.photoId, name: photo.name, error: describe(error) });
+          result.failed.push({ id: photo.photoId, name: photo.name, error: describe(error), ...(kept && { kept }) });
           progress(photo, 'failed');
         }
       }));
@@ -162,6 +170,33 @@ class Develop {
       return { ...result, cancelled: false, error: describe(error) };
     } finally {
       this.batch = null;
+    }
+  }
+
+  /** Suggested file name for developSaveAs(). */
+  nameOfUnsaved(token: string) {
+    const unsaved = this.unsaved.get(token);
+    return unsaved && `${this.#nameOf(unsaved.photo)}${unsaved.extension}`;
+  }
+
+  /**
+   * Saves a picture that could be saved nowhere before. An existing file is not replaced, the new one gets a number then.
+   * @param target chosen by the user
+   */
+  async saveAs(token: string, target: string): Promise<{ file: string; error?: never } | { error: DevelopError; file?: never }> {
+    const unsaved = this.unsaved.get(token);
+    if (!unsaved) throw new TypeError('invalid argument: kept');
+    const { photo, look, extension } = unsaved;
+    try {
+      await this.#checkFolder(path.dirname(target));
+      const name = path.basename(target);
+      const saved = await this.#saveInFolder(unsaved.file, photo, path.dirname(target), name.toUpperCase().endsWith(extension) ? name.slice(0, -extension.length) : name, extension);
+      this.unsaved.delete(token);
+      this.onSaved?.(photo.photo, { ...saved, look }, 'folder');
+      await fs.rm(unsaved.file, { force: true }).catch(() => {});
+      return { file: saved.path };
+    } catch (error) {
+      return { error: describe(error instanceof CameraError ? error : new CameraError('save', (error as Error).message)) };
     }
   }
 
@@ -213,7 +248,7 @@ class Develop {
   }
 
   async #develop(
-    session: CameraSession, info: ReadyEvent, photo: DevelopPhoto, style: Look, format: DevelopFormat, target: Target,
+    session: CameraSession, info: ReadyEvent, photo: DevelopPhoto, style: Look, format: DevelopFormat, target: Target, onKept: (token: string) => void,
   ): Promise<SavedPicture> {
     const asShot = readAsShot(info.cells);
     const heif = format === 'heif';
@@ -221,33 +256,38 @@ class Develop {
     const problem = heif && heifProblem(fitted.look, asShot);
     if (problem) throw new CameraError('refused', `heif:${problem}`);
     await this.#checkSpace(this.folder);
-    if (!target.isBeside) await this.#checkSpace(target.folder);
+    await this.#checkSpace(target.folder);
     const extension = heif ? '.HIF' : '.JPG';
     const result = await session.render(heif ? 'full-heif' : 'full-jpeg', lookText(fitted.look), this.#newFile(extension));
-    try {
-      const look = versionSuffix(target.lookName, fitted.look.film ?? asShot.look.film);
-      const { file, place, fallback } = await this.#save(result.file, photo, look, extension, target);
-      const version = this.onSaved?.(photo.photo, { ...file, look }, place);
-      return { file: file.path, place, fallback, version, notes: fitted.notes, warnings: result.warnings };
-    } catch (error) {
-      if (error instanceof CameraError) throw error;
-      throw new CameraError('photo', `saving failed: ${(error as Error).message}`); // the camera is fine
-    } finally {
-      await fs.rm(result.file, { force: true }).catch(() => {});
-    }
+    const look = versionSuffix(target.lookName, fitted.look.film ?? asShot.look.film);
+    const open = new Set<string>(); // files on the source that are neither finished nor gone
+    const journal: Journal = {
+      begin: async (entry) => { open.add(entry.path); await this.journal?.begin(entry); },
+      end: (file) => { open.delete(file); this.journal?.end(file); },
+    };
+    const saved = await this.#save(result.file, photo, look, extension, target, journal).catch((error: Error) => {
+      const token = `u${this.nextFile++}`;
+      this.unsaved.set(token, { file: result.file, photo, look, extension });
+      onKept(token);
+      throw error instanceof CameraError ? error : new CameraError('save', error.message); // the camera is fine
+    });
+    const { file, place, fallback } = saved;
+    await fs.rm(result.file, { force: true }).catch(() => {});
+    const version = this.onSaved?.(photo.photo, { ...file, look }, place);
+    return { file: file.path, place, fallback, version, isLeftBehind: open.size > 0, notes: fitted.notes, warnings: result.warnings };
   }
 
   /**
    * Next to the original the picture keeps the time of the camera clock, like all files there: a correction is written into
    * the copies when they are made. In the folder it is a finished copy and gets the corrected time now.
    */
-  async #save(from: string, photo: DevelopPhoto, look: string, extension: Extension, target: Target): Promise<SavedAt> {
+  async #save(from: string, photo: DevelopPhoto, look: string, extension: Extension, target: Target, journal: Journal): Promise<SavedAt> {
     let fallback: SaveErrorCode | undefined;
     if (target.isBeside) {
       try {
         if (this.isSourceBusy?.()) throw new SaveError('busy');
         const suffix = this.simulated ? `${look}-simulated` : look;
-        return { file: await saveBeside({ from, root: photo.root, original: photo.photo.raw!, suffix, extension }), place: 'original' };
+        return { file: await saveBeside({ from, root: photo.root, original: photo.photo.raw!, suffix, extension, journal }), place: 'original' };
       } catch (error) {
         if (!(error instanceof SaveError)) throw error;
         fallback = error.code;
@@ -256,11 +296,28 @@ class Develop {
       await this.#checkFolder(target.folder);
       await this.#checkSpace(target.folder);
     }
-    if (photo.shiftMin) await this.metaReader.shiftDates(from, photo.shiftMin);
-    const name = path.basename(photo.raf).replace(/\.[^.]*$/, '') + (this.simulated ? ' (simulated)' : '');
-    const file = await saveCopy(from, target.folder, name, extension);
-    const { size, mtimeMs } = await fs.lstat(file);
-    return { file: { path: file, size, mtimeMs }, place: 'folder', fallback };
+    return { file: await this.#saveInFolder(from, photo, target.folder, this.#nameOf(photo), extension), place: 'folder', fallback };
+  }
+
+  #nameOf(photo: DevelopPhoto) {
+    return path.basename(photo.raf).replace(/\.[^.]*$/, '') + (this.simulated ? ' (simulated)' : '');
+  }
+
+  /** `from` stays as it is, so that it can be saved elsewhere when this fails. */
+  async #saveInFolder(from: string, photo: DevelopPhoto, folder: string, name: string, extension: Extension) {
+    let source = from;
+    try {
+      if (photo.shiftMin) {
+        source = this.#newFile(extension);
+        await fs.copyFile(from, source, fs.constants.COPYFILE_EXCL);
+        await this.metaReader.shiftDates(source, photo.shiftMin);
+      }
+      const file = await saveCopy(source, folder, name, extension);
+      const { size, mtimeMs } = await fs.lstat(file);
+      return { path: file, size, mtimeMs };
+    } finally {
+      if (source !== from) await fs.rm(source, { force: true }).catch(() => {});
+    }
   }
 
   /** The folder on this computer is never on a memory card or where the photos come from. */
@@ -270,7 +327,7 @@ class Develop {
       const real = path.join(await fs.realpath(existing), path.relative(existing, folder));
       const source = this.getSource();
       const cards = (await listSources()).filter((s) => s.isCard).map((s) => s.path);
-      for (const forbidden of [source!.root, source!.card, ...cards].filter(Boolean) as string[]) {
+      for (const forbidden of [source?.root, source?.card, ...cards].filter(Boolean) as string[]) {
         const root = await fs.realpath(forbidden).catch(() => forbidden);
         if (isInside(root, real)) throw new CameraError('folder', 'the folder lies on the source');
       }

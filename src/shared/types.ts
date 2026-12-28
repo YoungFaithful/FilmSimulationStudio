@@ -76,6 +76,8 @@ export interface VersionLite {
   name: string;
   look: string | undefined;
   place: DevelopPlace;
+  /** Whether the backup has exactly this picture. Always false for pictures on this computer, which are never part of a run. */
+  isBackedUp: boolean;
 }
 
 /** A photo as the page sees it, see "Data shapes" in docs/ARCHITECTURE.md. */
@@ -206,7 +208,7 @@ export type History = Record<'upload' | 'backup', Record<string, string[]>>;
 export type DevelopErrorCode =
   | 'apps' | 'busy' | 'noCamera' | 'severalCameras' | 'open' | 'model' | 'firmware' | 'mode' | 'raf' | 'photo' | 'disk' | 'refused' | 'timeout' | 'camera' | 'lost'
   | 'leftover' | 'rejected' | 'result'
-  | 'space' | 'folder' | 'helper' | 'platform' | 'screenshot';
+  | 'space' | 'folder' | 'save' | 'helper' | 'platform' | 'screenshot';
 
 /** Errors reach the page as data. Any other error of the system passes its own code on. */
 export interface DevelopError {
@@ -261,12 +263,15 @@ export interface SavedPicture {
   fallback: SaveErrorCode | undefined;
   /** Id of the picture. */
   version: string | undefined;
+  /** Whether a temporary file had to stay next to the original. The next scan removes it. */
+  isLeftBehind: boolean;
   notes: LookNote[];
   warnings: SettingKey[];
 }
 export interface ExportResult {
   done: (SavedPicture & { id: number })[];
-  failed: { id: number; name: string; error: DevelopError }[];
+  /** `kept`: the finished picture could be saved nowhere and waits for developSaveAs(). */
+  failed: { id: number; name: string; error: DevelopError; kept?: string }[];
   cancelled: boolean;
   /** Nothing or not everything was developed. */
   error?: DevelopError;
