@@ -10,7 +10,8 @@ const { listSources } = require('../core/volumes');
 const { CameraSession } = require('./camera-session');
 
 const KINDS = { preview: 'small-jpeg', detail: 'full-jpeg' };
-const KEEP = { preview: 60, detail: 4 }; // finished pictures that can be shown again without the camera
+const MIN_FREE_BYTES = 150e6; // a result that cannot be saved would leave the camera in the middle of its work
+const KEEP = { preview: 20, detail: 2 }; // finished pictures that can be shown again without the camera
 const HEIF_SPACE = { 'colour-space': 'srgb' };
 
 /** Development in the camera: previews, 100 % details and finished files. The RAF itself is only ever read. */
@@ -59,6 +60,7 @@ class Develop {
       return Promise.resolve(show(known));
     }
     return this.#answer(this.queue.latest(slot, photo, async (session) => {
+      await this.#checkSpace(this.folder);
       const result = await session.render(KINDS[slot], settings, this.#newFile('.JPG'));
       const picture = { slot, token: String(this.nextFile++), file: result.file, width: result.width, height: result.height, warnings: result.warnings, ms: result.ms };
       this.pictures.set(key, picture);
@@ -85,7 +87,7 @@ class Develop {
     const result = { done: [], failed: [], cancelled: false };
     this.batch = { cancelled: false };
     const { batch } = this;
-    const progress = (photo, state, extra) => this.send('developProgress', { id: photo.id, state, done: result.done.length + result.failed.length, total: photos.length, ...extra });
+    const progress = (photo, state, extra) => this.send('developProgress', { id: photo.photoId, state, done: result.done.length + result.failed.length, total: photos.length, ...extra });
     try {
       await this.#checkFolder(folder);
       await Promise.all(photos.map(async (photo) => {
@@ -95,10 +97,10 @@ class Develop {
             return this.#develop(session, info, photo, style, format, folder);
           });
           if (saved.superseded) return;
-          result.done.push({ id: photo.id, ...saved });
+          result.done.push({ id: photo.photoId, ...saved });
           progress(photo, 'done', { file: saved.file, notes: saved.notes });
         } catch (error) {
-          result.failed.push({ id: photo.id, name: photo.name, error: describe(error) });
+          result.failed.push({ id: photo.photoId, name: photo.name, error: describe(error) });
           progress(photo, 'failed', { error: describe(error) });
         }
       }));
@@ -161,6 +163,8 @@ class Develop {
     const fitted = fitLook(format === 'heif' && !style['colour-space'] ? { ...style, ...HEIF_SPACE } : style, asShot);
     const problem = format === 'heif' && heifProblem(fitted.look, asShot);
     if (problem) throw new CameraError('refused', `heif:${problem}`);
+    await this.#checkSpace(this.folder);
+    await this.#checkSpace(folder);
     const heif = format === 'heif';
     const extension = heif ? '.HIF' : '.JPG';
     const result = await session.render(heif ? 'full-heif' : 'full-jpeg', lookText(fitted.look), this.#newFile(extension));
@@ -190,6 +194,12 @@ class Develop {
     } catch (error) {
       throw error instanceof CameraError ? error : new CameraError('folder', error.message);
     }
+  }
+
+  /** Before anything is sent. */
+  async #checkSpace(folder) {
+    const disk = await (this.statfs || fs.statfs)(folder).catch(() => null);
+    if (disk && disk.bavail * disk.bsize < MIN_FREE_BYTES) throw new CameraError('space', 'not enough free space');
   }
 
   #newFile(extension) {

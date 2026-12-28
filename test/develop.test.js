@@ -57,6 +57,8 @@ test('a style on several photos becomes one file each, adapted where necessary',
   assert.deepEqual([result.failed, result.cancelled, result.done.length], [[], false, 3]);
   assert.deepEqual((await fs.readdir(settings.developDir)).sort(), ['DSCF0000.HIF', 'DSCF0001.HIF', 'DSCF0002.HIF']);
   assert.deepEqual(result.done.map((d) => d.notes.map((n) => n.to)), [[], ['200'], ['100']]);
+  const seen = events.filter(([n]) => n === 'developProgress').map(([, p]) => p.id);
+  assert.deepEqual([result.done.map((d) => d.id), [...new Set(seen)]], [[0, 1, 2], [0, 1, 2]], 'the ids the page knows');
   const again = await develop.export([1], { clarity: '2' }, { format: 'jpeg' });
   assert.equal(path.basename(again.done[0].file), 'DSCF0001.JPG');
   assert.equal(path.basename((await develop.export([1], {}, { format: 'jpeg' })).done[0].file), 'DSCF0001 (2).JPG');
@@ -67,8 +69,18 @@ test('a style on several photos becomes one file each, adapted where necessary',
 test('clarity and HEIF exclude each other, for this photo only', options, async (t) => {
   const { develop } = await setUp(t);
   const result = await develop.export([0], { clarity: '2' }, { format: 'heif' });
+  assert.equal(result.failed[0].id, 0);
   assert.deepEqual(result.failed[0].error, { code: 'refused', reason: 'heif:clarity', powerCycle: false });
   assert.equal((await develop.export([0], {}, { format: 'heif' })).done.length, 1);
+});
+
+test('on a full disk nothing is sent, and it can be tried again', options, async (t) => {
+  const { develop } = await setUp(t);
+  develop.statfs = async () => ({ bavail: 100, bsize: 4096 });
+  assert.deepEqual((await develop.render(0, 'preview', {})).error, { code: 'space', reason: 'not enough free space', powerCycle: false });
+  assert.equal((await develop.export([0, 1], {}, { format: 'jpeg' })).failed[0].error.code, 'space');
+  develop.statfs = null;
+  assert.equal((await develop.render(0, 'preview', {})).width, 3888);
 });
 
 test('results never go to the source', options, async (t) => {
@@ -95,7 +107,7 @@ test('a failure in the middle of a batch: earlier files stay, nothing more is se
 
 test('problems before the upload can be solved and tried again', options, async (t) => {
   const { develop } = await setUp(t, { fault: 'apps' });
-  assert.deepEqual((await develop.open(0)).error, { code: 'apps', reason: 'simulated', powerCycle: false });
+  assert.deepEqual((await develop.open(0)).error, { code: 'apps', reason: 'preview,photos', powerCycle: false });
   process.env.FSS_FAKE_FAULT = '';
   assert.equal((await develop.open(0)).model, 'X-T5');
 });

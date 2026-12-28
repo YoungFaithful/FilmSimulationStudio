@@ -94,7 +94,7 @@ func develop(_ path: String) -> Never {
         log("SIMULATED CAMERA")
         let fault = environment["FSS_FAKE_FAULT"] ?? ""         // a stop code, or "render2": the second development fails
         fakeLink.failingRender = fault.hasPrefix("render") ? Int(fault.dropFirst(6)) : nil
-        if let code = StopCode(rawValue: fault) { session.stop(code, "simulated") } else { session.begin() }
+        if let code = StopCode(rawValue: fault) { session.stop(code, code == .apps ? "preview,photos" : "simulated") } else { session.begin() }
     } else {
         appleLink!.session = session
         appleLink!.start()

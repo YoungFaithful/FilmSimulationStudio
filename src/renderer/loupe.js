@@ -41,7 +41,8 @@ export function initLoupe() {
     h('header.loupe-top', null,
       h('button.quiet', { onclick: () => setMode('grid') }, icon('back'), t('grid')),
       title,
-      h('div.loupe-right', null, position, h('button.quiet', { onclick: toggleInfo, title: `${t('info')} (I)` }, icon('info'), t('info')))),
+      h('div.loupe-right', null, position, h('button.quiet', { onclick: () => setMode('develop'), title: `${t('developKey')} (D)` }, icon('develop'), t('develop')),
+        h('button.quiet', { onclick: toggleInfo, title: `${t('info')} (I)` }, icon('info'), t('info')))),
     h('div.loupe-body', null, stage, panel),
     h('footer.loupe-bottom', null, h('div.caption-line', null, film, exposure), strip),
   );

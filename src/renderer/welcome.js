@@ -1,10 +1,10 @@
 import { h, icon } from './dom.js';
 import { changeFolder, shortPath } from './finish.js';
 import { t } from './i18n.js';
-import { state } from './state.js';
+import { setMode, state } from './state.js';
 
 const root = document.getElementById('welcome');
-const DESTINATIONS = ['backupDir', 'uploadDir', 'editDir'];
+const DESTINATIONS = ['backupDir', 'uploadDir', 'editDir', 'developDir'];
 
 /**
  * @param {{ sources: object[], status: string, openSource: (path: string) => void, pickFolder: () => void }} view
@@ -30,7 +30,8 @@ export function renderWelcome(view) {
     status && h('p.status', { role: 'status' }, status),
     h('h3', null, t('cards')),
     cardList,
-    h('button', { onclick: pickFolder }, t('chooseFolder')),
+    h('div.welcome-actions', null, h('button', { onclick: pickFolder }, t('chooseFolder')),
+      h('button.quiet', { onclick: () => setMode('library') }, icon('film'), t('libraryTitle'))),
     h('h3', null, t('destinations')),
     folders));
 }

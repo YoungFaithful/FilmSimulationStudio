@@ -1,6 +1,8 @@
 // UI strings. Values are strings or functions; both languages define the same keys.
+import * as develop from './i18n-develop.js';
 
 const de = {
+  ...develop.de,
   // Welcome
   welcomeTitle: 'FilmSimulationStudio',
   welcomeLead: 'Speicherkarte einlegen oder Ordner öffnen. Auf der Karte ändert sich nichts, bevor Sie es bestätigen.',
@@ -169,6 +171,7 @@ const de = {
 };
 
 const en = {
+  ...develop.en,
   welcomeTitle: 'FilmSimulationStudio',
   welcomeLead: 'Insert a memory card or open a folder. Nothing on the card changes until you confirm it.',
   cards: 'Memory cards',

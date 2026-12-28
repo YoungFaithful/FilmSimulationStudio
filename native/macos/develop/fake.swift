@@ -233,7 +233,7 @@ private func scene(_ p: Data, width: Int, height: Int, seed: Int) -> CGImage {
 func demoPicture(_ p: Data, seed: Int, settings: String) -> Data {
     let small = Field.imageSize.value(p) == 1, heif = Field.fileType.value(p) == 18
     let image = scene(p, width: small ? 3888 : 7728, height: small ? 2592 : 5152, seed: seed)
-    let file = encode(image, type: heif ? "public.heic" : "public.jpeg", quality: 0.9)
+    let file = encode(image, type: heif ? "public.heic" : "public.jpeg", quality: heif ? 0.98 : 0.9) // a drawing compresses far better than a photo
     guard !heif else { return file }
     let exif = makeExif { $0.extra = goodTags(settings) }
     return file.prefix(2) + Data([0xFF, 0xE1] + bigEndian(exif.count + 2, 2) + exif) + file.dropFirst(2)

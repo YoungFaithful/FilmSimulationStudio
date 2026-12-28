@@ -29,6 +29,7 @@ export function toggleHelp() {
           [[`${mod} ${key.click}`, `${key.shift} ${key.click}`], t('kSelect')]]),
         table(t('helpView'), [
           [[key.enter, key.esc], t('kEnter')], [[key.space, 'Z'], t('kZoom')], [['I'], t('kInfo')],
+          [['D'], t('kDevelop')], [['L'], t('kLibrary')], [['B'], t('kBefore')],
           [[`${mod} ${key.enter}`], t('kFinish')], [['?'], t('kHelp')]]))),
     h('footer', null, h('p.note', null, t('helpNote'))));
   dialog.showModal();

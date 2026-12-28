@@ -1,9 +1,11 @@
+import { developKey, developKeyUp, initDevelop } from './develop.js';
 import { h, icon } from './dom.js';
 import { initFinish, openFinish } from './finish.js';
 import { extendSelection, initGrid, moveRow, relayout, reveal } from './grid.js';
 import { initHelp, toggleHelp } from './help.js';
 import { formatShift } from './format.js';
 import { setLocale, t } from './i18n.js';
+import { closeLibrary, initLibrary } from './library.js';
 import { initLoupe, leaveZoom, toggleInfo, toggleZoom } from './loupe.js';
 import {
   addMeta, changeMarks, clearSelection, clearSource, FILTERS, markOf, on, redo, setCurrent, setFilter, setMode, setSource, state, step, undo,
@@ -102,6 +104,8 @@ function initToolbar() {
     sourceButton,
     h('nav.filters', null, chips),
     h('div.toolbar-right', null, filmSelect, gapSelect, sizeSlider,
+      iconButton('develop', t('developKey'), 'D', whenIdle(() => setMode('develop'))),
+      iconButton('film', t('libraryTitle'), 'L', whenIdle(() => setMode('library'))),
       iconButton('clock', t('shiftButton'), 'T', whenIdle(openTimeShift)),
       iconButton('help', t('help'), '?', toggleHelp),
       h('button.finish-button', { onclick: whenIdle(openFinish) }, t('finish'))));
@@ -153,11 +157,11 @@ function drawFilms() {
 
 const toastBox = document.getElementById('toast');
 let toastTimer = 0;
-function toast(text, kind = '') {
+function toast(text, kind = '', duration = 1400) {
   toastBox.textContent = text;
   toastBox.className = `visible ${kind}`;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (toastBox.className = ''), 1400);
+  toastTimer = setTimeout(() => (toastBox.className = ''), duration);
 }
 
 const targets = () =>
@@ -238,6 +242,8 @@ const KEYS = {
   ' ': () => (state.mode === 'grid' ? setMode('loupe') : toggleZoom()),
   z: () => (state.mode === 'grid' ? setMode('loupe') : toggleZoom()),
   t: () => openTimeShift(),
+  d: () => setMode('develop'),
+  l: () => setMode('library'),
   i: () => { if (state.mode === 'loupe') toggleInfo(); },
 };
 // Holding one of these down must not run through the card.
@@ -259,9 +265,19 @@ async function onKey(event) {
   if (isBusy()) return;
   if (state.mode === 'welcome') {
     if (event.key === '?') toggleHelp();
+    if (event.key === 'l') setMode('library');
     return;
   }
   const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  if (state.mode === 'develop' || state.mode === 'library') {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (key === '?') toggleHelp();
+    else if (state.mode === 'develop') {
+      if (developKey(event, key)) event.preventDefault();
+    } else if (key === 'Escape') closeLibrary();
+    else if (key === 'd' && state.source) setMode('develop');
+    return;
+  }
   if (event.metaKey || event.ctrlKey) {
     if (key === 'z') {
       event.preventDefault();
@@ -289,7 +305,7 @@ async function onKey(event) {
 function showMode(mode) {
   document.getElementById('welcome').hidden = mode !== 'welcome';
   document.getElementById('browser').hidden = mode !== 'grid';
-  document.getElementById('loupe').hidden = mode !== 'loupe';
+  for (const name of ['loupe', 'develop', 'library']) document.getElementById(name).hidden = mode !== name;
 }
 
 async function start() {
@@ -304,6 +320,8 @@ async function start() {
   initToolbar();
   initGrid();
   initLoupe();
+  initDevelop({ toast });
+  initLibrary({ toast });
   initHelp();
   initTimeShift((count, minutes) => {
     if (count) toast(minutes ? t('shiftDone', count, formatShift(minutes)) : t('shiftCleared'));
@@ -317,6 +335,7 @@ async function start() {
   });
   on('selection', drawStatus);
   document.addEventListener('keydown', onKey);
+  document.addEventListener('keyup', (event) => developKeyUp(event.key.toLowerCase()));
   document.addEventListener('close', () => onSources(sources), true);
   // Buttons keep no focus, so Space and Enter always act on the photo.
   document.addEventListener('click', (e) => {
@@ -329,9 +348,13 @@ async function start() {
   ft.on('command', (name) => {
     if (document.querySelector('dialog[open]')) return;
     if (name === 'open') pickFolder();
-    if (name === 'shift' && state.mode !== 'welcome' && !isBusy()) openTimeShift();
-    if (name === 'finish' && state.mode !== 'welcome' && !isBusy()) openFinish();
     if (name === 'help') toggleHelp();
+    if (name === 'library') setMode('library');
+    if (!state.source || isBusy()) return;
+    if (name === 'develop') setMode('develop');
+    if (state.mode !== 'grid' && state.mode !== 'loupe') return;
+    if (name === 'shift') openTimeShift();
+    if (name === 'finish') openFinish();
   });
 
   sources = await ft.listSources();
