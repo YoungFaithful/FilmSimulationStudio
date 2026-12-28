@@ -4,10 +4,12 @@
  *
  * @typedef {{ path: string, name: string, ext: string, kind: 'image'|'raw'|'video', size: number, mtimeMs: number }} File
  * @typedef {{ id: number, key: string, name: string, dir: string, image?: File, raw?: File, video?: File,
- *             files: File[], time: number, shiftMin: number, size: number }} Photo
+ *             versions: File[], files: File[], time: number, shiftMin: number, size: number }} Photo
+ *   `versions`: pictures developed from this photo that lie next to it, newest first; also part of `files`
  */
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { newestFirst: newestVersionFirst, parseVersion } = require('./versions');
 const { shiftTime } = require('./wall-clock');
 
 const KIND_BY_EXT = {
@@ -69,8 +71,16 @@ function groupFiles(dir, files) {
   files.sort((a, b) => order(a) - order(b) || compare(a.name, b.name));
   const byName = new Map();
   const photos = [];
+  const developed = [];
+  const nameOf = (file) => path.parse(file.name).name;
+  const rawNames = new Set(files.filter((f) => f.kind === 'raw').map((f) => nameOf(f).toLowerCase()));
   for (const file of files) {
-    const base = path.parse(file.name).name;
+    const base = nameOf(file);
+    const version = parseVersion(base, file.ext);
+    if (version && !rawNames.has(base.toLowerCase())) {
+      developed.push({ file, original: version.base.toLowerCase() });
+      continue;
+    }
     let photo = file.kind === 'video' ? null : byName.get(base.toLowerCase());
     // A slot that is already taken (HIF + JPG of the same name) starts a photo of its own. Tucking the extra
     // file away inside the first photo would let the user delete a picture the app never showed.
@@ -82,24 +92,39 @@ function groupFiles(dir, files) {
     photo[file.kind] = file;
     photo.files.push(file);
   }
+  for (const { file, original } of developed) {
+    const photo = byName.get(original);
+    if (photo) (photo.versions ??= []).push(file);
+    else photos.push({ name: nameOf(file), dir, image: file, files: [file] }); // its original is gone: shown on its own
+  }
   return photos.map(finishPhoto);
 }
 
 function finishPhoto(photo) {
-  const primary = primaryFile(photo);
+  const versions = [...(photo.versions || [])].sort(newestVersionFirst);
+  const files = [...photo.files, ...versions];
   return {
     id: -1,
     key: photoKey(photo),
     ...photo,
-    time: primary.mtimeMs,
+    versions,
+    files,
+    time: primaryFile(photo).mtimeMs,
     shiftMin: 0,
-    size: totalSize(photo.files),
+    size: totalSize(files),
   };
+}
+
+/** Takes in a picture that was developed after the scan. The key belongs to the original and stays. */
+function addVersion(photo, file) {
+  photo.versions = [file, ...photo.versions].sort(newestVersionFirst);
+  photo.files = [...photo.files, file];
+  photo.size = totalSize(photo.files);
 }
 
 const totalSize = (files) => files.reduce((sum, f) => sum + f.size, 0);
 
-/** The file that represents the photo: picture before RAW before video. */
+/** The file that represents the photo: picture before RAW before video. Never one of the developed versions. */
 const primaryFile = (photo) => photo.image || photo.raw || photo.video;
 
 /**
@@ -167,4 +192,4 @@ function setCaptureTime(photo, meta, shiftMin = 0) {
   photo.time = shiftTime(uncorrected, shiftMin);
 }
 
-module.exports = { scanSource, applyCaptureTimes, setCaptureTime, photoKey, primaryFile, newestFirst, totalSize };
+module.exports = { scanSource, addVersion, applyCaptureTimes, setCaptureTime, photoKey, primaryFile, newestFirst, totalSize };

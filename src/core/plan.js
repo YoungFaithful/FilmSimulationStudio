@@ -11,7 +11,8 @@
  *   `shiftMin`: minutes to add to the dates inside the copy; `correctedTime` becomes its modification time.
  * @typedef {{ key: string, path: string, size: number, mtimeMs: number, reason: 'reject'|'unmarkedRaw',
  *             needsCopy: boolean }} Delete
- *   `needsCopy`: may only be deleted after its `rejects` copy was verified in the same run.
+ *   `needsCopy`: may only be deleted after its `rejects` copy was verified in the same run. Always set for photos with
+ *   developed versions; `summary.keptDeveloped` counts those that get a copy although `keepRejects` is off.
  *
  * Warnings are codes, the interface translates them (<dest> is one of the Dest values):
  *   noFolder:<dest>       blocks the run: no folder chosen, or its drive is not connected
@@ -22,6 +23,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { totalSize } = require('./scan');
+const { developedOf } = require('./versions');
 const { shiftTime } = require('./wall-clock');
 
 const DESTS = ['backup', 'upload', 'rejects'];
@@ -82,6 +84,7 @@ async function buildPlan({
   const shiftedJobs = plan.jobs.filter((j) => j.shiftMin);
   plan.summary.shifted = { photos: countPhotos(shiftedJobs), files: shiftedJobs.length, outdated };
   plan.summary.del = { photos: countPhotos(deletes), files: deletes.length, bytes: totalSize(deletes) };
+  plan.summary.keptDeveloped = options.keepRejects ? 0 : countPhotos(deletes.filter((d) => d.needsCopy));
   plan.summary.warnings = [...plan.blocked, ...spaceWarnings(targets)];
   return plan;
 }
@@ -94,17 +97,21 @@ function withShift(photo, shiftMin) {
 /** A contradictory mark means "keep": when in doubt, do not delete. */
 const isRejected = (mark) => Boolean(mark?.reject && !mark.keep);
 
+/** Has pictures developed from it next to it on the source. */
+const isDeveloped = (photo) => photo.versions?.length > 0;
+
 function listDeletes(photos, marks, options, isRawWanted) {
   const deletes = [];
   const add = (photo, file, reason) => deletes.push({
-    key: photo.key, path: file.path, size: file.size, mtimeMs: file.mtimeMs, reason, needsCopy: Boolean(options.keepRejects),
+    // Developed pictures are work, not only shots: their whole stack goes only after a verified copy, whatever was chosen.
+    key: photo.key, path: file.path, size: file.size, mtimeMs: file.mtimeMs, reason, needsCopy: Boolean(options.keepRejects) || isDeveloped(photo),
   });
   for (const photo of photos) {
     const mark = marks[photo.key];
     if (isRejected(mark)) {
       for (const file of photo.files) add(photo, file, 'reject');
     // `edit` was set by versions before 0.3.0 and still protects the RAW.
-    } else if (options.delUnmarkedRaw && photo.raw && photo.image && !mark?.raw && !mark?.edit && !isRawWanted(photo.key)) {
+    } else if (options.delUnmarkedRaw && photo.raw && photo.image && !mark?.raw && !mark?.edit && !isDeveloped(photo) && !isRawWanted(photo.key)) {
       add(photo, photo.raw, 'unmarkedRaw');
     }
   }
@@ -122,12 +129,15 @@ function listCopies({ photos, marks, history, options, deletes }) {
     }
     if (isRejected(mark)) continue;
 
-    const stills = [photo.image, (mark?.raw || !photo.image) && photo.raw].filter(Boolean);
-    const withVideo = (include) => (include && photo.video ? [...stills, photo.video] : stills);
-    for (const file of withVideo(options.backupVideos)) copies.backup.push({ photo, file });
+    const versions = photo.versions || [];
+    const video = (include) => include && photo.video;
+    const originals = [photo.image, (mark?.raw || !photo.image) && photo.raw];
+    for (const file of [...originals, ...versions, video(options.backupVideos)].filter(Boolean)) copies.backup.push({ photo, file });
 
+    // For showing, the newest developed picture stands for the photo, as when dragging photos out of the app.
+    const picture = developedOf({ versions })[0] || photo.image;
     const uploaded = history.upload?.[photo.key] || [];
-    for (const file of withVideo(options.uploadVideos)) {
+    for (const file of [picture, (mark?.raw || !picture) && photo.raw, video(options.uploadVideos)].filter(Boolean)) {
       if (!uploaded.includes(file.name)) copies.upload.push({ photo, file });
     }
   }

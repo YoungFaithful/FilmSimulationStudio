@@ -15,8 +15,8 @@ function createStore(dir) {
   fs.mkdirSync(dir, { recursive: true });
   const damaged = {};
   const open = (name) => jsonFile(path.join(dir, `${name}.json`), (keptAs) => { damaged[name] = keptAs; });
-  const files = ['settings', 'marks', 'history', 'shifts', 'copies', 'meta-cache', 'looks'].map(open);
-  const [settings, marks, history, shifts, copies, metaCache, looks] = files;
+  const files = ['settings', 'marks', 'history', 'shifts', 'copies', 'meta-cache', 'looks', 'developed'].map(open);
+  const [settings, marks, history, shifts, copies, metaCache, looks, developed] = files;
   refreshTimes(metaCache.data);
   dropFlatFormat(marks);
   dropFlatFormat(shifts);
@@ -66,6 +66,14 @@ function createStore(dir) {
     },
     /** { [dest]: { [key]: { [file name on the source]: { dst, sourceSize, size, shiftMin } } } } */
     getCopies: () => structuredClone(copies.data),
+
+    /** { [key]: [{ path, size, mtimeMs, look }] }: pictures developed from a photo and saved on this computer */
+    getDeveloped: () => developed.data,
+    addDeveloped(key, { path: file, size, mtimeMs, look }) {
+      const others = (developed.data[key] || []).filter((d) => d.path !== file);
+      developed.data[key] = [...others, { path: file, size, mtimeMs, look }];
+      developed.changed();
+    },
 
     /** { [key]: minutes }, corrections of the camera clock in one source folder */
     getShifts: (root) => ({ ...shifts.data[root] }),
