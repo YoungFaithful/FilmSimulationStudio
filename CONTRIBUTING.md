@@ -63,7 +63,7 @@ FSS_FAKE_CAMERA=1 FSS_USERDATA="$PWD/data" FSS_SOURCE="$PWD/mnt" npm --prefix <r
 
 ### Custom settings: trying a new field on a camera
 
-Only with the owner of the camera present, and never as part of a test run. `scripts/slot-fieldtest.mts` reads all seven custom settings, saves a copy, writes one field of one slot, reads it back and prints every command. Try it with `FSS_FAKE_CAMERA=1` and a throw-away `FSS_USERDATA` first. A field is added to `ProvenOnCamera` in `native/macos/develop/slots.swift` only after it was written, survived switching the camera off and on, and was put back.
+Only with the owner of the camera present, and never as part of a test run. `scripts/slot-fieldtest.mts` reads all seven custom settings, saves a copy, writes one field of one slot, reads it back and prints every command. `--read` only reads all seven. Try it with `FSS_FAKE_CAMERA=1` and a throw-away `FSS_USERDATA` first. A field is added to `ProvenOnCamera` in `native/macos/develop/slots.swift` only after it was written, survived switching the camera off and on, and was put back.
 
 ## Photos
 

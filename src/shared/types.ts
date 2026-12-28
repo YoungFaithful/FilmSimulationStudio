@@ -242,7 +242,7 @@ export type History = Record<'upload' | 'backup', Record<string, string[]>>;
 export type DevelopErrorCode =
   | 'apps' | 'busy' | 'noCamera' | 'severalCameras' | 'open' | 'model' | 'firmware' | 'mode' | 'raf' | 'photo' | 'disk' | 'refused' | 'timeout' | 'camera' | 'lost'
   | 'leftover' | 'rejected' | 'result'
-  | 'slotChanged' | 'slotPointer' | 'slotRefused' | 'slotDiffers'
+  | 'slotChanged' | 'slotPointer' | 'slotRefused' | 'slotDiffers' | 'slotRestart'
   | 'space' | 'folder' | 'save' | 'time' | 'helper' | 'platform' | 'screenshot';
 
 /** Errors reach the page as data. Any other error of the system passes its own code on. */
@@ -390,6 +390,8 @@ export interface CameraWriteError extends DevelopError {
   refused?: SlotField | 'name' | undefined;
   /** Sent, but it is not known what the slot holds now. */
   uncertain?: SlotField | 'name' | undefined;
+  /** The connection ended normally, but nothing more is written until the camera was switched off and on. */
+  restart?: boolean;
   snapshot?: string | undefined;
 }
 export type CameraAnswer<T> = (T & { error?: never }) | { error: CameraWriteError };

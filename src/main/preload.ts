@@ -11,7 +11,7 @@ const CALLS = [
   'prepareDrag', 'startDrag', 'cancelDrag', 'revealPhoto', 'openProjectPage', 'setMenuState', 'popupMenu',
   'developOpen', 'developRender', 'developExport', 'developSaveAs', 'developDiscard', 'developCancel', 'developClose', 'developReset',
   'getLibrary', 'saveLook', 'renameLook', 'deleteLook', 'exportLooks', 'importLooks',
-  'cameraRead', 'cameraBackup', 'cameraWrite', 'cameraClose', 'getCameraLibrary', 'createCameraLook', 'updateCameraLook', 'renameCameraBackup',
+  'cameraRead', 'cameraBackup', 'cameraWrite', 'cameraClose', 'deleteCameraSettings', 'getCameraLibrary', 'createCameraLook', 'updateCameraLook', 'renameCameraBackup',
   'exportCameraBackup', 'importCameraBackup', 'removeFromCameraLibrary', 'restoreToCameraLibrary',
 ] as const satisfies IpcCallName[];
 type EventName = typeof EVENTS extends Set<infer Name> ? Name : never;

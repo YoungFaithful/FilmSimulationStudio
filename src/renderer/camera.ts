@@ -46,12 +46,15 @@ let progress: CameraProgress = { state: 'idle', done: 0, total: 0 };
 let problem: CameraWriteError | null = null;
 /** The problem came while writing, so the cards do not show for certain what the camera holds. */
 let isAfterWriting = false;
+/** Something did not fit: the main process writes nothing until the camera was switched off and on. */
+let needsRestart = false;
 let chosen: Item | null = null;
 let openBackup: string | null = null;
 let dragged: { item: Item } | { fromSlot: number } | null = null;
 
 const isMac = () => state.env.platform === 'darwin';
 const isBusy = () => progress.state !== 'idle';
+const canWrite = () => Boolean(camera) && !isBusy() && !needsRestart;
 const time = (ms: number) => new Intl.DateTimeFormat(getLocale(), { timeStyle: 'short' }).format(ms);
 const dateTime = (ms: number) => new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium', timeStyle: 'short' }).format(ms);
 const slotTitle = ({ slot, name }: CameraSlot) => `C${slot}${name ? `  ${name}` : ''}`;
@@ -119,6 +122,7 @@ function take(answer: Awaited<ReturnType<typeof ft.cameraRead>>) {
   arriving = new Map();
   problem = answer.error ?? null;
   isAfterWriting = false;
+  needsRestart ||= Boolean(problem?.restart);
   if (!answer.error) camera = answer;
   draw();
   return !answer.error;
@@ -140,6 +144,7 @@ async function backupAll() {
 async function restarted() {
   await ft.developReset();
   problem = null;
+  needsRestart = false;
   draw();
 }
 
@@ -165,8 +170,8 @@ function explain({ code, reason }: CameraWriteError): string {
 }
 
 async function writeTo(slot: number, item: Item) {
-  if (!camera || isBusy()) return;
-  const current = camera.slots[slot - 1]!;
+  if (!canWrite()) return;
+  const current = camera!.slots[slot - 1]!;
   let target: SlotContent;
   let left: string[] = [];
   if (item.content) target = item.content;
@@ -176,16 +181,17 @@ async function writeTo(slot: number, item: Item) {
     left = made.left.map(({ key }) => settingName(key));
   }
   const isBack = item.slot === slot;
-  const result = await writeDialog({ title: isBack ? t('camPutBackTitle', slot) : t('camWriteTitle', item.name, slot), read: camera, slot, target, left, explain });
+  const result = await writeDialog({ title: isBack ? t('camPutBackTitle', slot) : t('camWriteTitle', item.name, slot), read: camera!, slot, target, left, explain });
   if (!result) return;
   progress = { state: 'idle', done: 0, total: 0 };
   const snapshot = result.written?.snapshot ?? result.error?.snapshot;
   if (result.written) {
-    camera = { ...camera, slots: camera.slots.map((s) => (s.slot === slot ? result.written!.slot : s)) };
+    camera = { ...camera!, slots: camera!.slots.map((s) => (s.slot === slot ? result.written!.slot : s)) };
     problem = null;
   } else {
     problem = result.error!;
     isAfterWriting = true;
+    needsRestart ||= Boolean(problem.restart);
     // Whether the cards still show what the camera holds is not certain any more.
     if (problem.code !== 'refused' && problem.code !== 'busy') camera = null;
   }
@@ -272,8 +278,8 @@ function itemRow(item: Item, film: string | null, line: string, actions: Child) 
 
 /** "C1 ... C7": the same as dragging. */
 function slotPicker(item: Item) {
-  return h('div.cam-picker', null, h('span.dim', null, t(camera ? 'camWriteTo' : 'camReadFirst')),
-    h('div.segments', null, [1, 2, 3, 4, 5, 6, 7].map((slot) => h('button', { disabled: !camera || isBusy(), title: t('camSlotHint', slot), aria: t('camSlotHint', slot), onclick: () => writeTo(slot, item) }, `C${slot}`))));
+  return h('div.cam-picker', null, h('span.dim', null, t(needsRestart ? 'camRestartFirst' : camera ? 'camWriteTo' : 'camReadFirst')),
+    h('div.segments', null, [1, 2, 3, 4, 5, 6, 7].map((slot) => h('button', { disabled: !canWrite(), title: t('camSlotHint', slot), aria: t('camSlotHint', slot), onclick: () => writeTo(slot, item) }, `C${slot}`))));
 }
 
 function tryButton(look: Look, name: string) {
@@ -364,12 +370,13 @@ function drawCamera() {
 }
 
 function drawGuide() {
-  const isShown = !isMac() || Boolean(problem) || (!camera && !isBusy());
+  const isShown = !isMac() || Boolean(problem) || needsRestart || (!camera && !isBusy());
   guide.hidden = !isShown;
   if (!isShown) return;
   const steps = [h('h3', null, t('camStepsTitle')), h('ol', null, t('camSteps').map((step) => h('li', null, step)))];
   if (!isMac()) guide.replaceChildren(h('p', null, t('camProblems').platform));
   else if (problem?.powerCycle) guide.replaceChildren(h('div.warning', null, icon('warn'), h('strong', null, t('restartTitle'))), h('p', null, t('camRestartText')), button(null, t('restarted'), restarted, '.primary'));
+  else if (needsRestart) guide.replaceChildren(h('div.warning', null, icon('warn'), h('strong', null, t('camRestartTitle'))), h('p', null, [problem && explain(problem), t('camRestartHint')].filter(Boolean).join(' ')), button(null, t('restarted'), restarted, '.primary'));
   else if (problem) guide.replaceChildren(h('div.warning', null, icon('warn'), h('strong', null, t(isAfterWriting ? 'camReadNow' : 'camProblemTitle'))), h('p', null, explain(problem)), ...(['apps', 'noCamera', 'mode', 'open'].includes(problem.code) ? steps : []));
   else guide.replaceChildren(...steps);
 }
@@ -384,13 +391,13 @@ function card(slot: number, content: CameraSlot | null) {
     h('div.cam-film', null, canister(film, { leader: true }), h('span', null, content ? filmText(content.values) : t('camNotRead'))),
     content && h('dl', null, keyValues(content.values).map(([name, value]) => [h('dt', null, name), h('dd', null, value)])),
     canTake && h('footer', null,
-      chosen && h('button.cam-take', { onclick: () => writeTo(slot, chosen!) }, icon('camera'), h('span', null, t('camWriteHere', chosen.name))),
+      chosen && h('button.cam-take', { disabled: !canWrite(), onclick: () => writeTo(slot, chosen!) }, icon('camera'), h('span', null, t('camWriteHere', chosen.name))),
       h('button.quiet.icon-only', { title: t('camAllValues'), aria: t('camAllValues'), onclick: () => valuesDialog(slotTitle(content!), content!) }, icon('info')),
       h('button.quiet', { onclick: saveSlotAsLook(slot), disabled: kept.isLocked }, icon('save'), t('camSaveLook')),
-      before && h('button.quiet', { title: t('camPutBackHint', dateTime(before.created)), onclick: () => writeTo(slot, snapshotItem(before)) }, icon('reset'), t('camPutBackNow'))));
+      before && h('button.quiet', { disabled: !canWrite(), title: t('camPutBackHint', dateTime(before.created)), onclick: () => writeTo(slot, snapshotItem(before)) }, icon('reset'), t('camPutBackNow'))));
   element.draggable = canTake;
   if (film) element.style.setProperty('--film', filmColour(film));
-  acceptDrops(element, () => canTake && Boolean(dragged && 'item' in dragged), () => { if (dragged && 'item' in dragged) writeTo(slot, dragged.item); });
+  acceptDrops(element, () => canTake && canWrite() && Boolean(dragged && 'item' in dragged), () => { if (dragged && 'item' in dragged) writeTo(slot, dragged.item); });
   return element;
 }
 

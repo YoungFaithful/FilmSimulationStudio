@@ -25,13 +25,13 @@ export const signedValue = (raw: number) => (raw > 0x7fff ? raw - 0x10000 : raw)
 const rawValue = (value: number) => (value < 0 ? value + 0x10000 : value);
 
 const steps = (from: number, to: number, step: number) => Array.from({ length: (to - from) / step + 1 }, (_, i) => rawValue(from + i * step));
-/** The only values that can be written. The camera can hold others: they are shown and kept. */
+/** The only values that can be written; none for CAMERA_FIELDS. The camera can hold others: they are shown and kept. */
 export const SLOT_VALUES: Record<SlotField, readonly number[]> = {
-  imageSize: [7], quality: [4, 5], dynamicRange: [100, 200, 400, 0xffff], rangePriority: [0, 1, 2, 0x8000], film: steps(1, 20, 1),
+  imageSize: [], quality: [], dynamicRange: [100, 200, 400, 0xffff], rangePriority: [0, 1, 2, 0x8000], film: steps(1, 20, 1),
   monoWarmCool: steps(-180, 180, 10), monoMagentaGreen: steps(-180, 180, 10), grain: steps(1, 5, 1), colourChrome: [1, 2, 3], chromeBlue: [1, 2, 3], smoothSkin: [1, 2, 3],
   whiteBalance: [2, 4, 6, 8, 0x8001, 0x8002, 0x8003, 0x8006, WB_KELVIN, 0x8020, 0x8021], wbShiftRed: steps(-9, 9, 1), wbShiftBlue: steps(-9, 9, 1),
   kelvin: [...SETTINGS.kelvin.keys()].map(Number), highlight: steps(-20, 40, 5), shadow: steps(-20, 40, 5), colour: steps(-40, 40, 10), sharpness: steps(-40, 40, 10),
-  noiseReduction: [0x8000, 0x7000, 0x4000, 0x3000, 0x2000, 0x1000, 0, 0x6000, 0x5000], clarity: steps(-50, 50, 10), lensOptimizer: [1, 2], colourSpace: [1, 2],
+  noiseReduction: [0x8000, 0x7000, 0x4000, 0x3000, 0x2000, 0x1000, 0, 0x6000, 0x5000], clarity: steps(-50, 50, 10), lensOptimizer: [], colourSpace: [],
 };
 const GRAIN_OFF = [1, 6, 7];
 /** The camera has three numbers for "grain off". */
@@ -75,8 +75,8 @@ export function settingOf(field: SlotField, values: SlotValues): [SettingKey, st
   return key && value ? [key, value] : null;
 }
 
-/** Belong to the camera, not to a look. A look says nothing about them and a write leaves them alone. */
-export const CAMERA_FIELDS: readonly SlotField[] = ['imageSize', 'quality'];
+/** Belong to the camera, not to a look. They are read and backed up, and never written, not even when a backup is put back. */
+export const CAMERA_FIELDS: readonly SlotField[] = ['imageSize', 'quality', 'lensOptimizer', 'colourSpace'];
 
 /**
  * The look a slot stands for.
@@ -129,7 +129,7 @@ export function slotFromLook(look: Look, current: SlotValues): { values: SlotVal
     Object.assign(values, { wbShiftRed: rawValue(red), wbShiftBlue: rawValue(blue) });
   }
   for (const [field, key] of SAME) {
-    if (clean[key] === undefined) continue;
+    if (clean[key] === undefined || CAMERA_FIELDS.includes(field)) continue;
     const value = numberOf(key, clean[key]!);
     if (!isSameValue(field, value, values[field])) values[field] = value;
   }
@@ -138,8 +138,8 @@ export function slotFromLook(look: Look, current: SlotValues): { values: SlotVal
 
 // ---- What a write would do ---------------------------------------------------------------------------------------
 
-/** Why a changed field is not written: not tried on a real camera yet, a value that cannot be written, no effect with the other values. */
-export type Blocked = 'unproven' | 'value' | 'idle';
+/** Why a changed field is not written: never (CAMERA_FIELDS), not tried on a real camera yet, a value that cannot be written, no effect with the other values. */
+export type Blocked = 'camera' | 'unproven' | 'value' | 'idle';
 export interface SlotRow { field: SlotField; from: number; to: number; isChanged: boolean; blocked: Blocked | null }
 export interface SlotPlan {
   rows: SlotRow[];
@@ -170,7 +170,7 @@ export function planWrite(slot: number, current: SlotContent, target: SlotConten
   const rows: SlotRow[] = SLOT_FIELDS.map((field) => {
     const [from, to] = [current.values[field], target.values[field]];
     const isChanged = !isSameValue(field, from, to);
-    return { field, from, to, isChanged, blocked: !isChanged ? null : !SLOT_VALUES[field].includes(to) ? 'value' : isIdle(field, target.values) ? 'idle' : isProven(field) ? null : 'unproven' };
+    return { field, from, to, isChanged, blocked: !isChanged ? null : CAMERA_FIELDS.includes(field) ? 'camera' : !SLOT_VALUES[field].includes(to) ? 'value' : isIdle(field, target.values) ? 'idle' : isProven(field) ? null : 'unproven' };
   });
   // A new white balance or Kelvin value takes both shifts along, so they have to be possible too.
   const values = { ...current.values };

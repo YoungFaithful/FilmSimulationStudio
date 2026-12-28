@@ -10,6 +10,9 @@ import type { Develop } from './develop.js';
 import { SlotError, SlotSession, type SlotsReady } from './slot-session.js';
 
 const KEPT_SETTINGS_FILES = 10;
+const SETTINGS_FILE = /^settings-\d+-\d+\.dat$/;
+/** The helper found another value than expected or was refused one. It closed normally, but nothing more is written until the camera was switched off and on. */
+const RESTART_CODES = ['slotChanged', 'slotPointer', 'slotRefused', 'slotDiffers'];
 
 export interface CameraLooksDeps {
   /** Absolute path of filmsimulationstudio-develop. */
@@ -43,6 +46,7 @@ class CameraLooks {
   #isAcquiring = false;
   #isDisposed = false;
   #hasSettingsFile = false;
+  #needsRestart = false;
   #logStream?: WriteStream;
   #nextFile = 1;
 
@@ -52,6 +56,7 @@ class CameraLooks {
 
   async prepare() {
     await fs.mkdir(this.folder, { recursive: true, mode: 0o700 });
+    await fs.chmod(this.folder, 0o700); // also a folder that was there before
     this.#logStream = createWriteStream(this.logFile, { flags: 'w', mode: 0o600 }); // only the last run
     this.#logStream.on('error', () => {});
   }
@@ -78,11 +83,12 @@ class CameraLooks {
     let snapshot: string | undefined;
     return this.#exclusive(async () => {
       if (!Number.isInteger(slot) || slot < 1 || slot > 7) throw new TypeError('invalid argument: slot');
+      if (this.#needsRestart) throw new CameraError('slotRestart', 'the camera was not switched off and on yet');
       const [seen, wanted] = [cleanContent(expected), cleanContent(target)];
       const session = await this.#open();
       const read = this.known ?? await this.#readAll(session);
       const current = read.slots[slot - 1]!;
-      if (!isSameContent(current, seen)) throw new SlotError('slotChanged', 'the slot is not what was shown');
+      if (!isSameContent(current, seen)) throw new CameraError('slotChanged', 'the slot is not what was shown');
       const proven = this.allowUnproven ? { fields: ALL_PROPERTIES, name: true, selectedSlot: true } : read.proven;
       const plan = planWrite(slot, current, wanted, proven, read.selected);
       if (!hasWrites(plan)) throw new SlotError('refused', 'nothing that can be written');
@@ -97,6 +103,24 @@ class CameraLooks {
       this.known = { ...read, slots: read.slots.map((s) => (s.slot === slot ? result.slot : s)) };
       return { ...result, snapshot };
     }, () => ({ snapshot }));
+  }
+
+  /** The user switched the camera off and on. */
+  restarted() {
+    this.#needsRestart = false;
+  }
+
+  /** Deletes the copies of the camera's settings file. The next write saves a new one first. @returns how many there were */
+  async deleteSettingsFiles(): Promise<number> {
+    while (this.#operation) await this.#operation;
+    this.#hasSettingsFile = false;
+    const files = await this.#settingsFiles();
+    for (const file of files) await fs.rm(path.join(this.folder, file), { force: true });
+    return files.length;
+  }
+
+  async #settingsFiles() {
+    return (await fs.readdir(this.folder)).filter((f) => SETTINGS_FILE.test(f)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
   }
 
   /** Lets go of the camera. What has begun is completed first. Rejects with `busy` when that cannot be waited for. */
@@ -116,7 +140,11 @@ class CameraLooks {
 
   async #exclusive<T extends object>(run: () => Promise<T>, more: () => Partial<CameraWriteError> = () => ({})): Promise<CameraAnswer<T>> {
     if (this.#operation) return { error: describe(new CameraError('busy')) };
-    const operation = run().then((result): CameraAnswer<T> => result, (error: unknown) => ({ error: { ...describe(error), ...more() } }));
+    const operation = run().then((result): CameraAnswer<T> => result, (error: unknown) => {
+      const restart = error instanceof SlotError && RESTART_CODES.includes(error.code);
+      if (restart) this.#needsRestart = true;
+      return { error: { ...describe(error), ...(restart && { restart }), ...more() } };
+    });
     this.#operation = operation;
     const answer = await operation;
     this.#operation = null;
@@ -170,8 +198,7 @@ class CameraLooks {
     this.#progress('saving', 0, 1);
     await session.saveSettings(path.join(this.folder, `settings-${Date.now()}-${this.#nextFile++}.dat`));
     this.#hasSettingsFile = true;
-    const files = (await fs.readdir(this.folder)).filter((f) => /^settings-\d+-\d+\.dat$/.test(f)).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
-    for (const file of files.slice(0, -KEPT_SETTINGS_FILES)) await fs.rm(path.join(this.folder, file), { force: true });
+    for (const file of (await this.#settingsFiles()).slice(0, -KEPT_SETTINGS_FILES)) await fs.rm(path.join(this.folder, file), { force: true });
   }
 
   #progress(state: CameraProgress['state'], done: number, total: number) {

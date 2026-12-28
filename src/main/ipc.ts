@@ -273,7 +273,10 @@ function registerIpc({ window, page, session, develop, cameraLooks, cameraLibrar
   });
   handle('developCancel', () => develop.cancel());
   handle('developClose', () => develop.close());
-  handle('developReset', () => develop.reset());
+  handle('developReset', () => {
+    develop.reset();
+    cameraLooks.restarted();
+  });
 
   handle('getLibrary', () => ({
     recipes: library,
@@ -317,6 +320,7 @@ function registerIpc({ window, page, session, develop, cameraLooks, cameraLibrar
     return cameraLooks.write(request); // checks every field
   });
   handle('cameraClose', () => cameraLooks.release());
+  handle('deleteCameraSettings', () => cameraLooks.deleteSettingsFiles());
   handle('getCameraLibrary', () => cameraLibrary.get());
   // The library checks names and looks itself, and refuses ids it does not know.
   handle('createCameraLook', (name, look) => cameraLibrary.createLook(name, look));

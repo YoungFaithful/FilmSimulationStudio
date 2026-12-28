@@ -1,6 +1,6 @@
 // The dialog before anything is written into the camera: every field before and after, what will really be written, and why the
 // rest will not. Then progress, the result, and the way back.
-import { hasWrites, isIdle, MAX_SLOT_NAME, planWrite, SLOT_FIELDS, type SlotField, type SlotPlan, type SlotRow } from '../core/slots.mjs';
+import { CAMERA_FIELDS, hasWrites, isIdle, MAX_SLOT_NAME, planWrite, SLOT_FIELDS, type SlotField, type SlotPlan, type SlotRow } from '../core/slots.mjs';
 import type { CameraRead, CameraWriteError, CameraWritten, SlotContent } from '../shared/types.js';
 import { h, openDialog, type Child } from './dom.js';
 import { t } from './i18n.js';
@@ -8,6 +8,8 @@ import { icon } from './icons.js';
 import { fieldName, fieldNames, fieldText } from './slot-text.js';
 
 const { ft } = window;
+
+const TAGS = { camera: 'camTagCamera', unproven: 'camTagUnproven', idle: 'camTagIdle', value: 'camTagBlocked' } as const;
 
 export interface WriteOptions {
   title: string;
@@ -55,9 +57,12 @@ export async function writeDialog({ title, read, slot, target, left = [], explai
       values.length > 0 && line('.warning', t('camBlockedValue', values.join(', '))),
       blocked('idle').length > 0 && line('.warning', t('camBlockedIdle', blocked('idle').join(', '))),
       can && unproven.length + values.length > 0 && line('.warning', t('camPartial')),
+      line('', t('camOwn', fieldNames(CAMERA_FIELDS))),
       left.length > 0 && line('', t('camLeft', left.join(', '))),
       !current.name && line('.warning', t('camNoNameNote')),
       can && line('', t('camSnapshotNote')),
+      can && line('.warning', t('camBefore')),
+      can && line('.warning', t('camAutoUpdate')),
     ].filter((child): child is HTMLParagraphElement => Boolean(child)));
     write.disabled = !can;
     nameRow.classList.toggle('changed', now.name.isChanged);
@@ -68,7 +73,7 @@ export async function writeDialog({ title, read, slot, target, left = [], explai
   const cell = (values: SlotContent['values'], field: SlotField) => [fieldText(field, values), isIdle(field, values) && h('span.dim', null, ` (${t('camNoEffect')})`)];
   const row = ({ field, isChanged, blocked }: SlotRow) => h(`tr${isChanged ? '.changed' : ''}${blocked ? '.blocked' : ''}`, null,
     h('th', { scope: 'row' }, fieldName(field)), h('td', null, cell(current.values, field)),
-    h('td', null, h('span.after', null, cell(target.values, field)), blocked && h('span.tag', null, t(blocked === 'unproven' ? 'camTagUnproven' : blocked === 'idle' ? 'camTagIdle' : 'camTagBlocked'))));
+    h('td', null, h('span.after', null, cell(target.values, field)), blocked && h('span.tag', null, t(TAGS[blocked]))));
   const nameTag = h('span.tag');
   const canRename = read.proven.name;
   const nameRow = h('tr', null, h('th', { scope: 'row' }, t('camName')), h('td', null, current.name || h('span.dim', null, t('camNoName'))),
@@ -113,7 +118,7 @@ export async function writeDialog({ title, read, slot, target, left = [], explai
 
   function drawDone(answer: CameraWritten) {
     heading.textContent = t('camWritten', slot);
-    body.replaceChildren(h('div.write-result', null, icon('done'), h('div', null, h('p', null, t('camWrittenText', partNames(answer.written, answer.isNameWritten))), h('p.dim', null, t('camAutoUpdate')))));
+    body.replaceChildren(h('div.write-result', null, icon('done'), h('div', null, h('p', null, t('camWrittenText', partNames(answer.written, answer.isNameWritten))))));
     footer.replaceChildren(h('span.space'), back(), done());
   }
 
@@ -125,8 +130,9 @@ export async function writeDialog({ title, read, slot, target, left = [], explai
       error.refused && h('p', null, t('camRefusedField', partName(error.refused))),
       error.uncertain && h('p', null, t('camUncertain', partName(error.uncertain))),
       h('p', null, written ? t('camWrittenBefore', written) : !error.uncertain && t('camWrittenNone')),
+      error.restart && h('p', null, `${t('camRestartTitle')}. ${t('camRestartHint')}`),
       error.snapshot && h('p.dim', null, t('camSnapshotKept')))));
-    footer.replaceChildren(h('span.space'), written && !error.powerCycle && back() || '', done());
+    footer.replaceChildren(h('span.space'), written && !error.powerCycle && !error.restart && back() || '', done());
   }
 
   dialog.addEventListener('cancel', (event) => { if (dialog.classList.contains('is-busy')) event.preventDefault(); });

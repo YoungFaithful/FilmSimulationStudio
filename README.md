@@ -147,7 +147,10 @@ In the camera area you see the seven custom settings of your X-T5 and keep them 
 
 - Experimental, unofficial, at your own risk. Tried on one X-T5 with firmware 4.31; everything else is refused, firmware 4.32 too.
 - The app does not write to the custom setting the camera is on. Choose another one in the camera menu and read again.
-- Before writing, the app also saves the camera's settings file in its data folder. It contains the serial number and the Wi-Fi password of the camera. It stays on your computer and is not part of an export.
+- Before writing, the app also saves the camera's settings file in its data folder. It contains the serial number and the Wi-Fi password of the camera. It stays on your computer, readable only by you, and is not part of an export. Settings has a button to delete these files.
+- Image size, image quality, lens optimizer and colour space are shown and backed up, but never written.
+- If "AUTO UPDATE CUSTOM SETTING" is off in the camera menu, a written value may be lost when the camera is switched off. Do not turn a dial or use the menu while the app writes.
+- If the camera holds another value than expected, the app writes nothing more until you have switched the camera off and on.
 
 ## Install on macOS
 
@@ -204,6 +207,8 @@ These limits are known:
 ## Privacy
 
 FilmSimulationStudio makes no network connections and collects no usage data. Your photos stay on your computer. The "Open Google Photos" button only opens the website in your browser.
+
+Before the app writes a custom setting, it saves the settings file of your camera in its own data folder. This file contains the camera's serial number and a Wi-Fi password. It never leaves your computer, is not part of any export, and can be deleted under Settings with "Delete camera settings files".
 
 ## Build from source
 

@@ -3,6 +3,7 @@ import type { DevelopPlace, Flow, FlowStep, FolderSetting, Settings } from '../s
 import { h, openDialog, type Props } from './dom.js';
 import { originalsChoice, setDragOriginals } from './drag-tray.js';
 import { changeFolder, shortPath } from './finish.js';
+import { cameraFiles } from './camera-files.js';
 import { t } from './i18n.js';
 import { emit, hasStep, state } from './state.js';
 import { showTour } from './tour.js';
@@ -72,6 +73,7 @@ export function openSettings() {
       hasStep('share') && h('h3', null, t('dragTitle')),
       hasStep('share') && originalsChoice(h('input', { type: 'checkbox', checked: state.settings.dragOriginals, onchange: (e) => setDragOriginals(e.target.checked).then(draw) })),
       h('h3', null, t('destinations')), folder('developDir'), folder('backupDir'), folder('uploadDir'), folder('rejectsDir'),
+      isMac() && h('h3', null, t('areaCamera')), isMac() && cameraFiles(),
     ].filter(Boolean) as HTMLElement[]);
     body.scrollTop = top;
   }

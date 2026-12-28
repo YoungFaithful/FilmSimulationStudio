@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { cleanLook, SETTINGS, valuesOf, type Look, type SettingKey } from '../src/core/look.mjs';
 import {
-  cleanContent, cleanSlots, fieldOf, hasWrites, isIdle, isSameValue, isSlotName, lookFromSlot, planWrite, propertyOf, signedValue, SLOT_FIELDS, SLOT_VALUES, slotFromLook, slotNameOf, WB_KELVIN,
+  CAMERA_FIELDS, cleanContent, cleanSlots, fieldOf, hasWrites, isIdle, isSameValue, isSlotName, lookFromSlot, planWrite, propertyOf, signedValue, SLOT_FIELDS, SLOT_VALUES, slotFromLook, slotNameOf, WB_KELVIN,
   type SlotField,
 } from '../src/core/slots.mjs';
 import type { Recipe, SlotContent, SlotProven, SlotValues } from '../src/shared/types.js';
@@ -28,7 +28,7 @@ test('the helper has the same fields and values', options, () => {
   assert.deepEqual(Object.keys(table.values).sort(), SLOT_FIELDS.map((f) => propertyOf(f).toString(16).toUpperCase()));
   for (const field of SLOT_FIELDS) assert.deepEqual([...SLOT_VALUES[field]].sort((a, b) => a - b), table.values[propertyOf(field).toString(16).toUpperCase()], field);
   assert.deepEqual(table.proven, only, 'what is proven changes only after a test on a real camera, together with this test and the docs');
-  assert.equal(new Set(table.order).size, 23);
+  assert.deepEqual([...table.order].sort(), SLOT_FIELDS.filter((f) => !CAMERA_FIELDS.includes(f)).map(propertyOf));
 });
 
 test('fields have the numbers 0xD18E to 0xD1A4', () => {
@@ -40,13 +40,13 @@ test('fields have the numbers 0xD18E to 0xD1A4', () => {
 
 test('every value of every setting survives the way into a slot and back', () => {
   for (const key of Object.keys(SETTINGS) as SettingKey[]) {
-    if (key === 'push-pull') continue;
+    if (key === 'push-pull' || key === 'lens-optimizer' || key === 'colour-space') continue; // not in a slot, or the camera's own
     for (const value of valuesOf(key)) {
       if (value === 'as-shot') continue;
       const { values, left } = slotFromLook({ [key]: value }, neutral);
       assert.deepEqual(left, []);
       assert.equal(lookFromSlot(values).look[key], value, `${key} ${value}`);
-      for (const field of SLOT_FIELDS) assert.ok(SLOT_VALUES[field].includes(values[field]), `${key} ${value}: ${field}`);
+      for (const field of SLOT_FIELDS) assert.ok(SLOT_VALUES[field].includes(values[field]) || values[field] === neutral[field], `${key} ${value}: ${field}`);
     }
   }
 });
@@ -61,12 +61,12 @@ test('all recipes survive the way into a slot and back', () => {
 });
 
 test('a slot becomes a look and the same slot again', () => {
-  const values = slot({ film: 17, dynamicRange: 400, grain: 4, whiteBalance: 0x8006, wbShiftRed: s16(-3), wbShiftBlue: 7, highlight: s16(-15), colour: s16(-40), noiseReduction: 0, clarity: 50, quality: 5 }).values;
+  const values = slot({ film: 17, dynamicRange: 400, lensOptimizer: 2, colourSpace: 2, grain: 4, whiteBalance: 0x8006, wbShiftRed: s16(-3), wbShiftBlue: 7, highlight: s16(-15), colour: s16(-40), noiseReduction: 0, clarity: 50, quality: 5 }).values;
   const { look, lost } = lookFromSlot(values);
   assert.deepEqual(lost, []);
   assert.deepEqual([look.highlight, look['wb-shift'], look.nr, look.wb], ['-1.5', '-3:7', '2', 'shade']);
   assert.deepEqual(slotFromLook(look, values).values, values);
-  assert.deepEqual(slotFromLook(look, neutral).values, { ...values, quality: 4 }, 'picture size and quality belong to the slot');
+  assert.deepEqual(slotFromLook(look, neutral).values, { ...values, quality: 4, lensOptimizer: 1, colourSpace: 1 }, 'four fields belong to the camera');
 });
 
 test('what a look cannot hold is reported', () => {
@@ -79,7 +79,7 @@ test('what a look cannot hold is reported', () => {
   assert.deepEqual(lost({ film: 1, monoWarmCool: 20 }), [], 'without effect');
   assert.deepEqual(lost({ whiteBalance: 0x8009 }), ['whiteBalance']);
   assert.deepEqual(lost({ whiteBalance: WB_KELVIN, kelvin: 5010 }), ['kelvin']);
-  assert.deepEqual(lost({ imageSize: 3, quality: 1 }), [], 'never part of a look');
+  assert.deepEqual(lost({ imageSize: 3, quality: 1, lensOptimizer: 2, colourSpace: 2 }), [], 'never part of a look');
   assert.equal(lookFromSlot({ ...neutral, rangePriority: 1, highlight: 20 }).look.highlight, undefined, 'the priority decides about the tones');
   assert.equal(lookFromSlot({ ...neutral, film: 12, colour: 20 }).look.colour, undefined);
 });
@@ -105,6 +105,16 @@ test('only what is proven is written, the rest is named', () => {
   assert.deepEqual([all.writes, all.name.blocked, all.result], [['film', 'sharpness', 'clarity'], null, slot({ film: 11, sharpness: 20, clarity: s16(-20) }, 'NEW')]);
 });
 
+test('image size, quality, lens optimizer and colour space are never written, not when a backup is put back either', () => {
+  const own = { imageSize: 1, quality: 5, lensOptimizer: 2, colourSpace: 2 };
+  assert.deepEqual(CAMERA_FIELDS, Object.keys(own));
+  const plan = planWrite(1, slot(), slot({ ...own, sharpness: 10 }), everything, 5);
+  assert.deepEqual([plan.writes, plan.result], [['sharpness'], slot({ sharpness: 10 })]);
+  assert.deepEqual(plan.rows.filter((r) => r.blocked).map((r) => [r.field, r.blocked]), CAMERA_FIELDS.map((field) => [field, 'camera']));
+  assert.deepEqual(slotFromLook({ 'lens-optimizer': 'off', 'colour-space': 'adobe-rgb' }, neutral), { values: neutral, left: [] });
+  assert.deepEqual(CAMERA_FIELDS.flatMap((field) => SLOT_VALUES[field]), []);
+});
+
 test('nothing goes into the slot the camera is on, until that is proven', () => {
   const plan = planWrite(5, slot(), slot({ sharpness: 10 }), only, 5);
   assert.deepEqual([plan.refused, plan.writes, hasWrites(plan), plan.result], ['selected', [], false, slot()]);
@@ -122,7 +132,7 @@ test('a field that needs another one is not written without it', () => {
   assert.deepEqual(blocked({ rangePriority: 1 }, { rangePriority: 0, highlight: 10 }, some('highlight')), [[], { rangePriority: 'unproven', highlight: 'idle' }]);
   assert.deepEqual(blocked({}, { whiteBalance: 4 }, some('whiteBalance')), [[], { whiteBalance: 'unproven' }], 'the shifts are written along with it');
   assert.deepEqual(blocked({}, { whiteBalance: 4 }, some('whiteBalance', 'wbShiftRed', 'wbShiftBlue')), [['whiteBalance'], {}]);
-  assert.deepEqual(blocked({}, { whiteBalance: 0x8008, imageSize: 3 }, everything), [[], { imageSize: 'value', whiteBalance: 'value' }]);
+  assert.deepEqual(blocked({}, { whiteBalance: 0x8008, imageSize: 3 }, everything), [[], { imageSize: 'camera', whiteBalance: 'value' }]);
   assert.deepEqual(blocked({ kelvin: 0 }, { whiteBalance: WB_KELVIN }, everything), [[], { whiteBalance: 'value' }]);
   assert.deepEqual(blocked({ grain: 7 }, { grain: 1 }, everything), [[], {}]);
 });

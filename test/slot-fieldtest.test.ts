@@ -23,13 +23,27 @@ const args = (field: string, to: string, name = 'SUNDAY WALK') => ['--slot', '2'
 
 test('starts only with one valid field', async (t) => {
   const { dir, run } = await setUp(t);
-  for (const wrong of [args('clarity', '9'), args('film', '77'), args('serial', '1'), args('name', 'TOO LONG A NAME FOR ANY SLOT'), [...args('clarity', '0'), '--field', 'film'], [...args('clarity', '0'), '--force'],
+  for (const wrong of [args('clarity', '9'), args('film', '77'), args('serial', '1'), args('quality', '5'), args('colourSpace', '1'), ['--read', ...args('clarity', '0')], args('name', 'TOO LONG A NAME FOR ANY SLOT'), [...args('clarity', '0'), '--field', 'film'], [...args('clarity', '0'), '--force'],
     args('clarity', '0').slice(2), args('clarity', '0').slice(0, 6), ['--slot', '8', ...args('clarity', '0').slice(2)]]) {
     const { status, text } = run(wrong);
     assert.equal(status, 2, text);
     assert.match(text, /NOT STARTED/);
   }
   assert.deepEqual(readdirSync(dir), [], 'nothing was begun');
+});
+
+test('--read shows all seven and writes nothing but the pointer', options, async (t) => {
+  const { dir, run } = await setUp(t);
+  const { status, text, writes } = run(['--read']);
+  assert.deepEqual([status, writes.length, text.match(/SEND/g)!.length], [0, 0, 187], text);
+  assert.match(text, /"HARBOUR" .*"SUNDAY WALK"/);
+  assert.match(text, /OK: seven slots read, nothing written/);
+  assert.deepEqual(readdirSync(path.join(dir, 'settings')), []);
+});
+
+test('a real camera needs --i-am-supervised', async (t) => {
+  const { run } = await setUp(t);
+  for (const wanted of [['--read'], args('clarity', '0')]) assert.match(run(wanted, { FSS_FAKE_CAMERA: '' }).text, /NOT STARTED: a real camera needs --i-am-supervised/);
 });
 
 test('writes the one field, although it is not proven yet, and prints every command', options, async (t) => {

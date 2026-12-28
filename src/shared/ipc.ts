@@ -96,6 +96,8 @@ export interface IpcCalls {
   /** Writes what is proven of the difference, after saving a copy of the slot. */
   cameraWrite(request: CameraWriteRequest): CameraAnswer<CameraWritten>;
   cameraClose(): void;
+  /** Deletes the copies of the camera's settings file. @returns how many there were */
+  deleteCameraSettings(): number;
   getCameraLibrary(): CameraLibrary;
   createCameraLook(name: string, look: Look): OwnLook;
   updateCameraLook(id: string, patch: { name?: string; look?: Look }): OwnLook;

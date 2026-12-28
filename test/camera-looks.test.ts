@@ -78,6 +78,7 @@ test('writes sharpness, keeps a copy, and puts it back when asked', options, asy
   const [file] = await fs.readdir(path.join(dir, 'settings'));
   const { mode, size } = await fs.stat(path.join(dir, 'settings', file));
   assert.deepEqual([mode & 0o777, size], [0o600, 38780]);
+  assert.equal((await fs.stat(path.join(dir, 'settings'))).mode & 0o777, 0o700);
   const back = await camera.write({ slot: 1, expected: result.slot, target: { name: snapshot.name, values: snapshot.values } });
   assert.deepEqual(back.slot, before);
   assert.equal(library.get().snapshots.length, 2, 'putting back is a write like any other');
@@ -137,6 +138,7 @@ test('a value that does not stick, and a dial that is turned', options, async (t
   const request = { slot: 1, expected: before, target: withValues(before, { sharpness: 20 }) };
   const { error } = await camera.write(request);
   assert.deepEqual([error.code, error.powerCycle, error.uncertain], ['slotDiffers', false, 'sharpness']);
+  camera.restarted();
   process.env.FSS_FAKE_FAULT = 'turn:216'; // in the new session: 187 for reading, 2 for the file, 27 up to the check before the write
   const turned = await camera.write(request);
   assert.deepEqual([turned.error.code, turned.error.powerCycle, turned.error.written], ['slotPointer', false, []]);
@@ -155,6 +157,41 @@ test('no clear answer to a write: nothing is sent any more until the camera was 
   process.env.FSS_FAKE_FAULT = '';
   develop.reset();
   assert.equal((await camera.read()).slots.length, 7);
+});
+
+test('another value than expected: nothing more is written until the camera was switched off and on, reading is possible', options, async (t) => {
+  const { camera, develop, sent } = await setUp(t, { fault: 'stuck:D1A0' });
+  const before = (await camera.read()).slots[0];
+  const request = { slot: 1, expected: before, target: withValues(before, { sharpness: 20 }) };
+  const { error } = await camera.write(request);
+  assert.deepEqual([error.code, error.powerCycle, error.restart], ['slotDiffers', false, true]);
+  assert.equal(develop.halted, null);
+  process.env.FSS_FAKE_FAULT = '';
+  assert.equal((await camera.read()).slots.length, 7);
+  const n = sent().length;
+  assert.equal((await camera.write(request)).error.code, 'slotRestart');
+  assert.equal(sent().length, n);
+  camera.restarted();
+  assert.deepEqual((await camera.write(request)).written, ['sharpness']);
+});
+
+test('the settings files: a folder for the user only, nothing of them in the log, deleted on request and saved anew before the next write', options, async (t) => {
+  const { camera, dir, log } = await setUp(t);
+  const folder = path.join(dir, 'settings');
+  await fs.chmod(folder, 0o755);
+  await camera.prepare();
+  assert.equal((await fs.stat(folder)).mode & 0o777, 0o700, 'also when the folder was there before');
+  const before = (await camera.read()).slots[0];
+  const first = await camera.write({ slot: 1, expected: before, target: withValues(before, { sharpness: 20 }) });
+  await fs.writeFile(path.join(folder, 'other.txt'), '');
+  const [file] = (await fs.readdir(folder)).filter((f) => f.endsWith('.dat'));
+  const content = (await fs.readFile(path.join(folder, file))).toString('hex');
+  assert.ok(!log.join('\n').toLowerCase().includes(content.slice(0, 16)));
+  assert.equal(await camera.deleteSettingsFiles(), 1);
+  assert.deepEqual(await fs.readdir(folder), ['other.txt'], 'nothing else is touched');
+  assert.equal(await camera.deleteSettingsFiles(), 0);
+  await camera.write({ slot: 1, expected: first.slot, target: before });
+  assert.equal(await camera.deleteSettingsFiles(), 1);
 });
 
 test('a camera error of an earlier run counts here too', options, async (t) => {

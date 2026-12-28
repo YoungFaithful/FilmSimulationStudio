@@ -10,20 +10,21 @@ func slotSelfTest(_ check: (Bool, String) -> Void) {
     say("-- Custom settings: table and encodings")
     check(all.map(\.rawValue) == Array(0xD18E...0xD1A4) && !all.map(\.rawValue).contains(0xD1A5), "23 fields 0xD18E to 0xD1A4; the camera's live image size is not among them")
     check(ProvenOnCamera.fields == [.sharpness] && !ProvenOnCamera.name && !ProvenOnCamera.selectedSlot && ProvenOnCamera.firmware == "4.31", "proven so far: sharpness only, no name, not the selected slot, firmware 4.31")
-    check(Set(SlotField.writeOrder) == Set(all) && SlotField.writeOrder.count == 23, "every field has one place in the order of writing")
+    let never: [SlotField] = [.imageSize, .quality, .lensOptimizer, .colourSpace]
+    check(Set(SlotField.writeOrder) == Set(all).subtracting(never) && SlotField.writeOrder.count == 19, "19 fields have one place in the order of writing, the other four are never written")
     func isBefore(_ a: SlotField, _ b: SlotField) -> Bool { SlotField.writeOrder.firstIndex(of: a)! < SlotField.writeOrder.firstIndex(of: b)! }
     check(isBefore(.film, .colour) && isBefore(.film, .monoWarmCool) && isBefore(.rangePriority, .dynamicRange) && isBefore(.rangePriority, .highlight) && isBefore(.rangePriority, .shadow)
           && isBefore(.whiteBalance, .kelvin) && isBefore(.kelvin, .wbShiftRed) && isBefore(.kelvin, .wbShiftBlue), "a field is written after those that it depends on")
     // Written down a second time, as raw numbers.
     let truth: [SlotField: [Int]] = [
-        .imageSize: [7], .quality: [4, 5], .dynamicRange: [100, 200, 400, 0xFFFF], .rangePriority: [0, 1, 2, 0x8000], .film: Array(1...20),
+        .imageSize: [], .quality: [], .dynamicRange: [100, 200, 400, 0xFFFF], .rangePriority: [0, 1, 2, 0x8000], .film: Array(1...20),
         .monoWarmCool: (-18...18).map { $0 * 10 }, .monoMagentaGreen: (-18...18).map { $0 * 10 }, .grain: [1, 2, 3, 4, 5], .colourChrome: [1, 2, 3], .chromeBlue: [1, 2, 3], .smoothSkin: [1, 2, 3],
         .whiteBalance: [2, 4, 6, 8, 0x8001, 0x8002, 0x8003, 0x8006, 0x8007, 0x8020, 0x8021], .wbShiftRed: Array(-9...9), .wbShiftBlue: Array(-9...9),
         .kelvin: [2500, 2550, 2650, 2700, 2800, 2850, 2950, 3000, 3100, 3200, 3300, 3400, 3600, 3700, 3800, 4000, 4200, 4300, 4500, 4800, 5000, 5300, 5600, 5900, 6300, 6700, 7100, 7700, 8300, 9100, 10000],
         .highlight: [-20, -15, -10, -5, 0, 5, 10, 15, 20, 25, 30, 35, 40], .shadow: [-20, -15, -10, -5, 0, 5, 10, 15, 20, 25, 30, 35, 40],
         .colour: [-40, -30, -20, -10, 0, 10, 20, 30, 40], .sharpness: [-40, -30, -20, -10, 0, 10, 20, 30, 40],
         .noiseReduction: [0x8000, 0x7000, 0x4000, 0x3000, 0x2000, 0x1000, 0, 0x6000, 0x5000], .clarity: [-50, -40, -30, -20, -10, 0, 10, 20, 30, 40, 50],
-        .lensOptimizer: [1, 2], .colourSpace: [1, 2]]
+        .lensOptimizer: [], .colourSpace: []]
     for f in all { check(f.writable == Set(truth[f]!.map { UInt16(truncatingIfNeeded: $0) }), "\(hex32(f.rawValue)): exactly \(truth[f]!.count) values may be written") }
     let set = Op.setDevicePropValue.rawValue, get = Op.getDevicePropValue.rawValue
     func listed(_ code: UInt16, _ params: [UInt32], _ d: Data = Data()) -> Bool { SlotGate.isListed(code: code, params: params, data: d) }
@@ -68,7 +69,11 @@ func slotSelfTest(_ check: (Bool, String) -> Void) {
     check(SlotChange(slot: 1, before: odd, values: [.whiteBalance: wbKelvin], name: nil).problem(selected: 5, allowUnproven: true) != nil, "white balance Kelvin needs a colour temperature that can be written")
     check(change(1, [.whiteBalance: 4]).writes == [.whiteBalance, .wbShiftRed, .wbShiftBlue] && change(6, [.kelvin: 5600]).writes == [.kelvin, .wbShiftRed, .wbShiftBlue]
           && change(1, [.whiteBalance: 2]).writes.isEmpty, "a new white balance or Kelvin value is followed by both shifts, although they do not differ")
-    check(change(1, [.clarity: 10, .film: 1, .sharpness: 10, .grain: 1, .quality: 4]).writes == [.film, .grain, .sharpness, .clarity], "only what differs, in the fixed order")
+    check(change(1, [.clarity: 10, .film: 1, .sharpness: 10, .grain: 1]).writes == [.film, .grain, .sharpness, .clarity], "only what differs, in the fixed order")
+    check(never.allSatisfy { f in (0...0xFFFF).allSatisfy { v in
+        let c = change(1, [f: UInt16(v), .sharpness: 10])
+        return problem(c)?.hasSuffix("is never written") ?? (c.changed == [.sharpness])
+    } }, "image size, quality, lens optimizer and colour space: refused with every value, also in a supervised test and next to other fields")
 
     // Sessions
     struct Outcome { let camera: FakeSlotCamera; var sent: [(command: Data, out: Data)] = [], events: [SlotEvent] = [], closes = 0, code: Int32? = nil, time = 0.0 }

@@ -33,8 +33,8 @@ enum SlotField: UInt32, CaseIterable {
             Set(stride(from: from, through: to, by: step).map { UInt16(bitPattern: Int16($0)) })
         }
         switch self {
-        case .imageSize: return [7]                                          // L 3:2; the others are not known for certain
-        case .quality: return [4, 5]                                         // RAW+FINE, RAW+NORMAL; same reason
+        // The owner decides about these in the camera. Never written, not in a supervised test either.
+        case .imageSize, .quality, .lensOptimizer, .colourSpace: return []
         case .dynamicRange: return [100, 200, 400, 0xFFFF]                   // last: auto
         case .rangePriority: return [0, 1, 2, 0x8000]                        // off, weak, strong, auto
         case .film: return Set(1...20)
@@ -49,7 +49,6 @@ enum SlotField: UInt32, CaseIterable {
         case .colour, .sharpness: return signed(-40, 40, 10)
         case .noiseReduction: return [0x8000, 0x7000, 0x4000, 0x3000, 0x2000, 0x1000, 0, 0x6000, 0x5000]
         case .clarity: return signed(-50, 50, 10)
-        case .lensOptimizer, .colourSpace: return [1, 2]
         }
     }
 
@@ -59,11 +58,10 @@ enum SlotField: UInt32, CaseIterable {
         return a == b || (self == .grain && off.contains(a) && off.contains(b))
     }
 
-    /// Order of writing. A field comes after those that decide whether it can be set, or that change it as a side effect.
+    /// Order of writing, without the four that are never written. A field comes after those that decide whether it can be set, or that change it as a side effect.
     static let writeOrder: [SlotField] = [
         .film, .rangePriority, .dynamicRange, .monoWarmCool, .monoMagentaGreen, .grain, .colourChrome, .chromeBlue, .smoothSkin,
-        .whiteBalance, .kelvin, .wbShiftRed, .wbShiftBlue, .highlight, .shadow, .colour, .sharpness, .noiseReduction, .clarity,
-        .imageSize, .quality, .lensOptimizer, .colourSpace]
+        .whiteBalance, .kelvin, .wbShiftRed, .wbShiftBlue, .highlight, .shadow, .colour, .sharpness, .noiseReduction, .clarity]
 }
 
 let wbKelvin: UInt16 = 0x8007
@@ -146,6 +144,7 @@ struct SlotChange {
     /// Nil when everything may be written. `selected`: the slot the pointer was on when the slots were read.
     func problem(selected: UInt16, allowUnproven: Bool) -> String? {
         guard slotNumbers.contains(slot), before.isComplete else { return "no such slot" }
+        if let f = changed.first(where: { $0.writable.isEmpty }) { return "\(hex32(f.rawValue)) is never written" }
         guard writesName || !writes.isEmpty else { return "nothing to write" }
         if let name, writesName, !isWritableName(name) { return "this name cannot be written" }
         let after = after.values

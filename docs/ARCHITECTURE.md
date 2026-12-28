@@ -308,19 +308,20 @@ the custom settings answer `busy`. A stop that needs a restart of the camera blo
 
 Order of writing: name, film simulation, D-range priority, dynamic range, monochrome warm/cool and magenta/green, grain, Color
 Chrome, FX Blue, smooth skin, white balance, Kelvin, shift red, shift blue, highlight, shadow, colour, sharpness, noise reduction,
-clarity, image size, quality, lens optimizer, colour space. Only values that differ are written, with one exception: after white
+clarity. **Image size, image quality, lens optimizer and colour space are never written**, not when a backup is put back and not with
+`--allow-unproven`: they are read and backed up, and belong to the camera, not to a look. Only values that differ are written, with one exception: after white
 balance or Kelvin both shifts are written again, because the camera may change them.
 
 **Stop rule.** Nothing is ever repeated.
 
 | What happened | What the helper does |
 |---|---|
-| A value read is not the expected one, all answers well-formed | writes nothing more, sets P once, reads it back, closes |
+| A value read is not the expected one, all answers well-formed | writes nothing more, sets P once, reads it back, closes. The app writes nothing until the user says that the camera was switched off and on; reading is possible |
 | The camera refuses a value with a complete answer | the same; reports what was written before. Putting back is a new action of the user |
 | Timeout, malformed answer, lost connection, anything else, also while setting P | sends nothing more, does not close; the user restarts the camera |
 
 **What is proven.** `ProvenOnCamera` in `slots.swift` lists what was written on a real camera and may be written in normal use: the
-slot pointer and **sharpness**, with firmware 4.31, not to the slot the camera is on. Everything else (22 fields, the name, the
+slot pointer and **sharpness**, with firmware 4.31, not to the slot the camera is on. Everything else (18 fields, the name, the
 selected slot) is implemented and tested in simulation, and refused by the helper. It sends this list with `ready`, and the page
 shows and unlocks accordingly, so a newly proven field needs one line there. Only `scripts/slot-fieldtest.mts` starts the helper with
 `--allow-unproven`: one field per run, a real camera only with `--i-am-supervised`. It is not part of the app.
@@ -330,7 +331,7 @@ and whether the camera's file format (HEIF needs clarity 0) matters for a slot. 
 white balance are never written.
 
 Before each write the slot is stored as a snapshot, and once per session the settings file (`camera-settings` in the user-data
-folder, readable only for the user, the newest 10). If either cannot be saved, nothing is written. That file holds the serial number and
+folder: mode 700, files 600, the newest 10; "Delete camera settings files" in the settings removes them). If either cannot be saved, nothing is written. That file holds the serial number and
 the Wi-Fi password: it never leaves the folder and is never part of an export.
 
 ### IPC contract (`window.ft` in the renderer, exposed by `preload.ts`)
