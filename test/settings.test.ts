@@ -2,11 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { readSettings } from '../src/core/settings.js';
+import { readSettings, type SettingsDefaults } from '../src/core/settings.js';
 import { createStore } from '../src/core/store.js';
+import type { Settings } from '../src/shared/types.js';
 import { tempDir, writeFile } from './helpers/files.js';
 
-const DEFAULTS = { backupDir: '/b', uploadDir: '/u', developFormat: 'heif', developPlace: 'folder' };
+const DEFAULTS = { backupDir: '/b', uploadDir: '/u', developFormat: 'heif', developPlace: 'folder' } as unknown as SettingsDefaults;
 
 test('settings of version 0.2.0 with the folder for X RAW Studio still load, and the folder is not touched', async (t) => {
   const dir = await tempDir(t);
@@ -23,7 +24,7 @@ test('settings of version 0.2.0 with the folder for X RAW Studio still load, and
 });
 
 test('the question about the steps counts as open until there is an answer', () => {
-  const flowOf = (flow) => readSettings({ flow }, DEFAULTS).flow;
+  const flowOf = (flow: unknown) => readSettings({ flow } as Partial<Settings>, DEFAULTS).flow;
   for (const none of [undefined, null, 'all', [], {}, { cull: 'yes' }]) assert.equal(flowOf(none), null);
   assert.deepEqual(flowOf({ cull: true, develop: false, share: true, backup: false }), { cull: true, develop: false, share: true, backup: false });
   assert.deepEqual(flowOf({ develop: false, other: true }), { cull: true, develop: false, share: true, backup: true }, 'a step that is missing is shown');
@@ -31,6 +32,6 @@ test('the question about the steps counts as open until there is an answer', () 
 
 test('an unknown place for developed pictures means the folder on the computer', () => {
   assert.equal(readSettings({ developPlace: 'original' }, DEFAULTS).developPlace, 'original');
-  assert.equal(readSettings({ developPlace: 'card' }, DEFAULTS).developPlace, 'folder');
-  assert.equal(readSettings({ finishOptions: 'x' }, DEFAULTS).finishOptions, undefined);
+  assert.equal(readSettings({ developPlace: 'card' } as unknown as Partial<Settings>, DEFAULTS).developPlace, 'folder');
+  assert.equal(readSettings({ finishOptions: 'x' } as unknown as Partial<Settings>, DEFAULTS).finishOptions, undefined);
 });

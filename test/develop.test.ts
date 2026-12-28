@@ -1,13 +1,18 @@
 // The whole way from a request to a finished file, with the helper's simulated camera. FSS_FAKE_CAMERA is set for every
 // process that is started here, so no test can reach a real camera.
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { CameraSession } from '../src/main/camera-session.js';
-import { Develop, saveCopy } from '../src/main/develop.js';
+import { Develop, saveCopy, type DevelopDeps } from '../src/main/develop.js';
+import type { Photo, PhotoFile } from '../src/core/scan.js';
+import type { Send } from '../src/shared/ipc.js';
+import type {
+  CameraEvent, CameraHalt, DevelopedPicture, DevelopError, DevelopPlace, DevelopProgress, ExportResult, OpenedPhoto, Settings,
+} from '../src/shared/types.js';
 import { versionId } from '../src/core/versions.js';
 import { linkFile, noFolderPermissions, tempDir } from './helpers/files.js';
 
@@ -18,7 +23,16 @@ test('CI has built the helper', { skip: !(process.platform === 'darwin' && proce
   assert.ok(existsSync(BINARY), 'without it the tests of the camera rules would be skipped');
 });
 
-async function setUp(t, { fault = '', seeds = [0, 1, 2], deps = {} } = {}) {
+/** The tests read answers without asking first whether they are errors: a wrong one fails the assertion. */
+type Read<T> = T & { error: DevelopError };
+type TestedDevelop = Omit<Develop, 'open' | 'render' | 'export'> & {
+  open: (...args: Parameters<Develop['open']>) => Promise<Read<OpenedPhoto>>;
+  render: (...args: Parameters<Develop['render']>) => Promise<Read<DevelopedPicture>>;
+  export: (...args: Parameters<Develop['export']>) => Promise<Read<ExportResult>>;
+};
+interface SetUp { fault?: string; seeds?: number[]; deps?: Partial<DevelopDeps> }
+
+async function setUp(t: TestContext, { fault = '', seeds = [0, 1, 2], deps = {} }: SetUp = {}) {
   Object.assign(process.env, { FSS_FAKE_CAMERA: '1', FSS_FAKE_SPEED: '0', FSS_FAKE_FAULT: fault });
   const dir = await tempDir(t);
   const root = path.join(dir, 'source');
@@ -26,18 +40,18 @@ async function setUp(t, { fault = '', seeds = [0, 1, 2], deps = {} } = {}) {
   const photos = seeds.map((seed) => {
     const file = path.join(root, `DSCF000${seed}.RAF`);
     execFileSync(BINARY, ['--sample-raf', file, String(seed)]);
-    return { key: `k${seed}`, name: `DSCF000${seed}`, shiftMin: 0, raw: { path: file } };
+    return { key: `k${seed}`, name: `DSCF000${seed}`, shiftMin: 0, raw: { path: file } } as Photo & { raw: PhotoFile };
   });
-  const events = [];
-  const settings = { developDir: path.join(dir, 'out') };
-  const source = { number: 1, root, card: null };
+  const events: Parameters<Send>[] = [];
+  const settings = { developDir: path.join(dir, 'out') } as Pick<Settings, 'developDir' | 'developPlace'>;
+  const source: { number: number; root: string; card: string | null } = { number: 1, root, card: null };
   const develop = new Develop({
-    binary: BINARY, folder: path.join(dir, 'temp'), logFile: path.join(dir, 'log'), send: (name, payload) => events.push([name, payload]),
-    findPhoto: (id) => photos[id], getSource: () => source, getSettings: () => settings, metaReader: {}, unavailable: null, ...deps,
-  });
+    binary: BINARY, folder: path.join(dir, 'temp'), logFile: path.join(dir, 'log'), send: (...message) => { events.push(message); },
+    findPhoto: (id) => photos[id], getSource: () => source, getSettings: () => settings, metaReader: {} as DevelopDeps['metaReader'], unavailable: null, ...deps,
+  }) as unknown as TestedDevelop;
   await develop.prepare();
   t.after(() => develop.dispose());
-  return { develop, dir, root, source, photos, events, settings, states: () => events.filter(([n]) => n === 'develop').map(([, p]) => p.state) };
+  return { develop, dir, root, source, photos, events, settings, states: () => events.filter(([n]) => n === 'develop').map(([, p]) => (p as CameraEvent).state) };
 }
 
 test('open, preview, detail; the same look again needs no camera', options, async (t) => {
@@ -48,7 +62,7 @@ test('open, preview, detail; the same look again needs no camera', options, asyn
   assert.deepEqual([preview.width, preview.height, preview.warnings], [3888, 2592, []]);
   const detail = await develop.render(0, 'detail', { film: 'velvia' });
   assert.deepEqual([detail.width, detail.height], [7728, 5152]);
-  assert.ok(existsSync(develop.findPicture(preview.token)));
+  assert.ok(existsSync(develop.findPicture(preview.token)!));
   assert.equal(develop.findPicture('nonsense'), null);
   assert.equal((await develop.render(0, 'preview', { film: 'velvia' })).token, preview.token);
   await develop.close();
@@ -63,13 +77,13 @@ test('a style on several photos becomes one file each, adapted where necessary',
   assert.deepEqual([result.failed, result.cancelled, result.done.length], [[], false, 3]);
   assert.deepEqual((await fs.readdir(settings.developDir)).sort(), ['DSCF0000.HIF', 'DSCF0001.HIF', 'DSCF0002.HIF']);
   assert.deepEqual(result.done.map((d) => d.notes.map((n) => n.to)), [[], ['200'], ['100']]);
-  const seen = events.filter(([n]) => n === 'developProgress').map(([, p]) => p.id);
+  const seen = events.filter(([n]) => n === 'developProgress').map(([, p]) => (p as DevelopProgress).id);
   assert.deepEqual([result.done.map((d) => d.id), [...new Set(seen)]], [[0, 1, 2], [0, 1, 2]], 'the ids the page knows');
   const again = await develop.export([1], { clarity: '2' }, { format: 'jpeg' });
   assert.equal(path.basename(again.done[0].file), 'DSCF0001.JPG');
   assert.equal(path.basename((await develop.export([1], {}, { format: 'jpeg' })).done[0].file), 'DSCF0001 (2).JPG');
   assert.deepEqual(await fs.readdir(root), before, 'nothing is written to the source');
-  assert.equal(events.filter(([n, p]) => n === 'developProgress' && p.state === 'done').length, 5);
+  assert.equal(events.filter(([n, p]) => n === 'developProgress' && (p as DevelopProgress).state === 'done').length, 5);
 });
 
 test('clarity and HEIF exclude each other, for this photo only', options, async (t) => {
@@ -85,7 +99,7 @@ test('on a full disk nothing is sent, and it can be tried again', options, async
   develop.statfs = async () => ({ bavail: 100, bsize: 4096 });
   assert.deepEqual((await develop.render(0, 'preview', {})).error, { code: 'space', reason: 'not enough free space', powerCycle: false });
   assert.equal((await develop.export([0, 1], {}, { format: 'jpeg' })).failed[0].error.code, 'space');
-  develop.statfs = null;
+  develop.statfs = null!; // the real one again
   assert.equal((await develop.render(0, 'preview', {})).width, 3888);
 });
 
@@ -108,7 +122,7 @@ test('a failure after the first photo of a batch: its file stays, nothing more i
   const { develop } = await setUp(t);
   const { send } = develop;
   develop.send = (name, payload) => {
-    if (name === 'developProgress' && payload.state === 'done') process.env.FSS_FAKE_FAULT = 'timeout';
+    if (name === 'developProgress' && (payload as DevelopProgress).state === 'done') process.env.FSS_FAKE_FAULT = 'timeout';
     send(name, payload);
   };
   const result = await develop.export([0, 1, 2], {}, { format: 'jpeg' });
@@ -145,7 +159,7 @@ test('leaving while the camera is being opened shows no error, and coming back w
 });
 
 test('a corrected capture time goes into the result, never into the RAW file', options, async (t) => {
-  const calls = [];
+  const calls: [file: string, minutes: number][] = [];
   const { develop, photos, dir } = await setUp(t, { deps: { metaReader: { shiftDates: async (...args) => { calls.push(args); } } } });
   photos[0].shiftMin = 60;
   const before = await fs.readFile(photos[0].raw.path);
@@ -155,8 +169,8 @@ test('a corrected capture time goes into the result, never into the RAW file', o
 });
 
 test('a needed restart of the camera is remembered when the app restarts', options, async (t) => {
-  let halt = null;
-  const deps = { loadHalt: () => halt, saveHalt: (value) => { halt = value; } };
+  let halt: CameraHalt | null = null;
+  const deps: Partial<DevelopDeps> = { loadHalt: () => halt, saveHalt: (value) => { halt = value; } };
   const first = await setUp(t, { fault: 'timeout', deps });
   assert.equal((await first.develop.open(0)).error.powerCycle, true);
   assert.deepEqual(halt, { code: 'timeout', reason: 'simulated' });
@@ -176,7 +190,7 @@ test('files from the simulated camera say so', options, async (t) => {
 test('a helper that dies after the upload began leaves the camera in need of a restart', { skip: process.platform === 'win32' && 'needs a shell script' }, async (t) => {
   const binary = path.join(await tempDir(t), 'helper');
   await fs.writeFile(binary, '#!/bin/sh\necho \'{"event":"uploading"}\'\nexit 1\n', { mode: 0o755 });
-  const error = await new CameraSession({ binary, raf: 'x' }).ended;
+  const error = (await new CameraSession({ binary, raf: 'x' }).ended)!;
   assert.deepEqual([error.code, error.powerCycle], ['helper', true]);
 });
 
@@ -234,7 +248,7 @@ test('without hard links, a file that appears during the copy is not replaced', 
   const from = path.join(dir, 'from');
   await fs.writeFile(from, 'new');
   let calls = 0;
-  t.mock.method(fs, 'link', async (_part, target) => {
+  t.mock.method(fs, 'link', async (_part: string, target: string) => {
     if (calls++ === 0) await fs.writeFile(target, 'other');
     throw Object.assign(new Error('not supported'), { code: 'ENOTSUP' });
   });
@@ -246,15 +260,15 @@ test('without hard links, a file that appears during the copy is not replaced', 
 // ---- Next to the original --------------------------------------------------------------------------------------------
 
 /** Like setUp(), but with the originals as a scan describes them. */
-async function setUpBeside(t, deps = {}) {
-  const saved = [];
+async function setUpBeside(t: TestContext, deps: Partial<DevelopDeps> = {}) {
+  const saved: [name: string, file: string, look: string, place: DevelopPlace][] = [];
   const all = await setUp(t, { deps: { onSaved: (photo, file, place) => { saved.push([photo.name, path.basename(file.path), file.look, place]); return versionId(file); }, ...deps } });
   all.settings.developPlace = 'original';
   all.source.root = await fs.realpath(all.root);
   for (const photo of all.photos) {
     const file = path.join(all.source.root, path.basename(photo.raw.path));
     const { size, mtimeMs } = await fs.lstat(file);
-    photo.raw = { path: file, size, mtimeMs };
+    photo.raw = { path: file, size, mtimeMs } as PhotoFile;
   }
   const added = async () => (await fs.readdir(all.root)).filter((f) => !/^DSCF000\d\.RAF$/.test(f)).sort();
   const inFolder = () => fs.readdir(all.settings.developDir).catch(() => []);
@@ -264,7 +278,7 @@ async function setUpBeside(t, deps = {}) {
 test('next to the original: named after the look applied unchanged, else after the film', options, async (t) => {
   const { develop, added, inFolder, saved } = await setUpBeside(t);
   const named = await develop.export([0, 1], { film: 'velvia' }, { format: 'heif', name: 'Küste am Morgen' });
-  assert.deepEqual(named.done.map((d) => [d.place, d.fallback, d.version.length]), [['original', undefined, 16], ['original', undefined, 16]]);
+  assert.deepEqual(named.done.map((d) => [d.place, d.fallback, d.version!.length]), [['original', undefined, 16], ['original', undefined, 16]]);
   await develop.export([0], { film: 'velvia' }, { format: 'jpeg' });
   await develop.export([0], { film: 'velvia', shadow: '1' }, { format: 'jpeg' });
   await develop.export([0], {}, { format: 'jpeg' }); // as shot: its own film
@@ -293,8 +307,8 @@ test('a write-protected card: nothing is lost, nothing is left on it', { skip: o
 });
 
 test('next to the original the time of the camera clock stays, in the folder it is corrected', options, async (t) => {
-  const shifted = [];
-  const { develop, photos, settings } = await setUpBeside(t, { metaReader: { shiftDates: async (file, minutes) => shifted.push(minutes) } });
+  const shifted: number[] = [];
+  const { develop, photos, settings } = await setUpBeside(t, { metaReader: { shiftDates: async (file, minutes) => { shifted.push(minutes); } } });
   photos[0].shiftMin = 60;
   await develop.export([0], {}, { format: 'jpeg' });
   assert.deepEqual(shifted, [], 'the correction is written when the file is copied');

@@ -1,26 +1,27 @@
 /** Writing a developed picture next to its original. Every test uses a made-up card in a temporary folder. */
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
+import fs, { type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
-import { saveBeside, SPARE_BYTES } from '../src/core/save-beside.js';
+import type { Fsp } from '../src/core/plan.js';
+import { saveBeside, SPARE_BYTES, type SaveJob } from '../src/core/save-beside.js';
 import { scanSource } from '../src/core/scan.js';
 import { linkFile, linkFolder, noFolderPermissions, tempDir, tree, writeFile } from './helpers/files.js';
 
-const fault = (code) => Object.assign(new Error(`${code}: injected`), { code });
-const noLinks = { link: async () => { throw fault('ENOTSUP'); } }; // like a memory card
+const fault = (code: string) => Object.assign(new Error(`${code}: injected`), { code });
+const noLinks: Partial<Fsp> = { link: async () => { throw fault('ENOTSUP'); } }; // like a memory card
 
-async function setup(t, files = ['DSCF0001.HIF', 'DSCF0001.RAF']) {
+async function setup(t: TestContext, files = ['DSCF0001.HIF', 'DSCF0001.RAF']) {
   const base = await tempDir(t);
   const root = path.join(base, 'card');
   for (const name of files) await writeFile(path.join(root, 'DCIM', name), `content of ${name}`);
   const from = await writeFile(path.join(base, 'temp', 'result.HIF'), 'developed picture');
   const { photos } = await scanSource(root);
-  const original = photos.find((p) => p.raw)?.raw;
+  const original = photos.find((p) => p.raw)?.raw!;
   const before = await snapshot(root);
-  const save = (io, more) => saveBeside({ from, root, original, suffix: 'velvia', extension: '.HIF', io, ...more });
+  const save = (io?: Partial<Fsp>, more?: Partial<SaveJob>) => saveBeside({ from, root, original, suffix: 'velvia', extension: '.HIF', io: io!, ...more });
   /** Everything that was on the card is still exactly the same, and there is nothing but the expected new files. */
-  const assertOnlyAdded = async (...added) => {
+  const assertOnlyAdded = async (...added: string[]) => {
     const after = await snapshot(root);
     for (const name of added) assert.ok(delete after[`DCIM/${name}`], `${name} is missing`);
     assert.deepEqual(after, before);
@@ -28,7 +29,7 @@ async function setup(t, files = ['DSCF0001.HIF', 'DSCF0001.RAF']) {
   return { base, root, from, original, save, assertOnlyAdded };
 }
 
-async function snapshot(root) {
+async function snapshot(root: string): Promise<Record<string, unknown[]>> {
   const entries = await Promise.all((await tree(root)).map(async (name) => {
     const { mtimeMs, ino } = await fs.lstat(path.join(root, name));
     return [name, [await fs.readFile(path.join(root, name), 'utf8'), mtimeMs, ino]];
@@ -36,7 +37,7 @@ async function snapshot(root) {
   return Object.fromEntries(entries);
 }
 
-for (const [name, io] of [['with hard links', {}], ['like a memory card, without hard links', noLinks]]) {
+for (const [name, io] of [['with hard links', {}], ['like a memory card, without hard links', noLinks]] as [string, Partial<Fsp>][]) {
   test(`creates one new file and changes nothing else (${name})`, async (t) => {
     const { root, save, assertOnlyAdded } = await setup(t);
     const file = await save(io);
@@ -59,11 +60,11 @@ for (const [name, io] of [['with hard links', {}], ['like a memory card, without
     const { root, save } = await setup(t);
     const theirs = path.join(root, 'DCIM/DSCF0001_velvia.HIF');
     let calls = 0;
-    const link = async (from, to) => {
+    const link = async (from: string, to: string) => {
       if (!calls++) await fs.writeFile(theirs, 'somebody else');
       return (io.link || fs.link)(from, to);
     };
-    assert.equal((await save({ link })).name, 'DSCF0001_velvia_2.HIF');
+    assert.equal((await save({ link: link as Fsp['link'] })).name, 'DSCF0001_velvia_2.HIF');
     assert.equal(await fs.readFile(theirs, 'utf8'), 'somebody else');
   });
 }
@@ -87,7 +88,7 @@ test('nothing is written through a symlinked folder or outside the source', asyn
 
 test('the folder being replaced while copying is noticed before the file gets its name', async (t) => {
   const { base, root, save } = await setup(t);
-  const open = async (file, flags) => {
+  const open = async (file: string, flags: string) => {
     const handle = await fs.open(file, flags);
     if (flags !== 'wx') return handle;
     const sync = handle.sync.bind(handle);
@@ -99,12 +100,12 @@ test('the folder being replaced while copying is noticed before the file gets it
     return handle;
   };
   if (process.platform === 'win32') return; // open files keep a folder from being renamed there
-  await assert.rejects(save({ open }), { code: 'outside' });
+  await assert.rejects(save({ open: open as Fsp['open'] }), { code: 'outside' });
   assert.deepEqual(await tree(path.join(base, 'elsewhere')), ['DSCF0001.HIF', 'DSCF0001.RAF']);
 });
 
 test('only when the scanned original is still there, unchanged', async (t) => {
-  for (const change of [(f) => fs.rm(f), (f) => fs.writeFile(f, 'another photo'), (f) => fs.utimes(f, new Date(), new Date())]) {
+  for (const change of [(f: string) => fs.rm(f), (f: string) => fs.writeFile(f, 'another photo'), (f: string) => fs.utimes(f, new Date(), new Date())]) {
     const { root, original, save } = await setup(t);
     await change(original.path);
     await assert.rejects(save(), { code: 'changed' });
@@ -122,40 +123,40 @@ test('a write-protected folder or card is refused', { skip: noFolderPermissions 
 
 test('the picture and 50 MB have to fit', async (t) => {
   const { save, assertOnlyAdded } = await setup(t);
-  const free = (bytes) => ({ statfs: async () => ({ bavail: bytes, bsize: 1 }) });
+  const free = (bytes: number) => ({ statfs: async () => ({ bavail: bytes, bsize: 1 }) }) as unknown as Partial<Fsp>;
   await assert.rejects(save(free(SPARE_BYTES + 16)), { code: 'space' });
   await assertOnlyAdded();
   assert.equal((await save(free(SPARE_BYTES + 17))).name, 'DSCF0001_velvia.HIF');
 });
 
-const faults = {
-  'corrupted copy': [(h) => { const write = h.write.bind(h); h.write = (_b, _o, len) => write(Buffer.alloc(len, 0x58), 0, len); }, 'failed'],
+const faults: Record<string, [sabotage: (h: FileHandle) => void, code: string]> = {
+  'corrupted copy': [(h) => { const write = h.write.bind(h); h.write = ((_b: Buffer, _o: number, len: number) => write(Buffer.alloc(len, 0x58), 0, len)) as FileHandle['write']; }, 'failed'],
   'card full': [(h) => { h.write = async () => { throw fault('ENOSPC'); }; }, 'space'],
   'card pulled out': [(h) => { h.sync = async () => { throw fault('EIO'); }; }, 'failed'],
 };
 for (const [name, [sabotage, code]] of Object.entries(faults)) {
   test(`${name}: refused, nothing is left behind`, async (t) => {
     const { save, assertOnlyAdded } = await setup(t);
-    const open = async (file, flags) => {
+    const open = async (file: string, flags: string) => {
       const handle = await fs.open(file, flags);
       if (flags === 'wx') sabotage(handle);
       return handle;
     };
-    await assert.rejects(save({ open }), { code });
+    await assert.rejects(save({ open: open as Fsp['open'] }), { code });
     await assertOnlyAdded();
   });
 }
 
 test('every file that is opened for writing is created by this call, and only that one is removed', async (t) => {
   const { root, save } = await setup(t);
-  const opened = [];
-  const removed = [];
+  const opened: [name: string, flags: string][] = [];
+  const removed: string[] = [];
   const io = {
     ...noLinks,
-    open: async (file, flags) => { if (flags !== 'r') opened.push([path.basename(file), flags]); return fs.open(file, flags); },
-    unlink: async (file) => { removed.push(path.basename(file)); return fs.unlink(file); },
+    open: async (file: string, flags: string) => { if (flags !== 'r') opened.push([path.basename(file), flags]); return fs.open(file, flags); },
+    unlink: async (file: string) => { removed.push(path.basename(file)); return fs.unlink(file); },
   };
-  await save(io);
+  await save(io as Partial<Fsp>);
   assert.equal(opened.length, 1);
   assert.match(opened[0][0], /^\.fss-[0-9a-f-]{36}\.part$/);
   assert.equal(opened[0][1], 'wx');

@@ -54,7 +54,7 @@ test('the camera clock is kept as it is, in every time zone of the computer', ()
   for (const zone of ['UTC', 'Europe/Berlin', 'America/Los_Angeles', 'Pacific/Auckland']) {
     inTimeZone(zone, () => {
       const meta = toMeta(tags);
-      const d = new Date(meta.time);
+      const d = new Date(meta.time!);
       assert.deepEqual([d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours(), d.getMinutes(), d.getSeconds()],
         [2026, 7, 25, 23, 30, 57], zone);
       assert.equal(meta.wallClock, '2026-07-25T23:30:57');
@@ -64,7 +64,7 @@ test('the camera clock is kept as it is, in every time zone of the computer', ()
 });
 
 test('capture time: fractions of a second, unset or damaged clocks', () => {
-  const timeOf = (dateTime, subSec) => toMeta({ 'EXIF:DateTimeOriginal': dateTime, 'EXIF:SubSecTimeOriginal': subSec }).time;
+  const timeOf = (dateTime: string | undefined, subSec?: string) => toMeta({ 'EXIF:DateTimeOriginal': dateTime, 'EXIF:SubSecTimeOriginal': subSec }).time;
   assert.equal(timeOf('2026:12:25 16:35:57', '07'), new Date(2026, 11, 25, 16, 35, 57, 70).getTime());
   assert.equal(timeOf('0000:00:00 00:00:00'), undefined);
   assert.equal(timeOf('2026:13:45 99:00:00'), undefined);

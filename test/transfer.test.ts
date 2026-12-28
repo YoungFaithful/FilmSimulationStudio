@@ -1,11 +1,12 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
+import fs, { type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { OLD_REJECTS_LIST } from '../src/core/legacy.js';
-import { buildPlan } from '../src/core/plan.js';
+import { buildPlan, type Delete, type Fsp } from '../src/core/plan.js';
 import { scanSource } from '../src/core/scan.js';
-import { runPlan, purgeOldRejects } from '../src/core/transfer.js';
+import { runPlan, purgeOldRejects, type RunParams } from '../src/core/transfer.js';
+import type { DestFolders, Mark, PlanOptions, Progress } from '../src/shared/types.js';
 import { linkFile, linkFolder, noFolderPermissions, tempDir, writeFile, tree, DEFAULT_TIME } from './helpers/files.js';
 
 const NOW = new Date(2026, 11, 27, 12);
@@ -13,23 +14,24 @@ const ALL = { backup: true, upload: true, del: true, keepRejects: true };
 const CARD = ['DCIM/BAD.HIF', 'DCIM/BAD.RAF', 'DCIM/GOOD.HIF', 'DCIM/GOOD.RAF'];
 
 /** Card with a rejected and a kept photo, plus a runner that records every unlink below the card. */
-async function setup(t, options = ALL, marksByName = { BAD: { reject: true }, GOOD: { raw: true } }) {
+async function setup(t: TestContext, options: PlanOptions = ALL, marksByName: Record<string, Mark> = { BAD: { reject: true }, GOOD: { raw: true } }) {
   const base = await tempDir(t);
   const root = path.join(base, 'card');
   for (const f of CARD) await writeFile(path.join(root, f), `content of ${f}`);
-  const settings = Object.fromEntries(['backup', 'upload', 'rejects'].map((d) => [`${d}Dir`, path.join(base, d)]));
+  const settings = Object.fromEntries(['backup', 'upload', 'rejects'].map((d) => [`${d}Dir`, path.join(base, d)])) as unknown as DestFolders;
   const { photos } = await scanSource(root);
   const marks = Object.fromEntries(photos.map((p) => [p.key, marksByName[p.name]]));
   const plan = await buildPlan({ root, photos, marks, settings, options });
-  const unlinked = [];
-  const run = ({ io = {}, ...params } = {}) => runPlan(plan, {
+  const unlinked: string[] = [];
+  const run = ({ io = {}, ...params }: Partial<RunParams> = {}) => runPlan(plan, {
     root,
     allowDelete: true,
     now: NOW,
     ...params,
     io: {
       ...io,
-      unlink: async (file) => {
+      unlink: async (target) => {
+        const file = target as string;
         if (file.startsWith(root + path.sep)) unlinked.push(path.relative(root, file).split(path.sep).join('/'));
         return (io.unlink || fs.unlink)(file);
       },
@@ -43,22 +45,23 @@ async function setup(t, options = ALL, marksByName = { BAD: { reject: true }, GO
   return { base, root, settings, photos, plan, run, unlinked, assertCardUntouched };
 }
 
+type Sabotage = (handle: FileHandle, file: string) => void;
 /** fs.open whose handles for new files are changed by `sabotage(handle, path)`. */
-const openWith = (sabotage) => async (file, flags) => {
+const openWith = (sabotage: Sabotage) => (async (file: string, flags: string) => {
   const handle = await fs.open(file, flags);
   if (flags === 'wx') sabotage(handle, file);
   return handle;
-};
-const fail = (code) => Object.assign(new Error(`${code}: injected`), { code });
+}) as Fsp['open'];
+const fail = (code: string) => Object.assign(new Error(`${code}: injected`), { code });
 
 test('copies, verifies, keeps the time stamp, then deletes the rejected photo', async (t) => {
   const { base, root, photos, run, unlinked } = await setup(t);
-  const copiedJobs = [];
-  const progress = [];
-  const result = await run({ onCopied: (j) => copiedJobs.push(`${j.dest}:${j.name}`), onProgress: (p) => progress.push(p) });
+  const copiedJobs: string[] = [];
+  const progress: Progress[] = [];
+  const result = await run({ onCopied: (j) => { copiedJobs.push(`${j.dest}:${j.name}`); }, onProgress: (p) => { progress.push(p); } });
   assert.deepEqual(result, {
     copied: 6, skipped: 0, failed: [], deleted: 2, deleteSkipped: [],
-    deletedKeys: [photos.find((p) => p.name === 'BAD').key], aborted: false,
+    deletedKeys: [photos.find((p) => p.name === 'BAD')!.key], aborted: false,
   });
   assert.deepEqual(unlinked.sort(), ['DCIM/BAD.HIF', 'DCIM/BAD.RAF']);
   assert.deepEqual(await tree(base), [
@@ -73,10 +76,10 @@ test('copies, verifies, keeps the time stamp, then deletes the rejected photo', 
   assert.equal(copiedJobs.length, 6);
   assert.equal((await tree(root)).length, 2);
 
-  const copying = progress.filter((p) => p.phase === 'copy').at(-1);
+  const copying = progress.filter((p) => p.phase === 'copy').at(-1)!;
   assert.equal(copying.bytesDone, copying.bytesTotal);
   assert.equal(copying.filesDone, 6);
-  assert.equal(progress.at(-1).phase, 'delete');
+  assert.equal(progress.at(-1)!.phase, 'delete');
   assert.ok(progress.every((p, i) => !i || p.phase !== progress[i - 1].phase || p.bytesDone >= progress[i - 1].bytesDone));
 });
 
@@ -94,15 +97,15 @@ test('files larger than one chunk are copied completely', async (t) => {
 
 test('allowDelete must be exactly true', async (t) => {
   const { run, assertCardUntouched } = await setup(t);
-  assert.equal((await run({ allowDelete: 1 })).deleted, 0);
-  assert.equal((await run({ allowDelete: undefined })).deleted, 0);
+  assert.equal((await run({ allowDelete: 1 as unknown as boolean })).deleted, 0);
+  assert.equal((await run({ allowDelete: undefined as unknown as boolean })).deleted, 0);
   await assertCardUntouched();
 });
 
-const failures = {
+const failures: Record<string, Sabotage> = {
   'corrupted copy': (handle) => {
     const write = handle.write.bind(handle);
-    handle.write = (buf, off, len) => write(Buffer.alloc(len, 0x58), 0, len);
+    handle.write = ((buf: Buffer, off: number, len: number) => write(Buffer.alloc(len, 0x58), 0, len)) as FileHandle['write'];
   },
   'disk full': (handle) => { handle.write = async () => { throw fail('ENOSPC'); }; },
   'failing sync': (handle) => { handle.sync = async () => { throw fail('EIO'); }; },
@@ -121,7 +124,7 @@ for (const [name, sabotage] of Object.entries(failures)) {
 
   test(`${name} of a single file is enough to delete nothing`, async (t) => {
     const { run, assertCardUntouched } = await setup(t);
-    const onlyOne = (handle, file) => { if (file.includes(path.join('upload', 'GOOD.RAF'))) sabotage(handle); };
+    const onlyOne: Sabotage = (handle, file) => { if (file.includes(path.join('upload', 'GOOD.RAF'))) sabotage(handle, file); };
     const result = await run({ io: { open: openWith(onlyOne) } });
     assert.equal(result.failed.length, 1);
     assert.equal(result.copied, 5);
@@ -132,9 +135,9 @@ for (const [name, sabotage] of Object.entries(failures)) {
 
 test('partial writes are completed', async (t) => {
   const { run } = await setup(t);
-  const oneByte = (handle) => {
+  const oneByte: Sabotage = (handle) => {
     const write = handle.write.bind(handle);
-    handle.write = (buf, off) => write(buf, off, 1);
+    handle.write = ((buf: Buffer, off: number) => write(buf, off, 1)) as FileHandle['write'];
   };
   const result = await run({ io: { open: openWith(oneByte) } });
   assert.deepEqual([result.copied, result.failed.length], [6, 0]);
@@ -142,9 +145,9 @@ test('partial writes are completed', async (t) => {
 
 test('source that disappeared or changed since the scan fails the run', async (t) => {
   for (const change of [
-    (f) => fs.rename(f, `${f}.moved`),
-    (f) => fs.writeFile(f, 'longer content than before, really'),
-    (f) => fs.utimes(f, new Date(), new Date()),
+    (f: string) => fs.rename(f, `${f}.moved`),
+    (f: string) => fs.writeFile(f, 'longer content than before, really'),
+    (f: string) => fs.utimes(f, new Date(), new Date()),
   ]) {
     const { root, run, unlinked } = await setup(t);
     await change(path.join(root, 'DCIM/GOOD.RAF'));
@@ -193,9 +196,9 @@ test('abort before deletion: the deletion stage does not even look at the source
   const deletes = plan.deletes;
   let started = false;
   Object.defineProperty(plan, 'deletes', { get() { started = true; return deletes; } });
-  const checked = [];
-  const lstat = async (file) => { if (file.startsWith(root)) checked.push(file); return fs.lstat(file); };
-  await run({ signal: controller.signal, io: { lstat }, onCopied: () => { if (!--left) controller.abort(); } });
+  const checked: string[] = [];
+  const lstat = async (file: string) => { if (file.startsWith(root)) checked.push(file); return fs.lstat(file); };
+  await run({ signal: controller.signal, io: { lstat: lstat as Fsp['lstat'] }, onCopied: () => { if (!--left) controller.abort(); } });
   assert.equal(started, false);
   assert.deepEqual(checked, []);
   await assertCardUntouched();
@@ -233,12 +236,12 @@ for (const hardLinks of [true, false]) {
   test(`never overwrites a file that appears during the copy (hard links: ${hardLinks})`, async (t) => {
     const { base, run, assertCardUntouched } = await setup(t);
     const theirs = path.join(base, 'upload/GOOD.RAF');
-    const appear = (handle, file) => {
+    const appear: Sabotage = (handle, file) => {
       if (file !== `${theirs}.part`) return;
       const sync = handle.sync.bind(handle);
       handle.sync = async () => { await writeFile(theirs, 'somebody else'); return sync(); };
     };
-    const io = { open: openWith(appear) };
+    const io: Partial<Fsp> = { open: openWith(appear) };
     if (!hardLinks) io.link = async () => { throw fail('ENOTSUP'); };
     const result = await run({ io });
     assert.equal(result.failed.length, 1);
@@ -288,7 +291,7 @@ test('kept reject of equal size but different content: the photo gets a copy of 
   const { settings, plan, root, photos } = await setup(t);
   const day = path.join(settings.rejectsDir, '2026-12-24');
   await writeFile(path.join(day, 'BAD.HIF'), 'CONTENT OF DCIM/BAD.HIF');
-  const bad = photos.find((p) => p.name === 'BAD');
+  const bad = photos.find((p) => p.name === 'BAD')!;
   const fresh = await buildPlan({ root, photos, marks: { [bad.key]: { reject: true } }, settings, options: ALL });
   const result = await runPlan(fresh, { root, allowDelete: true });
   assert.deepEqual([result.failed, result.deleted], [[], plan.deletes.length]);
@@ -299,7 +302,7 @@ test('kept reject of equal size but different content: the photo gets a copy of 
 test('kept reject that changes between plan and run: nothing deleted', async (t) => {
   const { settings, root, photos } = await setup(t);
   const kept = await writeFile(path.join(settings.rejectsDir, '2026-12-24/BAD.HIF'), 'content of DCIM/BAD.HIF');
-  const bad = photos.find((p) => p.name === 'BAD');
+  const bad = photos.find((p) => p.name === 'BAD')!;
   const fresh = await buildPlan({ root, photos, marks: { [bad.key]: { reject: true } }, settings, options: ALL });
   assert.ok(fresh.jobs.some((j) => j.verifyOnly));
   await writeFile(kept, 'CONTENT OF DCIM/BAD.HIF');
@@ -310,7 +313,7 @@ test('kept reject that changes between plan and run: nothing deleted', async (t)
 });
 
 /** Each returns the folder to open as source and the rejects folder; both lead to the same BAD.HIF. */
-const sameFile = {
+const sameFile: Record<string, (base: string) => Promise<{ root: string; rejectsDir?: string }>> = {
   'the source is a day folder of the kept rejects': async (base) => ({ root: path.join(base, 'Rejects/2026-12-24') }),
   'the source is a symlink to such a day folder': async (base) => {
     await linkFolder(path.join(base, 'Rejects/2026-12-24'), path.join(base, 'link'));
@@ -376,7 +379,7 @@ test('a delete that needs a copy is refused when the plan holds no such copy', a
 const DEL_ONLY = { del: true };
 
 /** Every way in which one file of the pair can fail the check. The other file must then stay as well. */
-const obstacles = {
+const obstacles: Record<string, ((file: string) => Promise<unknown>)[]> = {
   changed: [
     (file) => writeFile(file, 'another size'),
     (file) => fs.utimes(file, new Date(), new Date()),
@@ -407,7 +410,7 @@ test('all or nothing applies per photo: another rejected photo is still deleted'
   await fs.utimes(path.join(root, 'DCIM/BAD.RAF'), new Date(), new Date());
   const result = await run();
   assert.deepEqual(unlinked.sort(), ['DCIM/GOOD.HIF', 'DCIM/GOOD.RAF']);
-  assert.deepEqual(result.deletedKeys, [photos.find((p) => p.name === 'GOOD').key]);
+  assert.deepEqual(result.deletedKeys, [photos.find((p) => p.name === 'GOOD')!.key]);
   assert.equal(result.deleteSkipped.length, 1);
 });
 
@@ -422,11 +425,11 @@ test('a card that refuses the first unlink keeps the pair', async (t) => {
 test('a file that changes after the pair was checked is not unlinked', async (t) => {
   const { root, run, unlinked } = await setup(t, DEL_ONLY);
   const raw = path.join(root, 'DCIM/BAD.RAF');
-  const unlink = async (file) => {
+  const unlink = async (file: string) => {
     if (file.endsWith('BAD.HIF')) await fs.utimes(raw, new Date(), new Date());
     return fs.unlink(file);
   };
-  const result = await run({ io: { unlink } });
+  const result = await run({ io: { unlink: unlink as Fsp['unlink'] } });
   assert.deepEqual(result.deleteSkipped, [{ path: raw, reason: 'changed' }]);
   assert.deepEqual([result.deleted, result.deletedKeys, unlinked], [1, [], ['DCIM/BAD.HIF']]);
   assert.equal(await fs.readFile(raw, 'utf8'), 'content of DCIM/BAD.RAF');
@@ -437,7 +440,7 @@ test('re-check: path outside the source, directly, by "..", or through a symlink
   const outside = await writeFile(path.join(base, 'private/A.HIF'), 'mine');
   await linkFolder(path.join(base, 'private'), path.join(root, 'linked'));
   const { size, mtimeMs } = await fs.stat(outside);
-  const item = { size, mtimeMs, reason: 'reject', needsCopy: false };
+  const item: Omit<Delete, 'key' | 'path'> = { size, mtimeMs, reason: 'reject', needsCopy: false };
   plan.deletes = [
     { ...item, key: 'a', path: outside },
     { ...item, key: 'b', path: `${root}/../private/A.HIF` },
@@ -458,12 +461,12 @@ test('a locked file keeps the whole pair and is reported', async (t) => {
 
 test('read-only attribute as on Windows: only the mode shows it, access() and unlink() would succeed', async (t) => {
   const { run, assertCardUntouched } = await setup(t, DEL_ONLY);
-  const lstat = async (file) => {
+  const lstat = async (file: string) => {
     const st = await fs.lstat(file);
     if (file.endsWith('BAD.RAF')) st.mode &= ~0o222;
     return st;
   };
-  const result = await run({ io: { lstat, access: async () => {} } });
+  const result = await run({ io: { lstat: lstat as Fsp['lstat'], access: async () => {} } });
   assert.deepEqual(result.deleteSkipped.map((d) => d.reason), ['readOnly']);
   await assertCardUntouched();
 });
@@ -493,8 +496,8 @@ test('a kept photo that lost its unmarked RAW is not reported as deleted', async
 test('purge counts from the day a file was put aside, not from the day of the photo', async (t) => {
   const dir = await tempDir(t);
   const LIST = '.filmsimulationstudio-rejects';
-  const entry = (name, since) => `${JSON.stringify({ name, since, size: name.length, mtimeMs: DEFAULT_TIME.getTime() })}\n`;
-  const put = async (folder, names, list) => {
+  const entry = (name: string, since: string) => `${JSON.stringify({ name, since, size: name.length, mtimeMs: DEFAULT_TIME.getTime() })}\n`;
+  const put = async (folder: string, names: string[], list?: string) => {
     for (const name of names) await writeFile(path.join(dir, folder, name));
     if (list) await writeFile(path.join(dir, folder, LIST), list);
   };
@@ -521,7 +524,7 @@ test('purge counts from the day a file was put aside, not from the day of the ph
 test('purge reads the list of version 0.1.0 as well and replaces it', async (t) => {
   const dir = await tempDir(t);
   const LIST = '.filmsimulationstudio-rejects';
-  const entry = (name, since) => `${JSON.stringify({ name, since, size: name.length, mtimeMs: DEFAULT_TIME.getTime() })}\n`;
+  const entry = (name: string, since: string) => `${JSON.stringify({ name, since, size: name.length, mtimeMs: DEFAULT_TIME.getTime() })}\n`;
   for (const file of ['2020-01-01/OLD.HIF', '2020-01-01/NEW.HIF', '2020-01-01/AGAIN.HIF', '2020-01-02/OLD.HIF']) {
     await writeFile(path.join(dir, file));
   }
@@ -541,7 +544,7 @@ test('a reject listed by version 0.1.0 starts its 30 days over when it is put as
   const day = path.join(settings.rejectsDir, '2026-12-24');
   await run({ allowDelete: false, now: new Date(2026, 9, 1) });
   await fs.rename(path.join(day, '.filmsimulationstudio-rejects'), path.join(day, OLD_REJECTS_LIST));
-  const bad = photos.find((p) => p.name === 'BAD');
+  const bad = photos.find((p) => p.name === 'BAD')!;
   const again = await buildPlan({ root, photos, marks: { [bad.key]: { reject: true } }, settings, options: { del: true, keepRejects: true } });
   await runPlan(again, { root, allowDelete: false, now: NOW });
   assert.deepEqual(await purgeOldRejects(settings.rejectsDir, NOW), []);
@@ -562,7 +565,7 @@ test('the 30 days start over when an earlier copy is used again; files of the us
   await writeFile(path.join(day, 'BAD.RAF'), 'content of DCIM/BAD.RAF'); // identical, but not put there by the app
   assert.equal((await run({ allowDelete: false, now: new Date(2026, 9, 1) })).failed.length, 0);
 
-  const bad = photos.find((p) => p.name === 'BAD');
+  const bad = photos.find((p) => p.name === 'BAD')!;
   const again = await buildPlan({ root, photos, marks: { [bad.key]: { reject: true } }, settings, options: { del: true, keepRejects: true } });
   assert.equal((await runPlan(again, { root, allowDelete: true, now: NOW })).deleted, 2);
   assert.deepEqual(await purgeOldRejects(settings.rejectsDir, NOW), []);
@@ -598,7 +601,7 @@ test('purge: a folder that cannot be changed stays listed and does not stop the 
 test('purge: a list that cannot be read or written does not stop the other folders', async (t) => {
   const { settings, run } = await setup(t);
   await run();
-  const day = (n) => path.join(settings.rejectsDir, `2026-12-${n}`);
+  const day = (n: number) => path.join(settings.rejectsDir, `2026-12-${n}`);
   for (const n of [23, 25]) await fs.cp(day(24), day(n), { recursive: true, preserveTimestamps: true });
   await fs.rm(path.join(day(23), '.filmsimulationstudio-rejects'));
   await fs.mkdir(path.join(day(23), '.filmsimulationstudio-rejects'));
@@ -611,7 +614,7 @@ test('purge: a list that cannot be read or written does not stop the other folde
 
 test('beforeDelete runs once, after all copies, and only when something may be deleted', async (t) => {
   const { run, assertCardUntouched } = await setup(t);
-  const calls = [];
+  const calls: string[] = [];
   const params = { onCopied: () => { calls.push('copy'); }, beforeDelete: async () => { calls.push('flush'); throw new Error('disk full'); } };
   await run({ ...params, allowDelete: false });
   assert.equal(calls.includes('flush'), false);

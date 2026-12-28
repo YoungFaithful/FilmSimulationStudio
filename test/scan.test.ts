@@ -6,7 +6,7 @@ import { scanSource, applyCaptureTimes } from '../src/core/scan.js';
 import { shiftTime } from '../src/core/wall-clock.js';
 import { inTimeZone, linkFile, linkFolder, tempDir, writeFile } from './helpers/files.js';
 
-const at = (minute) => new Date(2026, 5, 1, 12, minute);
+const at = (minute: number) => new Date(2026, 5, 1, 12, minute);
 
 test('pairs image and RAW by case-insensitive base name', async (t) => {
   const root = await tempDir(t);
@@ -14,8 +14,8 @@ test('pairs image and RAW by case-insensitive base name', async (t) => {
   await writeFile(path.join(root, 'DCIM/100_FUJI/dscf0001.raf'), 'rawrawraw');
   const { photos } = await scanSource(root);
   assert.equal(photos.length, 1);
-  assert.equal(photos[0].image.ext, 'HIF');
-  assert.equal(photos[0].raw.ext, 'RAF');
+  assert.equal(photos[0].image!.ext, 'HIF');
+  assert.equal(photos[0].raw!.ext, 'RAF');
   assert.equal(photos[0].size, 14);
   assert.equal(photos[0].name, 'DSCF0001');
   assert.equal(photos[0].files.length, 2);
@@ -43,7 +43,7 @@ test('HIF and JPG of the same name stay two visible photos, the RAW goes with th
   for (const ext of ['JPG', 'HIF', 'RAF']) await writeFile(path.join(root, `A.${ext}`), ext);
   const { photos } = await scanSource(root);
   assert.equal(photos.length, 2);
-  assert.equal(photos.find((p) => p.raw).image.ext, 'HIF');
+  assert.equal(photos.find((p) => p.raw)!.image!.ext, 'HIF');
 });
 
 test('ignores hidden and system entries, other file types and symlinks', async (t) => {
@@ -88,8 +88,8 @@ test('a shift moves the time, with or without metadata, and can be changed again
   await writeFile(path.join(root, 'B.HIF'), 'b', at(5));
   const { photos } = await scanSource(root);
   assert.deepEqual(photos.map((p) => p.shiftMin), [0, 0]);
-  const key = photos.find((p) => p.name === 'A').key;
-  const a = () => photos.find((p) => p.name === 'A');
+  const key = photos.find((p) => p.name === 'A')!.key;
+  const a = () => photos.find((p) => p.name === 'A')!;
 
   applyCaptureTimes(photos, {}, { [key]: 60 });
   assert.deepEqual([a().id, a().key, a().shiftMin, a().time], [0, key, 60, at(61).getTime()]);

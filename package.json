@@ -16,7 +16,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mts",
-    "typecheck": "tsc -b --noEmit",
+    "typecheck": "tsc -b",
     "start": "npm run build && electron .",
     "build:helper": "node scripts/build-helper.mts",
     "postinstall": "node scripts/build-helper.mts --optional",

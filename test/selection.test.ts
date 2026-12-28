@@ -1,16 +1,19 @@
 /** Selecting works the same in the overview, in the single photo and in the photo lab: all of them use these rules. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import type { PagePhoto } from '../src/renderer/state.js';
+import type { ScanResult } from '../src/shared/ipc.js';
+import type { PhotoLite } from '../src/shared/types.js';
 
-const tick = { target: { closest: (selector) => selector === '.tick' } };
-const plain = (keys = {}) => ({ target: { closest: () => null }, ...keys });
+const tick = { target: { closest: (selector: string) => selector === '.tick' } } as unknown as MouseEvent;
+const plain = (keys: Partial<MouseEvent> = {}) => ({ target: { closest: () => null }, ...keys }) as unknown as MouseEvent;
 
 test('circle, Cmd-click, Shift-click and clear', async () => {
   const s = await import('../src/renderer/state.js');
-  const photos = ['A', 'B', 'C', 'D', 'E'].map((name, id) => ({ id, name, key: name, versions: [], files: [] }));
-  s.setSource({ photos, marks: { D: { reject: true } }, history: { backup: {}, upload: {} } });
+  const photos = ['A', 'B', 'C', 'D', 'E'].map((name, id) => ({ id, name, key: name, versions: [], files: [] }) as unknown as PagePhoto);
+  s.setSource({ photos, marks: { D: { reject: true } }, history: { backup: {}, upload: {} } } as unknown as ScanResult);
   const names = () => s.selectedPhotos().map((p) => p.name).join('');
-  const click = (name, event) => s.clickSelects(s.state.view, photos.find((p) => p.name === name), event);
+  const click = (name: string, event: MouseEvent) => s.clickSelects(s.state.view, photos.find((p) => p.name === name)!, event);
 
   assert.equal(click('A', plain()), false, 'a click only moves on');
   assert.equal(names(), '');
@@ -39,8 +42,8 @@ test('circle, Cmd-click, Shift-click and clear', async () => {
   assert.equal(names(), '', 'hidden photos are never selected');
   s.clearSelection();
 
-  s.updateVersions({ id: 0, key: 'A', size: 1, files: [], versions: [{ id: 'v1', name: 'A_velvia.HIF' }] });
+  s.updateVersions({ id: 0, key: 'A', size: 1, files: [], versions: [{ id: 'v1', name: 'A_velvia.HIF' }] } as unknown as PhotoLite);
   assert.equal(s.faceOf(photos[0]), 'v1', 'the newest developed picture stands for the photo');
-  s.updateVersions({ id: 1, key: 'other', versions: [{ id: 'v2' }] });
+  s.updateVersions({ id: 1, key: 'other', versions: [{ id: 'v2' }] } as unknown as PhotoLite);
   assert.deepEqual(photos[1].versions, [], 'an answer about an earlier scan changes nothing');
 });

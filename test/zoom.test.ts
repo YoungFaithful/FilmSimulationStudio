@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import type { View } from '../src/renderer/zoom.js';
 
 const load = () => import('../src/renderer/zoom.js');
 const room = { width: 1200, height: 800 };
 const size = { width: 3864, height: 2576 }; // 7728 x 5152 on a screen with two pixels per point
-const near = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < 1e-9, `${message ?? ''} ${actual} is not ${expected}`);
+const near = (actual: number, expected: number, message?: string) => assert.ok(Math.abs(actual - expected) < 1e-9, `${message ?? ''} ${actual} is not ${expected}`);
 /** Where a point of the picture is on the stage, in pixels from its centre. */
-const onStage = (view, x) => (x - view.x) * size.width * view.scale;
+const onStage = (view: View, x: number) => (x - view.x) * size.width * view.scale;
 
 test('the fitting scale follows the tighter side and leaves the margin', async () => {
   const { fitScale } = await load();

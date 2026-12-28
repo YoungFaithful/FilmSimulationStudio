@@ -5,7 +5,7 @@ import { copyFileSync, globSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 const MIN_MACOS = '13.0'; // what Electron itself needs, see build.mac.minimumSystemVersion in package.json
-const HELPERS = [
+const HELPERS: [name: string, sources: string, without: string][] = [
   ['filmsimulationstudio-helper', 'helper.swift', 'previews fall back to the slower `sips`'],
   ['filmsimulationstudio-develop', 'develop/*.swift', 'photos cannot be developed in the camera'],
 ];
@@ -25,7 +25,7 @@ for (const [name, sources, without] of HELPERS) {
   const binary = join(out, name);
   const files = globSync(sources, { cwd: native }).map((file) => join(native, file));
 
-  function compile(arch) {
+  function compile(arch: string) {
     const slice = `${binary}-${arch}`;
     try {
       execFileSync('swiftc', ['-O', '-target', `${arch}-apple-macos${MIN_MACOS}`, ...files, '-o', slice], { stdio: 'inherit' });

@@ -1,28 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as wait } from 'node:timers/promises';
-import { DevelopQueue, CameraError } from '../src/core/develop-queue.js';
+import { DevelopQueue, CameraError, type SessionHandle } from '../src/core/develop-queue.js';
 
 const A = { id: 'A' };
 const B = { id: 'B' };
+interface TestPhoto { id: string }
+interface Info { photo: string }
+interface Handle extends SessionHandle<Info> { end: (error?: CameraError) => void }
 
 /** A camera that notes what happens and complains about anything at the same time. */
-function camera({ failOpen, failClose } = {}) {
-  const log = [];
+function camera({ failOpen, failClose }: { failOpen?: (photo: TestPhoto) => CameraError | false | undefined; failClose?: CameraError } = {}) {
+  const log: string[] = [];
   let active = 0;
   let open = 0;
-  const work = async (name, ms = 5) => {
+  const work = async (name: string, ms = 5) => {
     assert.equal(active++, 0, `${name} while something else runs`);
     log.push(name);
     await wait(ms);
     active--;
   };
-  const queue = new DevelopQueue((photo) => {
+  const queue = new DevelopQueue<TestPhoto, Info, Handle>((photo) => {
     assert.equal(open++, 0, 'two sessions');
-    let end;
+    let end!: Handle['end'];
     let closing = false;
-    let over = null;
-    const ended = new Promise((resolve) => { end = (error) => { open--; over = { error }; resolve(error || null); }; });
+    let over: { error: CameraError | undefined } | null = null;
+    const ended = new Promise<CameraError | null>((resolve) => { end = (error) => { open--; over = { error }; resolve(error || null); }; });
     const error = failOpen?.(photo);
     const ready = work(`open ${photo.id}`).then(() => {
       if (error) end(error);
@@ -38,10 +41,10 @@ function camera({ failOpen, failClose } = {}) {
         await work(`close ${photo.id}`);
         end(failClose);
       }
-      if (over.error) throw over.error;
+      if (over!.error) throw over!.error;
     }
   });
-  const run = (name, error) => async (_handle, info) => {
+  const run = (name: string, error?: CameraError) => async (_handle: Handle, info: Info) => {
     await work(`${name} ${info.photo}`);
     if (error) throw error;
     return name;
@@ -51,7 +54,7 @@ function camera({ failOpen, failClose } = {}) {
 
 test('only the newest preview is developed, never two at once', async () => {
   const { log, queue, run } = camera();
-  const all = [queue.latest('preview', A, run('p1'))];
+  const all: Promise<unknown>[] = [queue.latest('preview', A, run('p1'))];
   await wait(8); // p1 has begun
   for (const name of ['p2', 'p3', 'p4']) all.push(queue.latest('preview', A, run(name)));
   const detail = queue.latest('detail', A, run('d'));
@@ -86,7 +89,7 @@ test('after an unexpected answer nothing more is sent until the camera was resta
   const { log, queue, run } = camera();
   const broken = new CameraError('timeout', 'no answer', true);
   const results = await Promise.allSettled([queue.add(A, run('e1', broken)), queue.add(A, run('e2')), queue.add(B, run('e3')), queue.latest('preview', A, run('p'))]);
-  assert.deepEqual(results.map((r) => r.reason), [broken, broken, broken, broken]);
+  assert.deepEqual(results.map((r) => (r as PromiseRejectedResult).reason), [broken, broken, broken, broken]);
   await assert.rejects(queue.latest('preview', A, run('again')), broken);
   assert.deepEqual(log, ['open A', 'e1 A']);
   queue.reset();
@@ -104,7 +107,7 @@ test('an error that would hit every photo ends the batch, but can be tried again
   const errors = [new CameraError('apps')];
   const { log, queue, run } = camera({ failOpen: () => errors.shift() });
   const results = await Promise.allSettled([queue.add(A, run('e1')), queue.add(B, run('e2'))]);
-  assert.deepEqual(results.map((r) => r.reason?.code), ['apps', 'apps']);
+  assert.deepEqual(results.map((r) => (r as PromiseRejectedResult).reason?.code), ['apps', 'apps']);
   assert.deepEqual(log, ['open A']);
   assert.equal(await queue.add(B, run('e2')), 'e2');
 });
@@ -136,7 +139,7 @@ test('a session that ends badly while a file is still being saved stops the phot
   const broken = new CameraError('lost', 'gone', true);
   const saving = queue.add(A, async (handle) => { handle.end(broken); await wait(5); return 'saved'; });
   const results = await Promise.allSettled([saving, queue.add(B, run('e2')), queue.latest('preview', B, run('p'))]);
-  assert.deepEqual(results.map((r) => r.value ?? r.reason), ['saved', broken, broken]);
+  assert.deepEqual(results.map((r) => (r as PromiseFulfilledResult<unknown>).value ?? (r as PromiseRejectedResult).reason), ['saved', broken, broken]);
   assert.deepEqual(log, ['open A']);
   assert.equal(queue.halted, broken);
 });

@@ -1,38 +1,42 @@
 /** The way from summary over confirmation to deletion, with a real store and fakes for everything Electron provides. */
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { createStore } from '../src/core/store.js';
-import { Session } from '../src/main/session.js';
+import { createStore, type DevelopedRecord, type Store } from '../src/core/store.js';
+import { Session, type SessionDeps } from '../src/main/session.js';
+import type { IpcEvents } from '../src/shared/ipc.js';
+import type { Mark, RunOutcome } from '../src/shared/types.js';
 import { linkFolder, noFolderPermissions, tempDir, writeFile, tree } from './helpers/files.js';
 
 const CARD = ['BAD.HIF', 'BAD.RAF', 'GOOD.HIF', 'GOOD.RAF'];
 const OPTIONS = { backup: true, del: true, keepRejects: true };
 
-async function setup(t, { confirm = true, card = CARD } = {}) {
-  let store = null;
+type Outcome = Extract<RunOutcome, { status: 'done' }>; // anything else fails the assertion on `status`
+
+async function setup(t: TestContext, { confirm = true, card = CARD } = {}) {
+  let store: Store | null = null;
   t.after(() => store?.flush()); // before the folder is removed: the store writes with a delay
   const base = await tempDir(t);
   const root = path.join(base, 'card');
   const userData = path.join(base, 'user-data');
   for (const f of card) await writeFile(path.join(root, f));
   store = createStore(userData);
-  const confirmed = [];
-  const sent = [];
+  const confirmed: string[][] = [];
+  const sent: Parameters<SessionDeps['send']>[] = [];
   const session = new Session({
     store,
     metaReader: { read: async () => ({}), readMany: async (photos) => photos.map(() => ({})), shiftDates: async () => {} },
     previews: { warm: async () => {} },
-    getSettings: () => ({ backupDir: path.join(base, 'backup'), rejectsDir: path.join(base, 'rejects') }),
-    send: (name, payload) => sent.push([name, payload]),
+    getSettings: () => ({ backupDir: path.join(base, 'backup'), rejectsDir: path.join(base, 'rejects') }) as ReturnType<SessionDeps['getSettings']>,
+    send: (...message) => { sent.push(message); },
     confirmDelete: async (plan) => {
       confirmed.push(plan.deletes.map((d) => path.relative(root, d.path)).sort());
       return confirm;
     },
   });
   const { photos } = await session.scan(root);
-  const mark = (name, value) => session.setMarks([{ key: photos.find((p) => p.name === name).key, mark: value }]);
+  const mark = (name: string, value: Mark) => session.setMarks([{ key: photos.find((p) => p.name === name)!.key, mark: value }]);
   const outside = async () => (await tree(base)).filter((f) => /^(backup|rejects)/.test(f));
   return { base, root, userData, store, session, mark, confirmed, outside, sent, photos };
 }
@@ -66,7 +70,7 @@ test('a confirmed run deletes exactly the files of the summary, once', async (t)
   const { root, session, store, mark, confirmed } = await setup(t);
   mark('BAD', { reject: true });
   assert.equal((await session.previewPlan(OPTIONS)).del.files, 2);
-  const { status, result, saveError } = await session.runPlan(OPTIONS);
+  const { status, result, saveError } = await session.runPlan(OPTIONS) as Outcome;
   assert.deepEqual([status, result.failed, result.deleted, saveError], ['done', [], 2, undefined]);
   assert.deepEqual(confirmed, [['BAD.HIF', 'BAD.RAF']]);
   assert.deepEqual(await tree(root), ['GOOD.HIF', 'GOOD.RAF']);
@@ -80,11 +84,11 @@ test('a history that cannot be written deletes nothing, and the result is still 
   await session.previewPlan(OPTIONS);
   await store.flush();
   await fs.chmod(userData, 0o555);
-  const { status, result, saveError } = await session.runPlan(OPTIONS).finally(() => fs.chmod(userData, 0o755));
+  const { status, result, saveError } = await session.runPlan(OPTIONS).finally(() => fs.chmod(userData, 0o755)) as Outcome;
   assert.equal(status, 'done');
   assert.ok(result.failed.length > 0);
   assert.equal(result.deleted, 0);
-  assert.match(saveError, /EACCES/);
+  assert.match(saveError!, /EACCES/);
   assert.deepEqual(await tree(root), CARD);
 });
 
@@ -101,7 +105,7 @@ test('an old reject does not return when a duplicate that changed the key is gon
   mark('BAD', { reject: true });
   const copy = await writeFile(path.join(root, 'copy/BAD.HIF'));
   const { photos } = await session.scan(root);
-  session.setMarks([{ key: photos.find((p) => p.key.endsWith('|BAD.HIF')).key, mark: { keep: true } }]);
+  session.setMarks([{ key: photos.find((p) => p.key.endsWith('|BAD.HIF'))!.key, mark: { keep: true } }]);
   await fs.rm(copy);
   assert.deepEqual((await session.scan(root)).marks, {});
   assert.equal(Object.values(store.getMarks(root)).some((m) => m.reject), false);
@@ -110,23 +114,23 @@ test('an old reject does not return when a duplicate that changed the key is gon
 test('marks and shifts return after a rescan and reach the plan', async (t) => {
   const { root, session, mark } = await setup(t);
   mark('GOOD', { raw: true });
-  const { id, key } = session.source.photos.find((p) => p.name === 'GOOD');
+  const { id, key } = session.source!.photos.find((p) => p.name === 'GOOD')!;
   session.setTimeShift([id], 60);
   const again = await session.scan(root);
   assert.deepEqual([again.root, again.marks], [root, { [key]: { raw: true } }]);
-  assert.equal(again.photos.find((p) => p.key === key).shiftMin, 60);
+  assert.equal(again.photos.find((p) => p.key === key)!.shiftMin, 60);
   assert.equal((await session.previewPlan({ backup: true })).shifted.photos, 1);
 });
 
 test('the same folder opened through a symlink keeps marks and shifts', async (t) => {
   const { base, root, session, mark } = await setup(t);
   mark('GOOD', { raw: true });
-  const { id, key } = session.source.photos.find((p) => p.name === 'GOOD');
+  const { id, key } = session.source!.photos.find((p) => p.name === 'GOOD')!;
   session.setTimeShift([id], 60);
   await linkFolder(root, path.join(base, 'link'));
   const again = await session.scan(path.join(base, 'link'));
   assert.deepEqual([again.root, again.marks], [root, { [key]: { raw: true } }]);
-  assert.equal(again.photos.find((p) => p.key === key).shiftMin, 60);
+  assert.equal(again.photos.find((p) => p.key === key)!.shiftMin, 60);
 });
 
 test('a RAW marked in the whole folder is not deleted when only a subfolder is open', async (t) => {
@@ -140,7 +144,7 @@ test('a RAW marked in the whole folder is not deleted when only a subfolder is o
 test('an older summary that finishes late does not replace the newest one', async (t) => {
   const { root, session, mark } = await setup(t);
   mark('BAD', { reject: true });
-  const finished = [];
+  const finished: string[] = [];
   await Promise.all([
     session.previewPlan(OPTIONS).then(() => finished.push('old')), session.previewPlan({}).then(() => finished.push('new')),
   ]);
@@ -152,28 +156,28 @@ test('an older summary that finishes late does not replace the newest one', asyn
 
 test('a run waits until old rejects are tidied up', async (t) => {
   const { session, outside } = await setup(t);
-  let finish;
-  session.tidied = new Promise((resolve) => { finish = resolve; });
+  let finish!: () => void;
+  session.tidied = new Promise<void>((resolve) => { finish = resolve; });
   await session.previewPlan({ backup: true });
   const run = session.runPlan({ backup: true });
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.deepEqual(await outside(), []);
   finish();
-  assert.equal((await run).result.copied, 2);
+  assert.equal((await run as Outcome).result.copied, 2);
 });
 
 test('a picture developed after the scan belongs to its photo: shown at once, rejected, copied and deleted with it', async (t) => {
   const { root, session, sent, photos, confirmed, outside } = await setup(t, { card: ['DSCF0001.HIF', 'DSCF0001.RAF'] });
-  const [photo] = session.source.photos;
-  const file = await writeFile(path.join(session.source.root, 'DSCF0001_velvia.HIF'), 'developed');
+  const [photo] = session.source!.photos;
+  const file = await writeFile(path.join(session.source!.root, 'DSCF0001_velvia.HIF'), 'developed');
   const { size, mtimeMs } = await fs.lstat(file);
-  const id = session.addDeveloped(photo, { path: file, name: 'DSCF0001_velvia.HIF', ext: 'HIF', kind: 'image', size, mtimeMs, look: 'velvia' }, 'original');
-  const [name, payload] = sent.at(-1);
+  const id = session.addDeveloped(photo, { path: file, name: 'DSCF0001_velvia.HIF', ext: 'HIF', kind: 'image', size, mtimeMs, look: 'velvia' } as DevelopedRecord, 'original');
+  const [name, payload] = sent.at(-1) as [name: string, payload: IpcEvents['versions']];
   assert.deepEqual([name, payload.id, payload.key, payload.versions], ['versions', 0, photos[0].key, [{ id, name: 'DSCF0001_velvia.HIF', look: 'velvia', place: 'original' }]]);
   assert.ok(!JSON.stringify(payload).includes(root), 'the page gets no paths');
   session.setMarks([{ key: photo.key, mark: { reject: true } }]);
   await session.previewPlan({ del: true, keepRejects: false });
-  const { result } = await session.runPlan({ del: true, keepRejects: false });
+  const { result } = await session.runPlan({ del: true, keepRejects: false }) as Outcome;
   assert.deepEqual(confirmed, [['DSCF0001.HIF', 'DSCF0001.RAF', 'DSCF0001_velvia.HIF']]);
   assert.deepEqual([result.deleted, await tree(root)], [3, []]);
   assert.equal((await outside()).filter((f) => f.includes('DSCF0001')).length, 3);
@@ -181,12 +185,12 @@ test('a picture developed after the scan belongs to its photo: shown at once, re
 
 test('a picture developed between summary and confirmation asks for a new summary', async (t) => {
   const { root, session } = await setup(t, { card: ['DSCF0001.HIF', 'DSCF0001.RAF'] });
-  const [photo] = session.source.photos;
+  const [photo] = session.source!.photos;
   session.setMarks([{ key: photo.key, mark: { reject: true } }]);
   await session.previewPlan(OPTIONS);
-  const file = await writeFile(path.join(session.source.root, 'DSCF0001_velvia.HIF'), 'developed');
+  const file = await writeFile(path.join(session.source!.root, 'DSCF0001_velvia.HIF'), 'developed');
   const { size, mtimeMs } = await fs.lstat(file);
-  session.addDeveloped(photo, { path: file, name: 'DSCF0001_velvia.HIF', ext: 'HIF', kind: 'image', size, mtimeMs, look: 'velvia' }, 'original');
+  session.addDeveloped(photo, { path: file, name: 'DSCF0001_velvia.HIF', ext: 'HIF', kind: 'image', size, mtimeMs, look: 'velvia' } as DevelopedRecord, 'original');
   assert.deepEqual(await session.runPlan(OPTIONS), { status: 'changed' });
   assert.equal((await tree(root)).length, 3);
 });
@@ -197,7 +201,7 @@ test('pictures saved on the computer are found again after a rescan, but are nev
   const gone = await writeFile(path.join(base, 'developed/DSCF0001 (2).HIF'), 'developed too');
   for (const file of [kept, gone]) {
     const { size, mtimeMs } = await fs.lstat(file);
-    session.addDeveloped(session.source.photos[0], { path: file, size, mtimeMs, look: 'acros' }, 'folder');
+    session.addDeveloped(session.source!.photos[0], { path: file, size, mtimeMs, look: 'acros' }, 'folder');
   }
   await fs.rm(gone);
   const { photos: [photo] } = await session.scan(root);

@@ -3,13 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createStore } from '../src/core/store.js';
+import type { Mark, Settings } from '../src/shared/types.js';
 import { tempDir, inTimeZone } from './helpers/files.js';
 
 test('everything survives a restart', async (t) => {
   const dir = path.join(await tempDir(t), 'user-data');
   const store = createStore(dir);
   store.setSettings({ backupDir: '/a' });
-  assert.deepEqual(store.setSettings({ gap: 30 }), { backupDir: '/a', gap: 30 });
+  assert.deepEqual(store.setSettings({ gap: 30 } as Partial<Settings>), { backupDir: '/a', gap: 30 });
   store.setMarks('/card', [{ key: 'k1', mark: { reject: true } }, { key: 'k2', mark: { raw: true, edit: true } }]);
   store.addHistory('upload', 'k1', ['A.HIF']);
   store.addHistory('upload', 'k1', ['A.HIF', 'A.RAF']);
@@ -35,8 +36,8 @@ test('cached capture times follow the camera clock after the computer changed it
     inTimeZone(zone, () => {
       const loaded = createStore(dir).getMetaCache();
       assert.deepEqual(Object.keys(loaded), ['a', 'b']);
-      assert.equal(new Date(loaded.a.time).getHours(), 23);
-      assert.equal(new Date(loaded.a.time).getDate(), 25);
+      assert.equal(new Date(loaded.a.time!).getHours(), 23);
+      assert.equal(new Date(loaded.a.time!).getDate(), 25);
     });
   }
 });
@@ -47,7 +48,7 @@ test('shifts: whole minutes, 0 and null clear, survive a restart', async (t) => 
   store.setShifts('/card', [{ key: 'a', minutes: 60 }, { key: 'b', minutes: -90 }, { key: 'c', minutes: 5 }]);
   store.setShifts('/card', [{ key: 'b', minutes: 0 }, { key: 'c', minutes: null }]);
   for (const minutes of [1.5, NaN, '60', undefined]) {
-    assert.throws(() => store.setShifts('/card', [{ key: 'x', minutes: 1 }, { key: 'a', minutes }]), TypeError);
+    assert.throws(() => store.setShifts('/card', [{ key: 'x', minutes: 1 }, { key: 'a', minutes: minutes as number }]), TypeError);
   }
   await store.flush();
   assert.deepEqual(createStore(dir).getShifts('/card'), { a: 60 });
@@ -69,7 +70,7 @@ test('addCopy writes the history and remembers where the copy is', async (t) => 
 
 test('marks: null clears, unknown flags are dropped, keep wins over reject', async (t) => {
   const store = createStore(await tempDir(t));
-  store.setMarks('/card', [{ key: 'a', mark: { reject: true, keep: true } }, { key: 'b', mark: { reject: 'yes', foo: true } }]);
+  store.setMarks('/card', [{ key: 'a', mark: { reject: true, keep: true } }, { key: 'b', mark: { reject: 'yes', foo: true } as unknown as Mark }]);
   assert.deepEqual(store.getMarks('/card'), { a: { keep: true } });
   store.setMarks('/card', [{ key: 'a', mark: null }]);
   assert.deepEqual(store.getMarks('/card'), {});

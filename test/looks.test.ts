@@ -3,12 +3,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createStore } from '../src/core/store.js';
+import type { Look } from '../src/core/look.mjs';
+import type { SavedLook } from '../src/shared/types.js';
 import { tempDir } from './helpers/files.js';
 
 test('looks survive a restart, can be renamed and deleted', async (t) => {
   const dir = await tempDir(t);
   const store = createStore(dir);
-  const a = store.saveLook('  Harbour\n evening ', { film: 'velvia', highlight: 1 });
+  const a = store.saveLook('  Harbour\n evening ', { film: 'velvia', highlight: 1 } as unknown as Look);
   assert.equal(a.name, 'Harbour evening');
   assert.equal(store.saveLook('harbour evening', { film: 'astia' }).name, 'harbour evening 2');
   store.renameLook(a.id, 'Harbour evening');
@@ -35,7 +37,7 @@ test('invalid looks and names are refused', async (t) => {
   const store = createStore(await tempDir(t));
   assert.throws(() => store.saveLook(' ', { film: 'velvia' }));
   assert.throws(() => store.saveLook('A', { film: 'nothing' }));
-  assert.throws(() => store.saveLook('A', { quality: 1 }));
+  assert.throws(() => store.saveLook('A', { quality: 1 } as Look));
   assert.deepEqual(store.getLooks(), []);
   store.saveLook('A', {}).look.film = 'velvia';
   assert.deepEqual(store.getLooks()[0].look, {}, 'callers get copies');
@@ -44,7 +46,7 @@ test('invalid looks and names are refused', async (t) => {
 test('export and import', async (t) => {
   const one = createStore(await tempDir(t));
   one.saveLook('A', { film: 'velvia' });
-  one.saveLook('B', { kelvin: 5000 });
+  one.saveLook('B', { kelvin: 5000 } as unknown as Look);
   const text = one.exportLooks();
   assert.equal(one.importLooks(text), 0, 'nothing twice');
 
@@ -69,12 +71,12 @@ test('looks that cannot be read survive the next save', async (t) => {
   store.saveLook('Other', {});
   await store.flush();
   const saved = JSON.parse(await fs.readFile(file, 'utf8'));
-  assert.deepEqual([saved.looks.map((l) => l.name), saved.unreadable], [['Good', 'Other'], [newer]]);
+  assert.deepEqual([saved.looks.map((l: SavedLook) => l.name), saved.unreadable], [['Good', 'Other'], [newer]]);
 });
 
 test('a look that can be read again gets a free name', async (t) => {
   const dir = await tempDir(t);
-  const same = (id, name, film) => ({ id, name, look: { film } });
+  const same = (id: string, name: string, film: string) => ({ id, name, look: { film } });
   await fs.writeFile(path.join(dir, 'looks.json'), JSON.stringify({ looks: [same('a', 'Same', 'velvia')], unreadable: [same('b', 'same', 'astia')] }));
   assert.deepEqual(createStore(dir).getLooks().map((l) => [l.id, l.name]), [['a', 'Same'], ['b', 'same 2']]);
 });

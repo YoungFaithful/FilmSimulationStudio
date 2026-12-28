@@ -1,30 +1,31 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { buildPlan, hashFile } from '../src/core/plan.js';
+import { buildPlan, hashFile, type Fsp, type Plan, type PlanInput } from '../src/core/plan.js';
 import { scanSource, applyCaptureTimes } from '../src/core/scan.js';
 import { toMeta } from '../src/core/meta.js';
 import { createStore } from '../src/core/store.js';
+import type { Dest, DestFolders, Marks, Mark, PlanOptions } from '../src/shared/types.js';
 import { linkFolder, tempDir, writeFile, tree } from './helpers/files.js';
 
 /** Card with: P1 (HIF+RAF), P2 (HIF+RAF), R1 (RAF only), V1 (video) */
-async function setup(t, files = ['P1.HIF', 'P1.RAF', 'P2.HIF', 'P2.RAF', 'R1.RAF', 'V1.MOV']) {
+async function setup(t: TestContext, files = ['P1.HIF', 'P1.RAF', 'P2.HIF', 'P2.RAF', 'R1.RAF', 'V1.MOV']) {
   const base = await tempDir(t);
   const root = path.join(base, 'card');
   for (const f of files) await writeFile(path.join(root, 'DCIM', f));
-  const settings = Object.fromEntries(['backup', 'upload', 'rejects'].map((d) => [`${d}Dir`, path.join(base, d)]));
+  const settings = Object.fromEntries(['backup', 'upload', 'rejects'].map((d) => [`${d}Dir`, path.join(base, d)])) as unknown as DestFolders;
   const { photos } = await scanSource(root);
-  const plan = async (options, marksByName = {}, extra = {}) => {
-    const marks = {};
+  const plan = async (options: PlanOptions, marksByName: Record<string, Mark> = {}, extra: Partial<PlanInput> = {}) => {
+    const marks: Marks = {};
     for (const p of photos) if (marksByName[p.name]) marks[p.key] = marksByName[p.name];
     return buildPlan({ root, photos, marks, history: {}, settings, options, ...extra });
   };
   return { base, root, settings, photos, plan };
 }
-const sources = (plan, dest) => plan.jobs.filter((j) => j.dest === dest).map((j) => path.basename(j.src)).sort();
-const targets = (plan, dest) => plan.jobs.filter((j) => j.dest === dest).map((j) => path.basename(j.dst)).sort();
-const deleted = (plan) => plan.deletes.map((d) => path.basename(d.path)).sort();
+const sources = (plan: Plan, dest: Dest) => plan.jobs.filter((j) => j.dest === dest).map((j) => path.basename(j.src)).sort();
+const targets = (plan: Plan, dest: Dest) => plan.jobs.filter((j) => j.dest === dest).map((j) => path.basename(j.dst)).sort();
+const deleted = (plan: Plan) => plan.deletes.map((d) => path.basename(d.path)).sort();
 
 test('backup: image of every photo not rejected, RAW only when marked or alone, dated folders', async (t) => {
   const { plan, settings } = await setup(t);
@@ -34,7 +35,7 @@ test('backup: image of every photo not rejected, RAW only when marked or alone, 
   const { files, images, raws, videos, bytes, skipped, freeBytes, dir } = p.summary.backup;
   assert.deepEqual({ files, images, raws, videos, bytes, skipped, dir },
     { files: 4, images: 2, raws: 2, videos: 0, bytes: 24, skipped: 0, dir: settings.backupDir });
-  assert.ok(freeBytes > 0);
+  assert.ok(freeBytes! > 0);
 });
 
 test('the folder date follows the capture time', async (t) => {
@@ -48,7 +49,7 @@ test('a shot at 23:30 camera time belongs to that day, although its file is date
   const { plan, photos } = await setup(t, ['A.HIF', 'B.HIF']);
   // Camera on +01:00, computer on summer time: the file time reads 00:30 of the following day.
   const nextDay = new Date(2026, 6, 26, 0, 30).getTime();
-  for (const p of photos) p.time = p.image.mtimeMs = nextDay;
+  for (const p of photos) p.time = p.image!.mtimeMs = nextDay;
   const options = { backup: true, del: true, keepRejects: true };
   const days = async () => (await plan(options, { B: { reject: true } })).jobs.map((j) => path.basename(path.dirname(j.dst)));
   assert.deepEqual(await days(), ['2026-07-26', '2026-07-26'], 'before metadata is known: file time');
@@ -76,7 +77,7 @@ test('rejected photos are not copied anywhere; keep wins over a contradictory re
 
 test('upload: skips what is in the history, per file', async (t) => {
   const { plan, photos } = await setup(t, ['P1.HIF', 'P1.RAF', 'P2.HIF']);
-  const key = photos.find((p) => p.name === 'P1').key;
+  const key = photos.find((p) => p.name === 'P1')!.key;
   const p = await plan({ upload: true, uploadAsHeic: true }, { P1: { raw: true } }, { history: { upload: { [key]: ['P1.HIF'] } } });
   assert.deepEqual(sources(p, 'upload'), ['P1.RAF', 'P2.HIF']);
   assert.deepEqual(targets(p, 'upload'), ['P1.RAF', 'P2.HEIC']);
@@ -97,7 +98,7 @@ test('uploadAsHeic renames HIF only', async (t) => {
 test('the hand-off to X RAW Studio is gone: old marks and options copy nothing more', async (t) => {
   const { plan, settings } = await setup(t, ['A.HIF', 'A.RAF']);
   const old = { settings: { ...settings, editDir: path.join(settings.backupDir, 'edit') } };
-  const p = await plan({ backup: true, edit: true }, { A: { edit: true } }, old);
+  const p = await plan({ backup: true, edit: true } as PlanOptions, { A: { edit: true } }, old);
   assert.deepEqual([p.blocked, p.jobs.map((j) => [j.dest, j.name])], [[], [['backup', 'A.HIF']]]);
 });
 
@@ -120,7 +121,7 @@ test('delUnmarkedRaw spares marked RAWs, RAWs once flagged for editing and RAW-o
   const { plan } = await setup(t, ['A.HIF', 'A.RAF', 'B.HIF', 'B.RAF', 'C.HIF', 'C.RAF', 'D.HIF', 'D.RAF', 'R.RAF']);
   const p = await plan({ del: true, delUnmarkedRaw: true }, { B: { raw: true }, C: { edit: true }, D: { reject: true } });
   assert.deepEqual(deleted(p), ['A.RAF', 'D.HIF', 'D.RAF']);
-  assert.equal(p.deletes.find((d) => d.path.endsWith('A.RAF')).reason, 'unmarkedRaw');
+  assert.equal(p.deletes.find((d) => d.path.endsWith('A.RAF'))!.reason, 'unmarkedRaw');
 });
 
 test('keepRejects copies every file that will be deleted', async (t) => {
@@ -195,7 +196,7 @@ test('blocks missing folders and folders on the source, also through a symlink',
 
 test('warns when the disk is too small', async (t) => {
   const { plan, photos } = await setup(t, ['A.HIF']);
-  photos[0].image.size = Number.MAX_SAFE_INTEGER;
+  photos[0].image!.size = Number.MAX_SAFE_INTEGER;
   const p = await plan({ backup: true });
   assert.deepEqual(p.summary.warnings, ['notEnoughSpace:backup']);
   assert.deepEqual(p.blocked, []);
@@ -206,7 +207,7 @@ test('planning is deterministic and changes nothing', async (t) => {
   const before = await tree(base);
   const run = () => plan({ backup: true, upload: true, del: true, keepRejects: true }, { P1: { reject: true }, P2: { raw: true } });
   const [a, b] = [await run(), await run()];
-  for (const p of [a, b]) for (const d of ['backup', 'upload', 'rejects']) p.summary[d].freeBytes = 0;
+  for (const p of [a, b]) for (const d of ['backup', 'upload', 'rejects'] as const) p.summary[d].freeBytes = 0;
   assert.deepEqual(a, b);
   assert.deepEqual(await tree(base), before);
   assert.deepEqual((await fs.readdir(base)).sort(), ['card']);
@@ -214,7 +215,7 @@ test('planning is deterministic and changes nothing', async (t) => {
 
 test('delUnmarkedRaw spares a RAW that is marked under another source folder', async (t) => {
   const { base, plan, photos } = await setup(t, ['A.HIF', 'A.RAF', 'B.HIF', 'B.RAF', 'C.HIF', 'C.RAF', 'D.HIF', 'D.RAF']);
-  const key = (name) => photos.find((p) => p.name === name).key;
+  const key = (name: string) => photos.find((p) => p.name === name)!.key;
   const store = createStore(path.join(base, 'user-data'));
   store.setMarks('/other', [
     { key: key('A'), mark: { raw: true } }, { key: `${key('B')}|100_FUJI/B.HIF`, mark: { edit: true } },
@@ -229,8 +230,8 @@ test('a second plan with the same cache reads only files that changed', async (t
   const { plan, settings } = await setup(t, ['A.HIF', 'B.HIF']);
   const copy = await writeFile(path.join(settings.uploadDir, 'A.HIF'));
   await writeFile(path.join(settings.uploadDir, 'B.HIF'));
-  const read = [];
-  const extra = { hashes: new Map(), hash: (file, fsp) => { read.push(file); return hashFile(file, fsp); } };
+  const read: string[] = [];
+  const extra = { hashes: new Map(), hash: (file: string, fsp: Fsp) => { read.push(file); return hashFile(file, fsp); } };
   const skipped = async () => (await plan({ upload: true }, {}, extra)).summary.upload.skipped;
   assert.deepEqual([await skipped(), read.length], [2, 4]);
   assert.deepEqual([await skipped(), read.length], [2, 4]);

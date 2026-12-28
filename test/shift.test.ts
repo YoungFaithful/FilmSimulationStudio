@@ -1,40 +1,41 @@
 /** Capture-time correction from plan to copy, with a fake in place of ExifTool. */
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs/promises';
+import fs, { type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { scanSource, applyCaptureTimes } from '../src/core/scan.js';
-import { buildPlan } from '../src/core/plan.js';
-import { runPlan } from '../src/core/transfer.js';
+import { buildPlan, type Fsp, type Plan } from '../src/core/plan.js';
+import { runPlan, type RunParams } from '../src/core/transfer.js';
 import { assertShifted } from '../src/core/meta.js';
-import { createStore } from '../src/core/store.js';
+import { createStore, type Store } from '../src/core/store.js';
+import type { Dest, DestFolders, Mark, PlanOptions } from '../src/shared/types.js';
 import { tempDir, writeFile, tree } from './helpers/files.js';
 
 const LATE = new Date(2026, 11, 24, 23, 30);
 const CARD = ['A.HIF', 'A.RAF', 'B.HIF'];
 const ALL = { backup: true, upload: true, del: true, keepRejects: true };
 
-async function setup(t, { shifts = { A: 60 }, marks = { A: { raw: true }, B: { reject: true } } } = {}) {
-  let store = null;
+async function setup(t: TestContext, { shifts = { A: 60 }, marks = { A: { raw: true }, B: { reject: true } } }: { shifts?: Record<string, number>; marks?: Record<string, Mark> } = {}) {
+  let store: Store | null = null;
   t.after(() => store?.flush()); // before the folder is removed: the store writes with a delay
   const base = await tempDir(t);
   const root = path.join(base, 'card');
   for (const f of CARD) await writeFile(path.join(root, f), `content of ${f}`, LATE);
-  const settings = Object.fromEntries(['backup', 'upload', 'rejects'].map((d) => [`${d}Dir`, path.join(base, d)]));
+  const settings = Object.fromEntries(['backup', 'upload', 'rejects'].map((d) => [`${d}Dir`, path.join(base, d)])) as unknown as DestFolders;
   store = createStore(path.join(base, 'user-data'));
   const { photos } = await scanSource(root);
-  const keyOf = (name) => photos.find((p) => p.name === name).key;
-  const byKey = (byName) => Object.fromEntries(Object.entries(byName).map(([name, value]) => [keyOf(name), value]));
+  const keyOf = (name: string) => photos.find((p) => p.name === name)!.key;
+  const byKey = (byName: Record<string, Mark>) => Object.fromEntries(Object.entries(byName).map(([name, value]) => [keyOf(name), value]));
   store.setShifts(root, Object.entries(shifts).map(([name, minutes]) => ({ key: keyOf(name), minutes })));
 
-  const plan = (options) => {
+  const plan = (options: PlanOptions) => {
     applyCaptureTimes(photos, {}, store.getShifts(root));
     return buildPlan({
       root, photos, marks: byKey(marks), settings, options,
       history: store.getHistory(), copies: store.getCopies(), shifts: store.getShifts(root),
     });
   };
-  const run = (p, params = {}) => runPlan(p, {
+  const run = (p: Plan, params: Partial<RunParams> = {}) => runPlan(p, {
     root, allowDelete: true, shiftDates: fakeShift, onCopied: (job) => store.addCopy(job), ...params,
   });
   const assertCardUntouched = async () => {
@@ -48,17 +49,17 @@ async function setup(t, { shifts = { A: 60 }, marks = { A: { raw: true }, B: { r
 }
 
 /** Like ExifTool: replaces the file by another one, here of a different size. */
-async function fakeShift(file, minutes) {
+async function fakeShift(file: string, minutes: number) {
   const text = await fs.readFile(file, 'utf8');
   await fs.writeFile(`${file}_exiftool_tmp`, `${text} shifted ${minutes}`, { flag: 'wx' }); // ExifTool also refuses
   await fs.rename(`${file}_exiftool_tmp`, file);
 }
-const outside = async (base) => (await tree(base)).filter((f) => /^(backup|upload|rejects)/.test(f));
+const outside = async (base: string) => (await tree(base)).filter((f) => /^(backup|upload|rejects)/.test(f));
 
 test('plan: a shift across midnight changes the day folder, jobs carry the shift, rejects do not', async (t) => {
   const { plan } = await setup(t, { shifts: { A: 60, B: 60 } });
   const p = await plan(ALL);
-  const dayOf = (dest) => [...new Set(p.jobs.filter((j) => j.dest === dest).map((j) => path.basename(path.dirname(j.dst))))];
+  const dayOf = (dest: Dest) => [...new Set(p.jobs.filter((j) => j.dest === dest).map((j) => path.basename(path.dirname(j.dst))))];
   assert.deepEqual(dayOf('backup'), ['2026-12-25']);
   assert.deepEqual(dayOf('rejects'), ['2026-12-25']);
   for (const job of p.jobs) {
@@ -70,7 +71,7 @@ test('plan: a shift across midnight changes the day folder, jobs carry the shift
 
 test('plan: `shifts` decides, also when the photos were not updated yet', async (t) => {
   const { root, photos, settings, keyOf } = await setup(t);
-  const planWith = async (minutes) => (await buildPlan({ root, photos, settings, options: { backup: true }, shifts: { [keyOf('A')]: minutes } })).jobs.find((j) => j.name === 'A.HIF');
+  const planWith = async (minutes: number) => (await buildPlan({ root, photos, settings, options: { backup: true }, shifts: { [keyOf('A')]: minutes } })).jobs.find((j) => j.name === 'A.HIF')!;
   assert.match((await planWith(60)).dst, /2026-12-25/);
   applyCaptureTimes(photos, {}, { [keyOf('A')]: 60 });
   assert.match((await planWith(60)).dst, /2026-12-25/);
@@ -89,22 +90,22 @@ test('run: copies are corrected, kept rejects and the card are not', async (t) =
   assert.equal(await fs.readFile(path.join(base, 'rejects/2026-12-24/B.HIF'), 'utf8'), 'content of B.HIF');
   assert.equal(await fs.readFile(path.join(root, 'A.HIF'), 'utf8'), 'content of A.HIF');
   assert.equal((await fs.stat(path.join(root, 'A.HIF'))).mtimeMs, LATE.getTime());
-  const { shiftMin, sourceSize, size } = store.getCopies().backup[keyOf('A')]['A.RAF'];
+  const { shiftMin, sourceSize, size } = store.getCopies().backup![keyOf('A')]['A.RAF'];
   assert.deepEqual([shiftMin, sourceSize, size], [60, 16, 27]);
 });
 
 test('run: the shift comes after the comparison with the original', async (t) => {
   const { plan, run, assertCardUntouched } = await setup(t);
   let calls = 0;
-  const open = async (file, flags) => {
+  const open = async (file: string, flags: string) => {
     const handle = await fs.open(file, flags);
     if (flags === 'wx') {
       const write = handle.write.bind(handle);
-      handle.write = (buf, off, len) => write(Buffer.alloc(len, 0x58), 0, len);
+      handle.write = ((buf: Buffer, off: number, len: number) => write(Buffer.alloc(len, 0x58), 0, len)) as FileHandle['write'];
     }
     return handle;
   };
-  const result = await run(await plan(ALL), { io: { open }, shiftDates: async () => { calls += 1; } });
+  const result = await run(await plan(ALL), { io: { open: open as Fsp['open'] }, shiftDates: async () => { calls += 1; } });
   assert.equal(result.failed.length, 5);
   assert.equal(calls, 0);
   await assertCardUntouched();
@@ -112,7 +113,7 @@ test('run: the shift comes after the comparison with the original', async (t) =>
 
 test('run: without shiftDates a plan with shifted jobs fails before anything is copied', async (t) => {
   const { base, plan, run, assertCardUntouched } = await setup(t);
-  const result = await run(await plan(ALL), { shiftDates: undefined });
+  const result = await run(await plan(ALL), { shiftDates: undefined as never });
   assert.deepEqual(result.failed, [{ path: '', error: 'shiftUnavailable' }]);
   assert.deepEqual([result.copied, result.deleted], [0, 0]);
   assert.deepEqual(await outside(base), []);
@@ -121,13 +122,13 @@ test('run: without shiftDates a plan with shifted jobs fails before anything is 
 
 test('run: without shifted jobs shiftDates is not needed', async (t) => {
   const { plan, run } = await setup(t, { shifts: { B: 60 } }); // only the rejected photo is shifted
-  const result = await run(await plan(ALL), { shiftDates: undefined });
+  const result = await run(await plan(ALL), { shiftDates: undefined as never });
   assert.deepEqual([result.failed, result.deleted], [[], 1]);
 });
 
 test('run: a failed shift is a failed job, leaves nothing behind and deletes nothing', async (t) => {
   const { base, plan, run, assertCardUntouched } = await setup(t);
-  const shiftDates = async (file, minutes) => {
+  const shiftDates = async (file: string, minutes: number) => {
     if (!file.includes(path.join('upload', 'A.RAF'))) return fakeShift(file, minutes);
     await fs.writeFile(`${file}_exiftool_tmp`, 'half');
     throw new Error('ExifTool failed');
@@ -188,7 +189,7 @@ test('a recorded copy of an original of another size does not count', async (t) 
   const { root, photos, plan, run, store, settings, keyOf } = await setup(t);
   await run(await plan({ backup: true }));
   const copies = store.getCopies();
-  copies.backup[keyOf('A')]['A.RAF'].sourceSize += 1;
+  copies.backup![keyOf('A')]['A.RAF'].sourceSize += 1;
   const p = await buildPlan({
     root, photos, settings, copies, shifts: store.getShifts(root), marks: { [keyOf('A')]: { raw: true } }, options: { backup: true },
   });
@@ -196,7 +197,7 @@ test('a recorded copy of an original of another size does not count', async (t) 
 });
 
 test('the check after a correction accepts only the exact shift and unchanged picture data', () => {
-  const state = (dates, hash = 'h') => ({ dates: new Map(Object.entries(dates)), hash });
+  const state = (dates: Record<string, number>, hash: string | null = 'h') => ({ dates: new Map(Object.entries(dates)), hash });
   const before = state({ a: 0, b: 1000 });
   assertShifted(before, state({ a: 3_600_000, b: 3_601_000 }), 60);
   assert.throws(() => assertShifted(before, state({ a: 3_600_000, b: 1000 }), 60), /could not be corrected/);

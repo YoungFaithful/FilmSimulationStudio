@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { readdirSync, readFileSync } from 'node:fs';
 import { stringsFor } from '../src/main/strings.js';
+import type { SettingKey } from '../src/core/look.mjs';
+import type { CommandName } from '../src/shared/ipc.js';
+import type { Recipe } from '../src/shared/types.js';
 
 /** Some tests read the sources themselves; this file runs in out/test. */
 const SOURCES = path.join(__dirname, '../../src');
-const shape = (value) => (value && typeof value === 'object' && !Array.isArray(value)
-  ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, shape(value[key])])) : Array.isArray(value) ? value.length : typeof value);
+const shape = (value: unknown): unknown => (value && typeof value === 'object' && !Array.isArray(value)
+  ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, shape((value as Record<string, unknown>)[key])])) : Array.isArray(value) ? value.length : typeof value);
 
 test('German and English have the same texts', async () => {
   for (const [file, { de, en }] of Object.entries({
@@ -20,8 +23,9 @@ test('German and English have the same texts', async () => {
 test('every text the page asks for exists, and every command has a name in the menu', async () => {
   const dir = path.join(SOURCES, 'renderer');
   const files = readdirSync(dir).filter((f) => f.endsWith('.ts'));
-  const source = (f) => readFileSync(path.join(dir, f), 'utf8');
-  const { t, setLocale } = await import('../src/renderer/i18n.js');
+  const source = (f: string) => readFileSync(path.join(dir, f), 'utf8');
+  const { t: typed, setLocale } = await import('../src/renderer/i18n.js');
+  const t = typed as (key: string, ...args: unknown[]) => unknown; // the keys come from the sources here
   for (const locale of ['de-DE', 'en-US']) {
     setLocaleQuietly(setLocale, locale);
     for (const file of files) {
@@ -36,27 +40,27 @@ test('every text the page asks for exists, and every command has a name in the m
   const defined = files.map(source).join('\n');
   for (const name of names) {
     assert.match(defined, new RegExp(`^    ${name}: (\\{|walk|zoomBy)`, 'm'), `command ${name} does nothing`);
-    for (const locale of ['de', 'en']) assert.ok(stringsFor(locale).commands[name], `${locale}: ${name}`);
+    for (const locale of ['de', 'en']) assert.ok(stringsFor(locale).commands[name as CommandName], `${locale}: ${name}`);
   }
 });
 
 /** setLocale() also notes the language in the page, which does not exist here. */
-function setLocaleQuietly(setLocale, locale) {
-  globalThis.document = { documentElement: {} };
+function setLocaleQuietly(setLocale: (tag: string) => void, locale: string) {
+  globalThis.document = { documentElement: {} } as Document;
   setLocale(locale);
-  delete globalThis.document;
+  delete (globalThis as Partial<typeof globalThis>).document;
 }
 
 test('every setting, option, tag and stop code has a text', async () => {
   const { de } = await import('../src/renderer/i18n-develop.js');
   const { SETTINGS, valuesOf } = await import('../src/core/look.mjs');
-  for (const key of Object.keys(SETTINGS)) {
+  for (const key of Object.keys(SETTINGS) as SettingKey[]) {
     assert.ok(de.settings[key], `setting ${key}`);
     if (key === 'film' || key === 'wb-shift') continue;
     for (const value of valuesOf(key)) assert.ok(Number.isFinite(Number(value)) || de.options[value], `option ${value} of ${key}`);
   }
   const recipes = JSON.parse(readFileSync(path.join(SOURCES, 'core/recipe-library.json'), 'utf8'));
-  for (const tag of (recipes.recipes || recipes).flatMap((r) => r.tags)) assert.ok(de.tags[tag], `tag ${tag}`);
-  for (const code of ['apps', 'busy', 'noCamera', 'severalCameras', 'open', 'model', 'firmware', 'mode', 'raf', 'photo', 'disk', 'space', 'folder', 'refused', 'lost', 'helper', 'platform', 'screenshot'])
+  for (const tag of ((recipes.recipes || recipes) as Recipe[]).flatMap((r) => r.tags)) assert.ok(de.tags[tag], `tag ${tag}`);
+  for (const code of ['apps', 'busy', 'noCamera', 'severalCameras', 'open', 'model', 'firmware', 'mode', 'raf', 'photo', 'disk', 'space', 'folder', 'refused', 'lost', 'helper', 'platform', 'screenshot'] as const)
     assert.ok(de.problems[code], `problem ${code}`);
 });

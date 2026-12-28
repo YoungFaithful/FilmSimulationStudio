@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -6,7 +6,7 @@ import { carryOverStores, OLD_APP_NAME } from '../src/core/legacy.js';
 import { createStore } from '../src/core/store.js';
 import { tempDir, tree, writeFile } from './helpers/files.js';
 
-async function setup(t) {
+async function setup(t: TestContext) {
   const base = await tempDir(t);
   const [oldFolder, userData] = [path.join(base, OLD_APP_NAME), path.join(base, 'FilmSimulationStudio')];
   const old = createStore(oldFolder);
@@ -32,7 +32,7 @@ test('the stores of version 0.1.0 are carried over once, without caches and with
   assert.deepEqual(store.getSettings(), { backupDir: '/old/Backup' });
   assert.deepEqual([store.getMarks('/card'), store.getShifts('/card')], [{ a: { reject: true } }, { a: 60 }]);
   assert.deepEqual(store.getHistory().backup, { a: ['A.HIF'] });
-  assert.equal(store.getCopies().backup.a['A.HIF'].dst, '/old/Backup/A.HIF');
+  assert.equal(store.getCopies().backup!.a['A.HIF'].dst, '/old/Backup/A.HIF');
 
   store.setSettings({ backupDir: '/new' });
   await store.flush();
