@@ -305,4 +305,4 @@ async function unlessMissing(promise) {
   }
 }
 
-module.exports = { buildPlan, isInside, dayName, hashFile, unlessMissing, DESTS };
+module.exports = { buildPlan, isInside, dayName, hashFile, nearestExisting, unlessMissing, DESTS };

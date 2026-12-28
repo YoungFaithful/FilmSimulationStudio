@@ -1,12 +1,12 @@
 // The "Develop" view: the camera develops the RAW file, the page only shows and asks. Every change leads to a small
 // picture first and to a full-size one for the 100 % window once the preview has settled.
-import { change, fitLook, heifProblem, styleOf } from '../core/look.mjs';
+import { change, fitLook, HEIF_NEEDS, heifProblem, styleOf } from '../core/look.mjs';
 import { createPanel, panelGroup } from './develop-panel.js';
-import { h, icon } from './dom.js';
+import { h, icon, onDrag, openDialog } from './dom.js';
 import { canister } from './films.js';
 import { changeFolder, shortPath } from './finish.js';
-import { exposureLine } from './format.js';
-import { getLocale, t } from './i18n.js';
+import { exposureLine, trimmed } from './format.js';
+import { t } from './i18n.js';
 import { lookSheet, settingName } from './look-text.js';
 import { askName } from './prompt.js';
 import { clearSelection, emit, imageUrl, on, setCurrent, setMode, state } from './state.js';
@@ -16,9 +16,14 @@ const OPEN_DELAY_MS = 400; // browsing through the filmstrip must not upload eve
 const CHANGE_DELAY_MS = 180;
 const DETAIL_DELAY_MS = 450;
 const SHOT_WIDTH = 126;
+/** Texts for the state of the camera and for what is being developed. */
+const STEP_TEXT = {
+  searching: 'camSearching', uploading: 'camUploading', ready: 'camReady', halted: 'camHalted', preview: 'working', detail: 'workingDetail',
+};
+/** Why there is no HEIF, and the button that changes it. */
+const HEIF_TEXT = { clarity: ['heifClarity', 'clarityZero'], 'colour-space': ['heifSpace', 'useSrgb'] };
 
 const root = document.getElementById('develop');
-const shots = new Map(); // photo id -> what is known and wanted, see shotOf()
 let toast = () => {};
 let photo = null;
 let camera = { state: 'idle' };
@@ -34,7 +39,6 @@ let panel = null;
 
 const pill = h('div.camera-pill');
 const title = h('div.loupe-title');
-const beforeButton = h('button.before-button');
 const frame = h('div.dev-photo');
 const marker = h('i.detail-marker', { hidden: true });
 const notice = h('div.dev-notice', { hidden: true });
@@ -43,52 +47,40 @@ const beforeLabel = h('div.before-label', { hidden: true });
 const stage = h('div.dev-stage', null, frame, bar, beforeLabel, notice);
 const statusLeft = h('span');
 const statusRight = h('span.dim');
-const strip = h('div.dev-strip');
 const track = h('div.dev-track');
-const detail = h('div.detail');
+const strip = h('div.dev-strip', { onscroll: drawStrip }, track);
 const detailPill = h('span.detail-pill');
+const detail = h('div.detail', null, detailPill);
 const looksBox = h('div.look-chips');
 const notesBox = h('div.look-notes', { hidden: true });
-const resetButton = h('button');
 const conflict = h('div.conflict', { hidden: true });
 const formatBox = h('div.segments');
 const folderLine = h('div.folder-line');
-const developButton = h('button.primary');
-const applyButton = h('button');
-const applyHint = h('p.note.apply-hint');
+const developButton = h('button.primary', { onclick: developCurrent });
+const applyButton = h('button', { onclick: openBatch });
+let beforeButton, resetButton, applyHint; // have texts, and the language is not known while this file loads
 
-/** @returns {{ asShot: object | null, edits: object, wish: object | null, notes: object[], format?: string, preview?: object, detail?: object, before?: object, done?: boolean, failed?: boolean }} */
-function shotOf(p) {
-  if (!shots.has(p.id)) shots.set(p.id, { asShot: null, edits: {}, wish: null, notes: [] });
-  return shots.get(p.id);
-}
+/** @returns {{ asShot: object | null, edits: object, wish: object | null, notes: object[], format?: string, preview?: object, detail?: object, before?: object, done?: boolean, failed?: boolean }} what is known and wanted; a new scan brings new photos */
+const shotOf = (p) => (p.shot ??= { asShot: null, edits: {}, wish: null, notes: [] });
 const current = () => (photo ? shotOf(photo) : null);
 const rawPhotos = () => state.view.filter((p) => p.raw);
 const selected = () => rawPhotos().filter((p) => state.selection.has(p.id));
-const formatOf = (shot) => shot.format || state.settings.developFormat;
-const pictureUrl = (picture) => `ft://develop/${picture.token}`;
-const isUsable = () => state.env.platform === 'darwin' && state.settings.developAccepted;
+const formatOf = (shot) => shot?.format || state.settings.developFormat;
+const picture = (src, props) => h('img', { alt: '', draggable: false, src, ...props });
+const isMac = () => state.env.platform === 'darwin';
+const isUsable = () => isMac() && state.settings.developAccepted;
 
 // ---- Start and end -----------------------------------------------------------------------------------------------
 
 export function initDevelop(options) {
   toast = options.toast;
   panel = createPanel(setValue);
-  // Texts that depend on the language, which is not known while this file loads.
-  beforeButton.textContent = t('before');
-  beforeButton.title = t('beforeHint');
-  resetButton.textContent = t('resetAll');
-  resetButton.title = t('resetAllHint');
-  applyHint.textContent = t('applyHint');
-  const hold = (value) => () => showBefore(value);
-  beforeButton.addEventListener('pointerdown', hold(true));
-  for (const type of ['pointerup', 'pointerleave', 'pointercancel']) beforeButton.addEventListener(type, hold(false));
-  resetButton.addEventListener('click', () => replaceLook({}));
-  developButton.addEventListener('click', developCurrent);
-  applyButton.addEventListener('click', openBatch);
-  detail.append(detailPill);
-  strip.append(track);
-  strip.addEventListener('scroll', drawStrip);
+  const release = () => showBefore(false);
+  beforeButton = h('button.before-button', {
+    title: t('beforeHint'), onpointerdown: () => showBefore(true), onpointerup: release, onpointerleave: release, onpointercancel: release,
+  }, t('before'));
+  resetButton = h('button', { title: t('resetAllHint'), onclick: () => replaceLook({}) }, t('resetAll'));
+  applyHint = h('p.note.apply-hint', null, t('applyHint'));
   strip.addEventListener('wheel', (event) => { if (!event.deltaX) strip.scrollLeft += event.deltaY; }, { passive: true });
 
   root.append(
@@ -110,41 +102,51 @@ export function initDevelop(options) {
             folderLine)),
         h('footer.dev-actions', null, conflict, developButton, applyButton, applyHint))));
 
-  frame.addEventListener('pointerdown', onStagePointer);
-  detail.addEventListener('pointerdown', onDetailPointer);
-  new ResizeObserver(() => { if (state.mode === 'develop') layout(); }).observe(stage);
-  on('mode', (mode) => {
-    if (mode === 'develop') enter();
-    else leave(mode);
+  onDrag(frame, (press) => {
+    const move = (event) => {
+      const box = frame.getBoundingClientRect();
+      moveSpot((event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height);
+    };
+    move(press);
+    return move;
   });
-  on('photos', () => { shots.clear(); photo = null; });
-  on('current', () => { if (state.mode === 'develop') show(); });
-  on('selection', () => { if (state.mode === 'develop') { drawStrip(); drawActions(); } });
-  on('meta', () => { if (state.mode === 'develop') { drawTitle(); drawStrip(); } });
+  onDrag(detail, (press) => {
+    const { offsetWidth: width, offsetHeight: height } = imageIn(detail) || {};
+    const { x, y } = spot;
+    return (event) => { if (width && height) moveSpot(x - (event.clientX - press.clientX) / width, y - (event.clientY - press.clientY) / height); };
+  });
+  const active = (...draw) => () => { if (state.mode === 'develop') draw.forEach((fn) => fn()); };
+  new ResizeObserver(active(layout)).observe(stage);
+  on('mode', (mode) => (mode === 'develop' ? enter() : leave(mode)));
+  on('photos', () => { photo = null; });
+  on('current', show);
+  on('selection', active(drawStrip, drawActions));
+  on('meta', active(drawTitle, drawStrip));
   ft.on('develop', (event) => {
     camera = event;
     if (event.error?.powerCycle && !problem) setProblem(event.error);
-    if (state.mode === 'develop') drawCamera();
+    active(drawCamera)();
   });
+  // While a batch runs its dialog stays. Refusing 'cancel' alone is not enough: Chromium lets a page do that only once.
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && exporting && document.querySelector('dialog.batch')) event.preventDefault();
+  }, true);
 }
 
 async function enter() {
   looks = (await ft.getLibrary()).looks;
   if (state.mode !== 'develop') return;
-  if (state.env.platform === 'darwin' && !state.settings.developAccepted && !(await askConsent())) return setMode('grid');
+  if (isMac() && !state.settings.developAccepted && !(await askConsent())) return setMode('grid');
   const photos = rawPhotos();
   if (!photos.includes(state.current)) {
     const index = state.view.indexOf(state.current);
-    const next = state.view.slice(Math.max(index, 0)).find((p) => p.raw) || photos.at(-1);
-    if (next) setCurrent(next); // calls show()
+    setCurrent(state.view.slice(Math.max(index, 0)).find((p) => p.raw) || photos.at(-1)); // calls show()
   }
   show();
 }
 
 function leave(mode) {
-  clearTimeout(timer);
-  request++;
-  working = null;
+  forgetRequest();
   showBefore(false);
   // The library is a side trip; everywhere else the camera is free for other programs.
   if (mode === 'library') return;
@@ -152,26 +154,20 @@ function leave(mode) {
   problem = null;
   frame.replaceChildren();
   detail.replaceChildren(detailPill);
-  if (state.env.platform === 'darwin') ft.developClose();
+  if (isMac()) ft.developClose();
 }
 
-function askConsent() {
-  return new Promise((resolve) => {
-    let accepted = false;
-    const dialog = h('dialog.sheet.consent', { onclose: () => { dialog.remove(); resolve(accepted); } },
-      h('header', null, h('h2', null, t('noticeTitle')), h('p.dim', null, t('noticeLead'))),
-      h('div.sheet-body', null, h('ul', null, t('noticePoints').map((point) => h('li', null, point)))),
-      h('footer', null, h('button', { onclick: () => dialog.close() }, t('cancel')),
-        h('button.primary', {
-          onclick: async () => {
-            Object.assign(state.settings, await ft.setSettings({ developAccepted: true }));
-            accepted = true;
-            dialog.close();
-          },
-        }, t('noticeAccept'))));
-    document.body.append(dialog);
-    dialog.showModal();
-  });
+async function askConsent() {
+  const accept = async () => {
+    Object.assign(state.settings, await ft.setSettings({ developAccepted: true }));
+    dialog.close();
+  };
+  const dialog = h('dialog.sheet.consent', null,
+    h('header', null, h('h2', null, t('noticeTitle')), h('p.dim', null, t('noticeLead'))),
+    h('div.sheet-body', null, h('ul', null, t('noticePoints').map((point) => h('li', null, point)))),
+    h('footer', null, h('button', { onclick: () => dialog.close() }, t('cancel')), h('button.primary', { onclick: accept }, t('noticeAccept'))));
+  await openDialog(dialog);
+  return state.settings.developAccepted;
 }
 
 // ---- Photo and camera --------------------------------------------------------------------------------------------
@@ -182,21 +178,25 @@ function show() {
   const isNew = next !== photo;
   photo = next;
   if (isNew) {
-    clearTimeout(timer);
-    request++;
-    working = null;
+    forgetRequest();
     if (!problem?.powerCycle) problem = null;
     spot = { x: 0.5, y: 0.5 };
     scrollToCurrent();
   }
   drawAll();
   if (isNew && isUsable()) drawPicture();
-  if (!photo || !isUsable() || problem) return;
   ask(isNew ? OPEN_DELAY_MS : 0);
+}
+
+function forgetRequest() {
+  clearTimeout(timer);
+  working = null;
+  return ++request;
 }
 
 /** Asks the camera for whatever the current photo needs. Only the newest request counts. */
 function ask(delay) {
+  if (!photo || !isUsable() || problem) return;
   clearTimeout(timer);
   const own = ++request;
   timer = setTimeout(() => work(own), delay);
@@ -205,55 +205,44 @@ function ask(delay) {
 async function work(own) {
   const { id } = photo;
   const shot = current();
-  const isOld = () => own !== request;
-  const finished = (result) => {
-    if (isOld()) return true;
-    if (result.superseded) {
-      setWorking(null);
-      return true;
-    }
-    if (!result.error) return false;
+  /** The answer of the camera, or null when there is nothing to go on with. */
+  const answer = async (step, call) => {
+    working = step;
+    drawStatus();
+    const result = await call;
+    if (own !== request) return null;
     working = null;
-    setProblem(result.error);
-    return true;
+    if (!result.error && !result.superseded) return result;
+    if (result.error) setProblem(result.error);
+    else drawStatus();
+    return null;
   };
-  setWorking('preview');
-  const opened = await ft.developOpen(id);
-  if (finished(opened)) return;
+  const opened = await answer('preview', ft.developOpen(id));
+  if (!opened) return;
   shot.asShot = opened.asShot;
   if (shot.wish) takeWish(shot);
   drawPanel();
 
   const { edits } = shot;
-  const preview = await ft.developRender(id, 'preview', edits);
-  if (finished(preview)) return;
-  shot.preview = preview;
-  shot.detail = null;
-  if (!Object.keys(edits).length) shot.before = preview;
-  setWorking(null);
-  await drawPicture();
-  if (isOld()) return;
-  await new Promise((resolve) => setTimeout(resolve, DETAIL_DELAY_MS));
-  if (isOld()) return;
-
-  setWorking('detail');
-  const full = await ft.developRender(id, 'detail', edits);
-  if (finished(full)) return;
-  shot.detail = full;
-  setWorking(null);
-  drawDetail();
-}
-
-function setWorking(value) {
-  working = value;
+  const preview = await answer('preview', ft.developRender(id, 'preview', edits));
+  if (!preview) return;
+  Object.assign(shot, { preview, detail: null }, !Object.keys(edits).length && { before: preview });
   drawStatus();
+  await drawPicture();
+  if (own !== request) return;
+  await new Promise((resolve) => setTimeout(resolve, DETAIL_DELAY_MS));
+  if (own !== request) return;
+
+  const full = await answer('detail', ft.developRender(id, 'detail', edits));
+  if (!full) return;
+  shot.detail = full;
+  drawStatus();
+  drawDetail();
 }
 
 function setProblem(error) {
   problem = error;
-  request++;
-  clearTimeout(timer);
-  working = null;
+  forgetRequest();
   if (state.mode === 'develop') drawAll();
 }
 
@@ -261,7 +250,7 @@ async function retry() {
   if (problem?.powerCycle) await ft.developReset();
   problem = null;
   drawAll();
-  if (photo) ask(0);
+  ask(0);
 }
 
 // ---- Looks -------------------------------------------------------------------------------------------------------
@@ -271,17 +260,16 @@ function setValue(key, value) {
   if (!shot?.asShot) return;
   if (key === 'wb' && value === 'kelvin') [key, value] = ['kelvin', shot.edits.kelvin || '5000'];
   const next = change(shot.edits, shot.asShot, key, value);
-  if (JSON.stringify(next) === JSON.stringify(shot.edits)) return;
-  replaceLook(next);
+  if (JSON.stringify(next) !== JSON.stringify(shot.edits)) replaceLook(next);
 }
 
-function replaceLook(edits, notes = []) {
+function replaceLook(edits) {
   const shot = current();
   if (!shot) return;
-  Object.assign(shot, { edits, notes, wish: null, done: false, failed: false });
+  Object.assign(shot, { edits, notes: [], wish: null, done: false, failed: false });
   drawPanel();
   drawStrip();
-  if (isUsable() && !problem) ask(CHANGE_DELAY_MS);
+  ask(CHANGE_DELAY_MS);
 }
 
 function takeWish(shot) {
@@ -295,14 +283,13 @@ export function applyLook(look, name) {
   if (!state.current?.raw) return;
   const shot = shotOf(state.current);
   const push = shot.edits['push-pull'];
-  shot.wish = { ...(push && { 'push-pull': push }), ...look };
-  Object.assign(shot, { done: false, failed: false, preview: null, detail: null });
+  Object.assign(shot, { wish: { ...(push && { 'push-pull': push }), ...look }, done: false, failed: false, preview: null, detail: null });
   if (shot.asShot) takeWish(shot);
   toast(t('applied', name));
   if (state.mode !== 'develop') return setMode('develop');
   drawPanel();
   drawStrip();
-  if (isUsable() && !problem) ask(0);
+  ask(0);
 }
 
 async function saveCurrentLook() {
@@ -322,31 +309,44 @@ async function saveCurrentLook() {
 
 // ---- Output ------------------------------------------------------------------------------------------------------
 
-const conflictOf = (shot) => (shot.asShot && formatOf(shot) === 'heif' ? heifProblem(shot.edits, shot.asShot) : null);
+const conflictOf = (shot) => (shot?.asShot && formatOf(shot) === 'heif' ? heifProblem(shot.edits, shot.asShot) : null);
+
+/** Why it cannot become a HEIF, and both ways out. */
+const conflictContent = (key, jpegLabel, useJpeg, set) => [
+  icon('warn'), h('p', null, t(HEIF_TEXT[key][0])), h('button', { onclick: useJpeg }, t(jpegLabel)),
+  h('button', { onclick: () => set(key, HEIF_NEEDS[key]) }, t(HEIF_TEXT[key][1])),
+];
+
+const folderContent = (changed) => [
+  h('span.path', { title: state.settings.developDir }, shortPath(state.settings.developDir)),
+  h('button.link', { onclick: async () => { if (await changeFolder('developDir')) changed(); } }, t('change')),
+];
+
+const tagWarning = (warnings) => warnings.length > 0 && t('tagWarning', [...new Set(warnings)].map(settingName).join(', '));
+const noteLines = (notes) => [...new Set(notes.map((note) => t('noteTexts')[note.reason](note)))];
+
+async function exportPhotos(photos, look, format) {
+  exporting = true;
+  const failed = (error) => ({ done: [], failed: [], error: { code: 'unknown', reason: error.message } });
+  const result = await ft.developExport(photos.map((p) => p.id), look, format).catch(failed);
+  exporting = false;
+  return result;
+}
 
 async function developCurrent() {
   const shot = current();
   if (!shot?.asShot || exporting || conflictOf(shot)) return;
-  const own = photo;
-  exporting = true;
+  const running = exportPhotos([photo], shot.edits, formatOf(shot));
   drawActions();
-  const result = await ft.developExport([own.id], shot.edits, formatOf(shot)).catch((error) => ({ done: [], failed: [], error: { code: 'unknown', reason: error.message } }));
-  exporting = false;
+  const result = await running;
   const [done] = result.done;
   const error = result.error || result.failed[0]?.error;
-  shot.done = Boolean(done);
-  shot.failed = Boolean(error);
-  if (done) toast([t('developed', done.file.split('/').pop()), ...warningsOf(result)].join('. '), 'keep', done.warnings.length ? 6000 : undefined);
+  Object.assign(shot, { done: Boolean(done), failed: Boolean(error) });
+  if (done) toast([t('developed', done.file.split('/').pop()), tagWarning(done.warnings)].filter(Boolean).join('. '), 'keep', done.warnings.length ? 6000 : undefined);
   else if (error?.powerCycle) setProblem(error);
-  else if (error) toast(`${t('developFailed')}: ${problemTextOf(error)}`, 'reject', 6000);
-  else toast(t('developFailed'), 'reject', 6000);
+  else toast([t('developFailed'), error && problemTextOf(error)].filter(Boolean).join(': '), 'reject', 6000);
   drawActions();
   drawStrip();
-}
-
-function warningsOf(result) {
-  const names = [...new Set(result.done.flatMap((d) => d.warnings))].map(settingName);
-  return names.length ? [t('tagWarning', names.join(', '))] : [];
 }
 
 function openBatch() {
@@ -355,33 +355,27 @@ function openBatch() {
   if (!shot?.asShot || photos.length < 2 || exporting) return;
   let style = styleOf(shot.edits, shot.asShot);
   let format = state.settings.developFormat;
-  let running = false;
-  const dialog = h('dialog.sheet.batch');
-  dialog.addEventListener('cancel', (event) => { if (running) event.preventDefault(); });
-  const holdEscape = (event) => { if (running && event.key === 'Escape') event.preventDefault(); };
-  document.addEventListener('keydown', holdEscape, true);
-  dialog.addEventListener('close', () => { document.removeEventListener('keydown', holdEscape, true); dialog.remove(); drawAll(); });
+  const dialog = h('dialog.sheet.batch', { oncancel: (event) => { if (exporting) event.preventDefault(); } });
+  const fill = (heading, lead, body, ...buttons) =>
+    dialog.replaceChildren(h('header', null, h('h2', null, heading), lead && h('p.dim', null, lead)), body, h('footer', null, buttons));
+  const line = (...content) => h('p.result-line.dim', null, content);
 
   const summary = () => {
-    const blocked = format === 'heif' && heifProblem(style, { look: { clarity: '0', 'colour-space': 'srgb' } });
-    dialog.replaceChildren(
-      h('header', null, h('h2', null, t('batchTitle', photos.length)), h('p.dim', null, t('batchLead'))),
-      h('div.sheet-body', null,
-        h('div.batch-look', null, canister(style.film || null), lookSheet(style)),
-        h('div.batch-line', null, h('span.dim', null, t('format')), formatName(format)),
-        h('div.batch-line', null, h('span.dim', null, t('target')), h('span.path', { title: state.settings.developDir }, shortPath(state.settings.developDir)),
-          h('button.link', { onclick: async () => { if (await changeFolder('developDir')) summary(); } }, t('change'))),
-        blocked && h('div.conflict', null, icon('warn'), h('p', null, t(blocked === 'clarity' ? 'heifClarity' : 'heifSpace')),
-          h('button', { onclick: () => { format = 'jpeg'; summary(); } }, t('allAsJpeg')),
-          h('button', { onclick: () => { style = { ...style, ...(blocked === 'clarity' ? { clarity: '0' } : { 'colour-space': 'srgb' }) }; summary(); } }, t(blocked === 'clarity' ? 'clarityZero' : 'useSrgb')))),
-      h('footer', null, h('button', { onclick: () => dialog.close() }, t('cancel')),
-        h('button.primary', { disabled: Boolean(blocked), onclick: start }, t('batchStart'))));
+    const blocked = format === 'heif' && heifProblem(style, { look: HEIF_NEEDS });
+    fill(t('batchTitle', photos.length), t('batchLead'), h('div.sheet-body', null,
+      h('div.batch-look', null, canister(style.film || null), lookSheet(style)),
+      h('div.batch-line', null, h('span.dim', null, t('format')), format === 'heif' ? 'HEIF (.HIF)' : 'JPEG (.JPG)'),
+      h('div.batch-line', null, h('span.dim', null, t('target')), folderContent(summary)),
+      blocked && h('div.conflict', null, conflictContent(blocked, 'allAsJpeg', () => { format = 'jpeg'; summary(); }, (key, value) => {
+        style = { ...style, [key]: value };
+        summary();
+      }))),
+    h('button', { onclick: () => dialog.close() }, t('cancel')), h('button.primary', { disabled: Boolean(blocked), onclick: start }, t('batchStart')));
   };
 
   const start = async () => {
-    running = exporting = true;
     const progress = h('progress', { max: photos.length, value: 0 });
-    const line = h('p', null, t('progress', 0, photos.length));
+    const count = h('p', null, t('progress', 0, photos.length));
     const file = h('p.file', null, photos[0].name);
     const stop = h('button', {
       onclick: () => {
@@ -390,92 +384,70 @@ function openBatch() {
         ft.developCancel();
       },
     }, t('cancel'));
-    dialog.replaceChildren(h('header', null, h('h2', null, t('batchRunning')), h('p.dim', null, t('batchNote'))),
-      h('div.sheet-body.running', null, progress, line, file), h('footer', null, stop));
+    fill(t('batchRunning'), t('batchNote'), h('div.sheet-body.running', null, progress, count, file), stop);
     const off = ft.on('developProgress', (event) => {
       const p = state.byId.get(event.id);
       progress.value = event.done;
-      line.textContent = t('progress', event.done, event.total);
-      if (event.state === 'running' && !stop.disabled) file.textContent = p?.name || '';
-      if (p && event.state !== 'running') Object.assign(shotOf(p), { done: event.state === 'done', failed: event.state === 'failed' });
+      count.textContent = t('progress', event.done, event.total);
+      if (event.state !== 'running') Object.assign(shotOf(p), { done: event.state === 'done', failed: event.state === 'failed' });
+      else if (!stop.disabled) file.textContent = p.name;
       drawStrip();
     });
-    const ids = photos.map((p) => p.id);
-    const result = await ft.developExport(ids, style, format).catch((error) => ({ done: [], failed: [], error: { code: 'unknown', reason: error.message } }));
+    const result = await exportPhotos(photos, style, format);
     off();
-    running = exporting = false;
     // The photos keep the look they were developed with, as a starting point.
     for (const { id } of result.done) {
       const other = shotOf(state.byId.get(id));
       if (other !== shot) Object.assign(other, { wish: { ...style }, edits: {}, preview: null, detail: null, asShot: null });
     }
-    finished(result);
+    showResult(result);
   };
 
-  const finished = (result) => {
-    const broken = result.error || result.failed.find((f) => f.error.powerCycle)?.error;
+  const showResult = ({ done, failed, cancelled, error }) => {
+    const broken = error || failed.find((f) => f.error.powerCycle)?.error;
     if (broken?.powerCycle) setProblem(broken);
-    if (result.cancelled && !problem && photo) ask(0);
-    const left = photos.length - result.done.length - result.failed.length;
-    const notes = new Map(result.done.flatMap((d) => d.notes).map((note) => [`${note.reason}|${note.to ?? ''}`, note]));
-    dialog.replaceChildren(
-      h('header', null, h('h2', null, t(result.cancelled ? 'resultAborted' : broken || result.failed.length ? 'resultFailed' : 'resultOk'))),
-      h('div.sheet-body', null,
-        h('p.result-line', null, icon('keep'), t('batchDone', result.done.length)),
-        left > 0 && !broken && h('p.result-line.dim', null, t('batchLeft', left)),
-        warningsOf(result).map((text) => h('p.result-line.dim', null, text)),
-        broken && result.failed.length > 0 && h('p.result-line.dim', null, t('batchFailed', result.failed.length)),
-        [...notes.values()].map((note) => h('p.result-line.dim', null, t('noteTexts')[note.reason](note))),
-        broken && h('div.warning', null, icon('warn'), h('span', null, broken.powerCycle ? `${t('restartTitle')}. ${t('slotHalted')}` : problemTextOf(broken))),
-        !broken && result.failed.length > 0 && h('details.problems', { open: true }, h('summary', null, icon('warn'), t('batchFailed', result.failed.length)),
-          h('ul', null, result.failed.map((f) => h('li', null, h('strong', null, f.name), h('span.dim', null, problemTextOf(f.error))))))),
-      h('footer', null, result.done.length > 0 && h('button', { onclick: () => ft.reveal('develop') }, t('showFolder')), h('button.primary', { onclick: () => dialog.close() }, t('done'))));
+    if (cancelled) ask(0);
+    const left = photos.length - done.length - failed.length;
+    const notDone = failed.length > 0 && t('batchFailed', failed.length);
+    fill(t(cancelled ? 'resultAborted' : broken || notDone ? 'resultFailed' : 'resultOk'), null, h('div.sheet-body', null,
+      h('p.result-line', null, icon('keep'), t('batchDone', done.length)),
+      left > 0 && !broken && line(t('batchLeft', left)),
+      [tagWarning(done.flatMap((d) => d.warnings)), broken && notDone, ...noteLines(done.flatMap((d) => d.notes))].filter(Boolean).map((text) => line(text)),
+      broken && h('div.warning', null, icon('warn'), h('span', null, broken.powerCycle ? `${t('restartTitle')}. ${t('slotHalted')}` : problemTextOf(broken))),
+      !broken && notDone && h('details.problems', { open: true }, h('summary', null, icon('warn'), notDone),
+        h('ul', null, failed.map((f) => h('li', null, h('strong', null, f.name), h('span.dim', null, problemTextOf(f.error))))))),
+    done.length > 0 && h('button', { onclick: () => ft.reveal('develop') }, t('showFolder')), h('button.primary', { onclick: () => dialog.close() }, t('done')));
     drawStrip();
   };
 
   summary();
-  document.body.append(dialog);
-  dialog.showModal();
+  openDialog(dialog).then(drawAll);
 }
 
-const formatName = (format) => (format === 'heif' ? 'HEIF (.HIF)' : 'JPEG (.JPG)');
-
 function problemTextOf({ code, reason }) {
-  const texts = t('problems');
-  if (code === 'apps') return texts.apps(reason.split(',').map((name) => t('appNames')[name] || name).join(', '));
-  if (code === 'refused' && reason === 'heif:clarity') return t('heifClarity');
-  if (code === 'refused' && reason === 'heif:colour-space') return t('heifSpace');
-  const text = texts[code];
+  if (code === 'apps') reason = reason.split(',').map((name) => t('appNames')[name] || name).join(', ');
+  const heif = code === 'refused' && reason.startsWith('heif:') && HEIF_TEXT[reason.slice(5)];
+  if (heif) return t(heif[0]);
+  const text = t('problems')[code];
   return typeof text === 'function' ? text(reason) : text || t('unknownError');
 }
 
 // ---- Drawing -----------------------------------------------------------------------------------------------------
 
 function drawAll() {
-  drawTitle();
-  drawCamera();
-  drawNotice();
-  drawStatus();
-  drawLooks();
-  drawPanel();
-  drawStrip();
-  layout();
+  for (const draw of [drawTitle, drawCamera, drawNotice, drawLooks, drawPanel, drawStrip, layout]) draw();
 }
 
 function drawTitle() {
   const photos = rawPhotos();
   title.replaceChildren(...(photo ? [h('span.name', null, photo.name), h('span', null, t('items', photos.indexOf(photo) + 1, photos.length))] : []));
-  const meta = photo && state.meta.get(photo.id);
-  statusRight.textContent = meta ? exposureLine(meta).join('   ') : '';
+  statusRight.textContent = exposureLine(photo ? state.meta.get(photo.id) : {}).join('   ');
 }
 
 function drawCamera() {
-  const text = {
-    searching: () => t('camSearching'), uploading: () => t('camUploading'), ready: () => t('camReady', camera.model, camera.firmware), halted: () => t('camHalted'),
-  }[camera.state]?.() || t('camIdle');
+  const text = isMac() ? t(STEP_TEXT[camera.state] || 'camIdle', camera.model, camera.firmware) : t('macOnly');
   pill.dataset.state = camera.state;
-  pill.replaceChildren(h('i.lamp'), text, state.env.simulatedCamera && h('span.simulated', null, t('camSimulated')) || '');
-  if (state.env.platform !== 'darwin') pill.replaceChildren(h('i.lamp'), t('macOnly'));
+  pill.replaceChildren(h('i.lamp'), text, isMac() && state.env.simulatedCamera ? h('span.simulated', null, t('camSimulated')) : '');
   drawStatus();
 }
 
@@ -486,28 +458,28 @@ function drawNotice() {
 }
 
 function noticeContent() {
-  if (state.env.platform !== 'darwin') return [h('h2', null, t('macOnly')), h('p', null, t('problems').platform)];
+  if (!isMac()) return [h('h2', null, t('macOnly')), h('p', null, t('problems').platform)];
   if (!photo) return [h('p', null, t('noRawPhotos')), h('button', { onclick: () => setMode('grid') }, t('grid'))];
   if (!problem) return null;
-  if (problem.powerCycle) return [icon('warn'), h('h2', null, t('restartTitle')), h('p', null, t('restartText')), h('button.primary', { onclick: retry }, t('restarted'))];
   const isPhoto = ['raf', 'photo', 'refused'].includes(problem.code);
-  return [icon('warn'), h('h2', null, t(isPhoto ? 'photoTitle' : 'problemTitle')), h('p', null, problemTextOf(problem)), h('button.primary', { onclick: retry }, t('retry'))];
+  const [heading, text, label] = problem.powerCycle ? [t('restartTitle'), t('restartText'), t('restarted')]
+    : [t(isPhoto ? 'photoTitle' : 'problemTitle'), problemTextOf(problem), t('retry')];
+  return [icon('warn'), h('h2', null, heading), h('p', null, text), h('button.primary', { onclick: retry }, label)];
 }
 
 function drawStatus() {
-  const shot = current();
-  const busy = working || (camera.state === 'uploading' || camera.state === 'searching');
-  bar.hidden = !busy || Boolean(problem);
-  const ms = shot?.preview?.ms && `${new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 1 }).format(shot.preview.ms / 1000)} s`;
-  const warnings = shot?.preview?.warnings || [];
-  statusLeft.textContent = !shot || problem ? '' : camera.state === 'searching' ? t('camSearching') : camera.state === 'uploading' ? t('camUploading')
-    : working === 'preview' ? t('working') : working === 'detail' ? t('workingDetail')
-      : warnings.length ? t('tagWarning', warnings.map(settingName).join(', ')) : shot.preview ? t('previewCamera', ms) : t('previewEmbedded');
+  const preview = current()?.preview;
+  const step = ['uploading', 'searching'].includes(camera.state) ? camera.state : working;
+  bar.hidden = !step || Boolean(problem);
+  if (!photo || problem) statusLeft.textContent = '';
+  else if (step) statusLeft.textContent = t(STEP_TEXT[step]);
+  else if (!preview) statusLeft.textContent = t('previewEmbedded');
+  else statusLeft.textContent = tagWarning(preview.warnings) || t('previewCamera', preview.ms && `${trimmed(preview.ms / 1000)} s`);
   drawDetailPill();
 }
 
 function drawLooks() {
-  looksBox.replaceChildren(...looks.map((look) => h('button.look-chip', { onclick: () => applyLook(look.look, look.name), title: look.name }, canister(look.look.film || null), h('span', null, look.name))));
+  looksBox.replaceChildren(...looks.map(({ look, name }) => h('button.look-chip', { onclick: () => applyLook(look, name), title: name }, canister(look.film || null), h('span', null, name))));
   looksBox.hidden = !looks.length;
 }
 
@@ -516,27 +488,21 @@ function drawPanel() {
   panel.update(shot);
   resetButton.disabled = !Object.keys(shot.edits).length;
   notesBox.hidden = !shot.notes.length;
-  const reasons = new Map(shot.notes.map((note) => [note.reason, note]));
-  notesBox.replaceChildren(...[...reasons.values()].map((note) => h('p', null, icon('info'), t('noteTexts')[note.reason](note))));
+  notesBox.replaceChildren(...noteLines(shot.notes).map((text) => h('p', null, icon('info'), text)));
   drawActions();
 }
 
 function drawActions() {
   const shot = current();
-  const format = shot ? formatOf(shot) : state.settings.developFormat;
+  const format = formatOf(shot);
   formatBox.replaceChildren(...['heif', 'jpeg'].map((name) => h(`button${name === format ? '.active' : ''}`, { onclick: () => chooseFormat(name) }, name.toUpperCase())));
-  folderLine.replaceChildren(h('span.setting-name', null, t('target')), h('span.path', { title: state.settings.developDir }, shortPath(state.settings.developDir)),
-    h('button.link', { onclick: async () => { if (await changeFolder('developDir')) drawActions(); } }, t('change')));
-  const reason = shot && conflictOf(shot);
+  folderLine.replaceChildren(h('span.setting-name', null, t('target')), ...folderContent(drawActions));
+  const reason = conflictOf(shot);
   conflict.hidden = !reason;
-  if (reason) {
-    const [key, value, label, text] = reason === 'clarity' ? ['clarity', '0', 'clarityZero', 'heifClarity'] : ['colour-space', 'srgb', 'useSrgb', 'heifSpace'];
-    conflict.replaceChildren(icon('warn'), h('p', null, t(text)),
-      h('button', { onclick: () => { shot.format = 'jpeg'; drawActions(); } }, t('asJpeg')), h('button', { onclick: () => setValue(key, value) }, t(label)));
-  }
+  if (reason) conflict.replaceChildren(...conflictContent(reason, 'asJpeg', () => { shot.format = 'jpeg'; drawActions(); }, setValue));
   const ready = Boolean(shot?.asShot) && !exporting && !problem;
   developButton.disabled = !ready || Boolean(reason);
-  developButton.textContent = exporting ? t('developing') : `${t('developPhoto')} · ${format === 'heif' ? 'HEIF' : 'JPEG'}`;
+  developButton.textContent = exporting ? t('developing') : `${t('developPhoto')} · ${format.toUpperCase()}`;
   const count = selected().length;
   applyButton.hidden = count < 2;
   applyButton.disabled = !ready;
@@ -545,31 +511,29 @@ function drawActions() {
 }
 
 async function chooseFormat(format) {
-  const shot = current();
-  if (shot) delete shot.format;
+  delete current()?.format;
   Object.assign(state.settings, await ft.setSettings({ developFormat: format }));
   drawActions();
 }
 
-function shownPicture() {
-  const shot = current();
-  return showsBefore ? shot?.before : shot?.preview;
-}
+const imageIn = (box) => box.querySelector('img');
+const srcOf = (developed) => `ft://develop/${developed.token}`;
+const shownPicture = () => current()?.[showsBefore ? 'before' : 'preview'];
 
 async function drawPicture() {
   if (!photo) return frame.replaceChildren();
   const own = photo;
-  const picture = shownPicture();
-  const img = h('img', { alt: '', draggable: false, src: picture ? pictureUrl(picture) : imageUrl(own, 'preview') });
-  if (!frame.querySelector('img') || frame.photo !== own) {
-    frame.replaceChildren(h('img', { alt: '', draggable: false, src: imageUrl(own, 'thumb'), onload: layout }), marker);
+  const shown = shownPicture();
+  const img = picture(shown ? srcOf(shown) : imageUrl(own, 'preview'));
+  if (!imageIn(frame) || frame.photo !== own) {
+    frame.replaceChildren(picture(imageUrl(own, 'thumb'), { onload: layout }), marker);
     frame.photo = own;
     drawDetail();
   }
   await img.decode().catch(() => {});
-  if (photo !== own || shownPicture() !== picture) return;
+  if (photo !== own || shownPicture() !== shown) return;
   if (!img.naturalWidth) {
-    if (!picture || !showsBefore) return;
+    if (!shown || !showsBefore) return;
     current().before = null;
     return drawPicture();
   }
@@ -578,13 +542,11 @@ async function drawPicture() {
   drawDetail();
 }
 
-const imageOf = () => frame.querySelector('img');
-
 function layout() {
-  const img = imageOf();
+  const img = imageIn(frame);
   if (img?.naturalWidth) {
-    const space = 20;
-    const scale = Math.min((stage.clientWidth - 2 * space) / img.naturalWidth, (stage.clientHeight - 2 * space) / img.naturalHeight);
+    const space = 40;
+    const scale = Math.min((stage.clientWidth - space) / img.naturalWidth, (stage.clientHeight - space) / img.naturalHeight);
     frame.style.width = `${Math.round(img.naturalWidth * scale)}px`;
     frame.style.height = `${Math.round(img.naturalHeight * scale)}px`;
   }
@@ -594,75 +556,45 @@ function layout() {
 /** The 100 % window: the enlarged preview at once, the full-size picture on top of it as soon as it is there. */
 async function drawDetail() {
   const own = photo;
-  const shot = current();
-  const picture = showsBefore ? null : shot?.detail;
-  const base = imageOf()?.cloneNode();
+  const developed = showsBefore ? null : current()?.detail;
+  const base = imageIn(frame)?.cloneNode();
+  const put = (img, isSharp) => {
+    detail.replaceChildren(img, detailPill);
+    detail.isSharp = isSharp;
+    layoutDetail();
+  };
   if (!base) return detail.replaceChildren(detailPill);
-  detail.replaceChildren(base, detailPill);
-  detail.isSharp = false;
-  layoutDetail();
-  if (!picture) return;
-  const full = h('img', { alt: '', draggable: false, src: pictureUrl(picture) });
+  put(base, false);
+  if (!developed) return;
+  const full = picture(srcOf(developed));
   await full.decode().catch(() => {});
-  if (photo !== own || showsBefore || current()?.detail !== picture || !full.naturalWidth) return;
-  detail.replaceChildren(full, detailPill);
-  detail.isSharp = true;
+  if (photo === own && !showsBefore && current()?.detail === developed && full.naturalWidth) put(full, true);
+}
+
+function moveSpot(x, y) {
+  spot = { x, y };
   layoutDetail();
 }
 
 function layoutDetail() {
-  const img = detail.querySelector('img');
+  const img = imageIn(detail);
   marker.hidden = !img?.naturalWidth || !photo;
-  if (marker.hidden) return drawDetailPill();
-  const long = 7728;
-  const scale = long / Math.max(img.naturalWidth, img.naturalHeight) / devicePixelRatio;
-  const width = img.naturalWidth * scale;
-  const height = img.naturalHeight * scale;
-  const half = { x: detail.clientWidth / 2 / width, y: detail.clientHeight / 2 / height };
-  spot = { x: Math.max(half.x, Math.min(1 - half.x, spot.x)), y: Math.max(half.y, Math.min(1 - half.y, spot.y)) };
-  Object.assign(img.style, { width: `${width}px`, height: `${height}px`, left: `${detail.clientWidth / 2 - spot.x * width}px`, top: `${detail.clientHeight / 2 - spot.y * height}px` });
-  Object.assign(marker.style, { left: `${(spot.x - half.x) * 100}%`, top: `${(spot.y - half.y) * 100}%`, width: `${half.x * 200}%`, height: `${half.y * 200}%` });
+  if (!marker.hidden) {
+    const long = 7728;
+    const scale = long / Math.max(img.naturalWidth, img.naturalHeight) / devicePixelRatio;
+    const width = img.naturalWidth * scale;
+    const height = img.naturalHeight * scale;
+    const half = { x: detail.clientWidth / 2 / width, y: detail.clientHeight / 2 / height };
+    spot = { x: Math.max(half.x, Math.min(1 - half.x, spot.x)), y: Math.max(half.y, Math.min(1 - half.y, spot.y)) };
+    Object.assign(img.style, { width: `${width}px`, height: `${height}px`, left: `${(half.x - spot.x) * width}px`, top: `${(half.y - spot.y) * height}px` });
+    Object.assign(marker.style, { left: `${(spot.x - half.x) * 100}%`, top: `${(spot.y - half.y) * 100}%`, width: `${half.x * 200}%`, height: `${half.y * 200}%` });
+  }
   drawDetailPill();
 }
 
 function drawDetailPill() {
   detail.classList.toggle('blurred', !detail.isSharp);
-  detailPill.textContent = detail.isSharp ? t('detailLabel') : working ? t('workingDetail') : t('detailWaiting');
-}
-
-/** Follows the pointer while the button is down. */
-function follow(event, element, move) {
-  if (event.button !== 0) return;
-  element.setPointerCapture(event.pointerId);
-  const end = () => {
-    element.removeEventListener('pointermove', move);
-    element.removeEventListener('pointerup', end);
-    element.removeEventListener('pointercancel', end);
-  };
-  element.addEventListener('pointermove', move);
-  element.addEventListener('pointerup', end);
-  element.addEventListener('pointercancel', end);
-}
-
-function onStagePointer(event) {
-  const move = (e) => {
-    const box = frame.getBoundingClientRect();
-    spot = { x: (e.clientX - box.left) / box.width, y: (e.clientY - box.top) / box.height };
-    layoutDetail();
-  };
-  move(event);
-  follow(event, frame, move);
-}
-
-function onDetailPointer(event) {
-  const img = detail.querySelector('img');
-  const { offsetWidth: width, offsetHeight: height } = img || {};
-  if (!width || !height) return;
-  const start = { x: event.clientX, y: event.clientY, spot: { ...spot } };
-  follow(event, detail, (e) => {
-    spot = { x: start.spot.x - (e.clientX - start.x) / width, y: start.spot.y - (e.clientY - start.y) / height };
-    layoutDetail();
-  });
+  detailPill.textContent = t(detail.isSharp ? 'detailLabel' : working ? 'workingDetail' : 'detailWaiting');
 }
 
 function showBefore(value) {
@@ -680,23 +612,18 @@ function drawStrip() {
   const photos = rawPhotos();
   track.style.width = `${photos.length * SHOT_WIDTH}px`;
   const first = Math.max(0, Math.floor(strip.scrollLeft / SHOT_WIDTH) - 2);
-  const last = Math.min(photos.length, first + Math.ceil(strip.clientWidth / SHOT_WIDTH) + 5);
-  const wanted = new Map(photos.slice(first, last).map((p, i) => [p.id, { p, index: first + i }]));
-  for (const el of [...track.children]) if (!wanted.has(el.photoId) || el.scan !== state.source?.scan) el.remove();
-  const present = new Map([...track.children].map((el) => [el.photoId, el]));
-  for (const [id, { p, index }] of wanted) {
-    let el = present.get(id);
-    if (!el) {
-      el = h('div.shot', { onclick: (event) => clickShot(p, event) }, h('div.shot-pic', null, h('img', { alt: '', draggable: false, src: imageUrl(p, 'thumb') })), h('span.shot-name', null, p.name), h('span.shot-chip'));
-      el.photoId = id;
-      el.scan = state.source.scan;
-      track.append(el);
-    }
-    el.style.left = `${index * SHOT_WIDTH}px`;
+  const wanted = photos.slice(first, first + Math.ceil(strip.clientWidth / SHOT_WIDTH) + 5);
+  for (const el of [...track.children]) if (!wanted.includes(el.photo)) el.remove();
+  const present = new Map([...track.children].map((el) => [el.photo, el]));
+  for (const [i, p] of wanted.entries()) {
+    const el = present.get(p) || h('div.shot', { photo: p, onclick: (event) => clickShot(p, event) },
+      h('div.shot-pic', null, picture(imageUrl(p, 'thumb'))), h('span.shot-name', null, p.name), h('span.shot-chip'));
+    if (!el.isConnected) track.append(el);
+    el.style.left = `${(first + i) * SHOT_WIDTH}px`;
     el.classList.toggle('current', p === photo);
-    el.classList.toggle('selected', state.selection.has(id));
-    const shot = shots.get(id);
-    const [kind, glyph] = !shot ? [] : shot.failed ? ['Fail', 'warn'] : shot.done ? ['Done', 'keep'] : shot.wish || Object.keys(shot.edits).length ? ['Look', 'develop'] : [];
+    el.classList.toggle('selected', state.selection.has(p.id));
+    const { failed, done, wish, edits } = shotOf(p);
+    const [kind, glyph] = failed ? ['Fail', 'warn'] : done ? ['Done', 'keep'] : wish || Object.keys(edits).length ? ['Look', 'develop'] : [];
     const chip = el.lastChild;
     chip.className = `shot-chip ${kind ? kind.toLowerCase() : ''}`;
     chip.title = kind ? t(`chip${kind}`) : '';
@@ -705,27 +632,27 @@ function drawStrip() {
 }
 
 function clickShot(p, event) {
-  const photos = rawPhotos();
+  const { selection } = state;
   if (event.metaKey || event.ctrlKey) {
-    if (!state.selection.size && photo) state.selection.add(photo.id);
-    if (!state.selection.delete(p.id)) state.selection.add(p.id);
+    if (!selection.size && photo) selection.add(photo.id);
+    if (!selection.delete(p.id)) selection.add(p.id);
     return emit('selection');
   }
   if (event.shiftKey && photo) {
+    const photos = rawPhotos();
     const [from, to] = [photos.indexOf(photo), photos.indexOf(p)].sort((a, b) => a - b);
-    state.selection.clear();
-    for (const one of photos.slice(from, to + 1)) state.selection.add(one.id);
+    selection.clear();
+    for (const one of photos.slice(from, to + 1)) selection.add(one.id);
     return emit('selection');
   }
   // A click inside the selection only changes the photo, so the look can be judged on several of them.
-  if (!state.selection.has(p.id)) clearSelection();
+  if (!selection.has(p.id)) clearSelection();
   setCurrent(p);
 }
 
 function scrollToCurrent() {
-  const index = rawPhotos().indexOf(photo);
-  if (index < 0) return;
-  const left = index * SHOT_WIDTH;
+  const left = rawPhotos().indexOf(photo) * SHOT_WIDTH;
+  if (left < 0) return;
   if (left < strip.scrollLeft || left + SHOT_WIDTH > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = left - strip.clientWidth / 2 + SHOT_WIDTH / 2;
 }
 
@@ -737,8 +664,7 @@ export function developKey(event, key) {
   else if (event.target.closest?.('input, select')) return false;
   else if (key === 'ArrowLeft' || key === 'ArrowRight') {
     const photos = rawPhotos();
-    const next = photos[photos.indexOf(photo) + (key === 'ArrowLeft' ? -1 : 1)];
-    if (next) setCurrent(next);
+    setCurrent(photos[photos.indexOf(photo) + (key === 'ArrowLeft' ? -1 : 1)]);
   } else if (key === 'b') showBefore(true);
   else if (key === 'l') setMode('library');
   else return false;

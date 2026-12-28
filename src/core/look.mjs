@@ -11,15 +11,15 @@ export const FILMS = [
   { id: 'provia', label: 'PROVIA', sub: 'Standard', code: 1 },
   { id: 'velvia', label: 'Velvia', sub: 'Vivid', code: 2 },
   { id: 'astia', label: 'ASTIA', sub: 'Soft', code: 3 },
-  { id: 'classic-chrome', label: 'Classic Chrome', sub: '', code: 11 },
-  { id: 'reala-ace', label: 'REALA ACE', sub: '', code: 20 },
-  { id: 'pro-neg-hi', label: 'PRO Neg. Hi', sub: '', code: 4 },
-  { id: 'pro-neg-std', label: 'PRO Neg. Std', sub: '', code: 5 },
-  { id: 'classic-neg', label: 'Classic Neg.', sub: '', code: 17 },
-  { id: 'nostalgic-neg', label: 'Nostalgic Neg.', sub: '', code: 19 },
+  { id: 'classic-chrome', label: 'Classic Chrome', code: 11 },
+  { id: 'reala-ace', label: 'REALA ACE', code: 20 },
+  { id: 'pro-neg-hi', label: 'PRO Neg. Hi', code: 4 },
+  { id: 'pro-neg-std', label: 'PRO Neg. Std', code: 5 },
+  { id: 'classic-neg', label: 'Classic Neg.', code: 17 },
+  { id: 'nostalgic-neg', label: 'Nostalgic Neg.', code: 19 },
   { id: 'eterna', label: 'ETERNA', sub: 'Cinema', code: 16 },
-  { id: 'eterna-bleach-bypass', label: 'ETERNA Bleach Bypass', sub: '', code: 18 },
-  { id: 'acros', label: 'ACROS', sub: '', code: 12 },
+  { id: 'eterna-bleach-bypass', label: 'ETERNA Bleach Bypass', code: 18 },
+  { id: 'acros', label: 'ACROS', code: 12 },
 ];
 // Films a photo can have been taken with, but that cannot be asked for.
 const OTHER_FILMS = { 6: 'Monochrome', 7: 'Monochrome + Ye', 8: 'Monochrome + R', 9: 'Monochrome + G', 10: 'Sepia', 13: 'ACROS + Ye', 14: 'ACROS + R', 15: 'ACROS + G' };
@@ -109,7 +109,7 @@ export function readAsShot(cells) {
   }));
   const code = cell.get(0x21d);
   const film = FILMS.find((f) => f.code === code);
-  const mono = isMonoCode(code);
+  const mono = code === 12 || code in OTHER_FILMS;
   const tinted = mono && (cell.get(0x259) !== 0 || cell.get(0x265) !== 0);
   look.film = film && !tinted ? film.id : null;
   if ([6, 7].includes(cell.get(0x221))) look.grain = 'off'; // two more codes for "off"
@@ -124,14 +124,13 @@ export function readAsShot(cells) {
     range: cell.get(0x215),
   };
 }
-const isMonoCode = (code) => code >= 6 && code <= 15 && code !== 11;
 
 /** The value that counts in the end: the changed one, otherwise the photo's own. */
 export const valueOf = (edits, asShot, key) => {
   if (key === 'wb' && edits.kelvin) return null;
   return edits[key] ?? asShot.look[key];
 };
-export const isMono = (edits, asShot) => (edits.film ? edits.film === 'acros' : asShot.mono);
+const isMono = (edits, asShot) => (edits.film ? edits.film === 'acros' : asShot.mono);
 
 /** @returns {string | null} why the photo does not allow this setting to be changed: 'rangePriority' | 'mono' */
 export function lockOf(key, edits, asShot) {
@@ -164,15 +163,12 @@ export function change(edits, asShot, key, value) {
 export function fitLook(look, asShot) {
   const next = cleanLook(look);
   const notes = [];
-  const drop = (key, reason) => {
-    notes.push({ key, reason, from: next[key] });
+  const drop = (key, reason, more) => {
+    notes.push({ key, reason, from: next[key], ...more });
     delete next[key];
   };
   if (asShot.rangePriority) for (const key of TONE_KEYS) if (next[key]) drop(key, 'rangePriority');
-  if (Number(next['dynamic-range']) > asShot.range) {
-    notes.push({ key: 'dynamic-range', reason: 'range', from: next['dynamic-range'], to: String(asShot.range) });
-    delete next['dynamic-range'];
-  }
+  if (Number(next['dynamic-range']) > asShot.range) drop('dynamic-range', 'range', { to: String(asShot.range) });
   if (next.film && !isAllowed('film', next.film, asShot)) drop('film', 'tinted');
   if (next.colour && isMono(next, asShot)) drop('colour', 'mono');
   for (const key of Object.keys(next)) if (next[key] === asShot.look[key]) delete next[key];
@@ -189,9 +185,7 @@ export function styleOf(edits, asShot) {
   return cleanLook(style);
 }
 
-/** Why this cannot become a HEIF: 'clarity' | 'colour-space' | null. The camera's HEIF files are only reliable without both. */
-export function heifProblem(edits, asShot) {
-  if (valueOf(edits, asShot, 'clarity') !== '0') return 'clarity';
-  if (valueOf(edits, asShot, 'colour-space') !== 'srgb') return 'colour-space';
-  return null;
-}
+/** The camera's HEIF files are only reliable with these values. */
+export const HEIF_NEEDS = { clarity: '0', 'colour-space': 'srgb' };
+/** Why this cannot become a HEIF: 'clarity' | 'colour-space' | null. */
+export const heifProblem = (edits, asShot) => Object.keys(HEIF_NEEDS).find((key) => valueOf(edits, asShot, key) !== HEIF_NEEDS[key]) ?? null;

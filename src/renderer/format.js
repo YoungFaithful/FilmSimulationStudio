@@ -49,7 +49,7 @@ export function formatShutter(value) {
   return `${formatNumber(value, value < 10 && value % 1 ? 1 : 0)} s`;
 }
 
-const trimmed = (n) => new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 1 }).format(n);
+export const trimmed = (n) => new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 1 }).format(n);
 
 export const formatAperture = (value) => (value ? `f/${trimmed(value)}` : '');
 export const formatFocal = (value) => (value ? `${trimmed(value)} mm` : '');

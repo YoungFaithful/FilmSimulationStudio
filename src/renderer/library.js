@@ -22,6 +22,10 @@ const sheet = h('dialog.sheet.recipe');
 const lang = () => (getLocale().toLowerCase().startsWith('de') ? 'de' : 'en');
 const local = (recipe, field) => recipe[`${field}_${lang()}`] || recipe[`${field}_en`] || '';
 const lookOf = (entry) => entry.look || { film: entry.film, ...entry.settings };
+const tagList = (entry) => h('div.recipe-tags', null, entry.tags.map((name) => h('span', null, tagName(name))));
+const showFilm = (element, film) => element.style.setProperty('--film', film ? filmColour(film) : '#555');
+/** Runs an action and says so when it fails. */
+const act = (action, failed = 'lookFailed', duration) => () => action().catch(() => toast(t(failed), 'reject', duration));
 
 export async function initLibrary(options) {
   toast = options.toast;
@@ -29,7 +33,7 @@ export async function initLibrary(options) {
     h('header.loupe-top', null,
       h('button.quiet', { onclick: closeLibrary }, icon('back'), t('close')),
       h('span'),
-      h('div.loupe-right', null, h('button.quiet', { onclick: importLooks }, t('importLooks')), h('button.quiet', { onclick: exportLooks }, t('exportLooks')))),
+      h('div.loupe-right', null, h('button.quiet', { onclick: act(importLooks, 'importFailed', 4000) }, t('importLooks')), h('button.quiet', { onclick: act(exportLooks) }, t('exportLooks')))),
     shelf);
   document.body.append(sheet);
   sheet.addEventListener('click', (event) => { if (event.target === sheet) sheet.close(); });
@@ -55,12 +59,12 @@ function draw() {
   const tags = [...new Set(recipes.flatMap((r) => r.tags))].sort((a, b) => tagName(a).localeCompare(tagName(b)));
   tagBar.replaceChildren(...[null, ...tags].map((name) => h(`button.filter${name === tag ? '.active' : ''}`, { onclick: () => { tag = name; draw(); } }, name ? tagName(name) : t('allTags'))));
   const shown = recipes.filter((r) => !tag || r.tags.includes(tag));
+  const section = (title, count, bar, cards, empty) => h('section', null, h('h2', null, t(title), h('span.count', null, count)), bar,
+    cards.length ? h('div.shelf', null, cards) : h('p.no-looks', null, t(empty)));
   shelf.replaceChildren(
     h('div.library-lead', null, h('h1', null, t('libraryTitle')), h('p.dim', null, t('libraryLead'))),
-    h('section', null, h('h2', null, t('myLooks'), h('span.count', null, looks.length || '')),
-      looks.length ? h('div.shelf', null, looks.map((look, i) => card(look, i))) : h('p.no-looks', null, t('noLooks'))),
-    h('section', null, h('h2', null, t('recipes'), h('span.count', null, shown.length)), tagBar,
-      shown.length ? h('div.shelf', null, shown.map((r) => card(r, recipes.indexOf(r)))) : h('p.no-looks', null, t('noRecipes'))));
+    section('myLooks', looks.length || '', null, looks.map(card), 'noLooks'),
+    section('recipes', shown.length, tagBar, shown.map((r) => card(r, recipes.indexOf(r))), 'noRecipes'));
 }
 
 const tagName = (name) => t('tags')[name] || name;
@@ -72,9 +76,8 @@ function card(entry, index) {
   const element = h('button.recipe-card', { onclick: () => open(entry) },
     h('div.recipe-art', null, canister(film || null, { leader: true })),
     h('div.film-edge', null, h('span', null, film ? filmLabel(film) : ''), h('span', null, `▸ ${frameNumber(index)}`)),
-    h('div.recipe-text', null, h('strong', null, entry.name), entry.tags && h('p', null, local(entry, 'description')),
-      entry.tags && h('div.recipe-tags', null, entry.tags.map((name) => h('span', null, tagName(name))))));
-  element.style.setProperty('--film', film ? filmColour(film) : '#555');
+    h('div.recipe-text', null, h('strong', null, entry.name), entry.tags && [h('p', null, local(entry, 'description')), tagList(entry)]));
+  showFilm(element, film);
   return element;
 }
 
@@ -82,37 +85,25 @@ function open(entry) {
   const own = Boolean(entry.look);
   const look = lookOf(entry);
   const canTry = Boolean(state.source && state.view.some((p) => p.raw));
-  const act = (action) => async () => {
-    try {
-      await action();
-    } catch {
-      toast(t('lookFailed'), 'reject');
-    }
-  };
-  let sure = false;
   const remove = h('button.quiet', {
     onclick: act(async () => {
-      if (!sure) {
-        sure = true;
-        remove.replaceChildren(icon('trash'), t('deleteLookSure'));
+      if (!remove.classList.contains('danger')) {
         remove.classList.add('danger');
-        return;
+        return remove.lastChild.replaceWith(t('deleteLookSure'));
       }
       await ft.deleteLook(entry.id);
       sheet.close();
       await load();
     }),
   }, icon('trash'), t('deleteLook'));
-  sheet.style.setProperty('--film', look.film ? filmColour(look.film) : '#555');
+  const hint = (title, field) => local(entry, field) && [h('dt', null, t(title)), h('dd', null, local(entry, field))];
+  showFilm(sheet, look.film);
   sheet.replaceChildren(
     h('header.recipe-head', null, canister(look.film || null, { leader: true }),
       h('div', null, h('p.recipe-film', null, look.film ? filmLabel(look.film) : t('myLooks')), h('h2', null, entry.name),
-        !own && h('p', null, local(entry, 'description')),
-        !own && h('div.recipe-tags', null, entry.tags.map((name) => h('span', null, tagName(name)))))),
+        !own && [h('p', null, local(entry, 'description')), tagList(entry)])),
     h('div.sheet-body', null, lookSheet(look),
-      !own && h('dl.recipe-hints', null,
-        local(entry, 'best_for') && [h('dt', null, t('bestFor')), h('dd', null, local(entry, 'best_for'))],
-        local(entry, 'exposure_hint') && [h('dt', null, t('exposureHint')), h('dd', null, local(entry, 'exposure_hint'))]),
+      !own && h('dl.recipe-hints', null, hint('bestFor', 'best_for'), hint('exposureHint', 'exposure_hint')),
       Number(look['dynamic-range']) > 100 && h('p.note', null, t('lookNeedsRange'))),
     h('footer', null,
       own && remove,
@@ -140,7 +131,6 @@ function open(entry) {
         onclick: () => {
           sheet.close();
           applyLook(look, entry.name);
-          setMode('develop');
         },
       }, t('tryOn'))),
     !SEND_TO_CAMERA && h('p.note.coming-soon', null, t('comingSoon')));
@@ -149,20 +139,12 @@ function open(entry) {
 }
 
 async function importLooks() {
-  try {
-    const count = await ft.importLooks();
-    if (count === null) return;
-    await load();
-    toast(t('imported', count), 'keep', 3000);
-  } catch {
-    toast(t('importFailed'), 'reject', 4000);
-  }
+  const count = await ft.importLooks();
+  if (count === null) return;
+  await load();
+  toast(t('imported', count), 'keep', 3000);
 }
 
 async function exportLooks() {
-  try {
-    if (await ft.exportLooks()) toast(t('exported'), 'keep');
-  } catch {
-    toast(t('lookFailed'), 'reject');
-  }
+  if (await ft.exportLooks()) toast(t('exported'), 'keep');
 }

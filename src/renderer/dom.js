@@ -21,6 +21,31 @@ export function h(tag, props, ...children) {
   return el;
 }
 
+/** Shows a dialog that exists only while it is open. @returns {Promise<string>} what it was closed with, '' when cancelled */
+export function openDialog(dialog) {
+  document.body.append(dialog);
+  dialog.showModal();
+  return new Promise((resolve) => {
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      resolve(dialog.returnValue);
+    });
+  });
+}
+
+/**
+ * Dragging with the main button. `begin` gets every press and returns what follows the pointer while the button is down.
+ * @param {(event: PointerEvent) => (event: PointerEvent) => void} begin
+ */
+export function onDrag(element, begin) {
+  let move = null;
+  element.addEventListener('pointerdown', (event) => {
+    move = begin(event);
+    if (event.button === 0) element.setPointerCapture(event.pointerId);
+  });
+  element.addEventListener('pointermove', (event) => { if (element.hasPointerCapture(event.pointerId)) move?.(event); });
+}
+
 const PATHS = {
   reject: 'M4 4l8 8M12 4l-8 8',
   keep: 'M3 8.5l3.2 3.2L13 4.8',

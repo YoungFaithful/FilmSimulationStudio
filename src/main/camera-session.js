@@ -13,22 +13,20 @@ class CameraSession {
    * @param {object} options
    * @param {string} options.binary
    * @param {string} options.raf
-   * @param {NodeJS.ProcessEnv} [options.env]
    * @param {(line: string) => void} [options.log]
    * @param {(state: 'searching' | 'uploading') => void} [options.onState]
    */
-  constructor({ binary, raf, env = process.env, log = () => {}, onState = () => {} }) {
+  constructor({ binary, raf, log = () => {}, onState = () => {} }) {
     this.renders = new Map();
-    this.nextId = 1;
-    this.error = null;
-    this.uploading = false;
-    this.ready = new Promise((resolve, reject) => Object.assign(this, { resolveReady: resolve, rejectReady: reject }));
+    this.opening = Promise.withResolvers();
+    this.ready = this.opening.promise;
     this.ready.catch(() => {}); // whoever needs it awaits it
-    this.ended = new Promise((resolve) => { this.resolveEnded = resolve; });
+    this.ending = Promise.withResolvers();
+    this.ended = this.ending.promise;
     this.onState = onState;
     onState('searching');
 
-    this.child = spawn(binary, ['--develop', raf], { stdio: ['pipe', 'pipe', 'pipe'], env });
+    this.child = spawn(binary, ['--develop', raf], { stdio: 'pipe' });
     this.child.stdin.on('error', () => {}); // the process is gone; 'close' tells the rest
     createInterface({ input: this.child.stderr }).on('line', log);
     createInterface({ input: this.child.stdout }).on('line', (line) => this.#receive(line));
@@ -43,11 +41,10 @@ class CameraSession {
    */
   render(kind, settings, out) {
     if (this.over || this.closing) return Promise.reject(this.error || new CameraError('lost'));
-    return new Promise((resolve, reject) => {
-      const id = this.nextId++;
-      this.renders.set(id, { resolve, reject });
-      this.child.stdin.write(`${JSON.stringify({ id, kind, settings, out })}\n`);
-    });
+    const id = this.renders.size + 1;
+    this.renders.set(id, Promise.withResolvers());
+    this.child.stdin.write(`${JSON.stringify({ id, kind, settings, out })}\n`);
+    return this.renders.get(id).promise;
   }
 
   /** Ends the session once the camera is idle. Rejects if that did not go well. */
@@ -69,27 +66,21 @@ class CameraSession {
     if (event.event === 'uploading') {
       this.uploading = true;
       this.onState('uploading');
-    } else if (event.event === 'ready') this.resolveReady(event);
-    else if (event.event === 'rendered' && render) this.#settle(event.id, () => render.resolve(event));
-    else if (event.event === 'refused' && render) this.#settle(event.id, () => render.reject(new CameraError('refused', event.reason)));
+    } else if (event.event === 'ready') this.opening.resolve(event);
+    else if (event.event === 'rendered') render?.resolve(event);
+    else if (event.event === 'refused') render?.reject(new CameraError('refused', event.reason));
     else if (event.event === 'stopped') this.error ??= new CameraError(event.code, event.reason, event.powerCycle);
     else if (event.event === 'closed') this.closed = true;
-  }
-
-  #settle(id, action) {
-    this.renders.delete(id);
-    action();
   }
 
   #end(error) {
     if (this.over) return;
     this.over = true;
     this.error = error;
-    this.resolveEnded(error);
+    this.ending.resolve(error);
     const reason = error || new CameraError('lost');
-    this.rejectReady(reason);
-    for (const { reject } of this.renders.values()) reject(reason);
-    this.renders.clear();
+    this.opening.reject(reason);
+    for (const render of this.renders.values()) render.reject(reason); // no effect on those that are done
   }
 }
 

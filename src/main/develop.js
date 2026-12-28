@@ -5,15 +5,14 @@ const { createWriteStream } = require('node:fs');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { DevelopQueue, CameraError } = require('../core/develop-queue');
-const { cleanLook, fitLook, heifProblem, lookText, readAsShot } = require('../core/look.mjs');
-const { hashFile, isInside } = require('../core/plan');
+const { cleanLook, fitLook, HEIF_NEEDS, heifProblem, lookText, readAsShot } = require('../core/look.mjs');
+const { hashFile, isInside, nearestExisting } = require('../core/plan');
 const { listSources } = require('../core/volumes');
 const { CameraSession } = require('./camera-session');
 
 const KINDS = { preview: 'small-jpeg', detail: 'full-jpeg' };
 const MIN_FREE_BYTES = 150e6; // a result that cannot be saved would leave the camera in the middle of its work
 const KEEP = { preview: 20, detail: 2 }; // finished pictures that can be shown again without the camera
-const HEIF_SPACE = { 'colour-space': 'srgb' };
 
 /** Development in the camera: previews, 100 % details and finished files. The RAF itself is only ever read. */
 class Develop {
@@ -52,7 +51,7 @@ class Develop {
   }
 
   /** @param {number} id @param {'preview' | 'detail'} slot @param {object} look */
-  render(id, slot, look) {
+  async render(id, slot, look) {
     const photo = this.#photo(id);
     const settings = lookText(cleanLook(look));
     const key = `${slot}|${photo.key}|${settings}`;
@@ -60,12 +59,12 @@ class Develop {
     if (known) {
       this.pictures.delete(key); // most recently used goes last
       this.pictures.set(key, known);
-      return Promise.resolve(show(known));
+      return show(known);
     }
     return this.#answer(this.queue.latest(slot, photo, async (session) => {
       await this.#checkSpace(this.folder);
       const result = await session.render(KINDS[slot], settings, this.#newFile('.JPG'));
-      const picture = { slot, token: String(this.nextFile++), file: result.file, width: result.width, height: result.height, warnings: result.warnings, ms: result.ms };
+      const picture = { ...result, slot, token: String(this.nextFile++) };
       this.pictures.set(key, picture);
       await this.#forgetOld(slot);
       return show(picture);
@@ -74,8 +73,7 @@ class Develop {
 
   /** Path of a picture for ft://develop/<token> */
   findPicture(token) {
-    for (const picture of this.pictures.values()) if (picture.token === token) return picture.file;
-    return null;
+    return [...this.pictures.values()].find((p) => p.token === token)?.file ?? null;
   }
 
   /**
@@ -88,12 +86,11 @@ class Develop {
     const photos = ids.map((id) => this.#photo(id));
     const folder = this.getSettings().developDir;
     const result = { done: [], failed: [], cancelled: false };
-    this.batch = { cancelled: false };
-    const { batch } = this;
-    const progress = (photo, state, extra) => this.send('developProgress', { id: photo.photoId, state, done: result.done.length + result.failed.length, total: photos.length, ...extra });
+    this.batch = result; // cancel() notes it there
+    const progress = (photo, state) => this.send('developProgress', { id: photo.photoId, state, done: result.done.length + result.failed.length, total: photos.length });
     try {
       await this.#checkFolder(folder);
-      if (batch.cancelled) return { ...result, cancelled: true };
+      if (result.cancelled) return result;
       await Promise.all(photos.map(async (photo) => {
         try {
           const saved = await this.queue.add(photo, async (session, info) => {
@@ -102,15 +99,15 @@ class Develop {
           });
           if (saved.superseded) return;
           result.done.push({ id: photo.photoId, ...saved });
-          progress(photo, 'done', { file: saved.file, notes: saved.notes });
+          progress(photo, 'done');
         } catch (error) {
           result.failed.push({ id: photo.photoId, name: photo.name, error: describe(error) });
-          progress(photo, 'failed', { error: describe(error) });
+          progress(photo, 'failed');
         }
       }));
-      return { ...result, cancelled: batch.cancelled };
+      return result;
     } catch (error) {
-      return { ...result, error: describe(error) };
+      return { ...result, cancelled: false, error: describe(error) };
     } finally {
       this.batch = null;
     }
@@ -150,12 +147,7 @@ class Develop {
   }
 
   #openSession(photo) {
-    if (this.unavailable) {
-      const error = new CameraError(this.unavailable);
-      const ready = Promise.reject(error);
-      ready.catch(() => {});
-      return { ready, ended: Promise.resolve(error), close: async () => {} };
-    }
+    if (this.unavailable) throw new CameraError(this.unavailable);
     const session = new CameraSession({
       binary: this.binary, raf: photo.raf, log: (line) => this.logStream?.write(`${line}\n`),
       onState: (state) => this.send('develop', { state, id: photo.photoId }),
@@ -170,12 +162,12 @@ class Develop {
 
   async #develop(session, info, photo, style, format, folder) {
     const asShot = readAsShot(info.cells);
-    const fitted = fitLook(format === 'heif' && !style['colour-space'] ? { ...style, ...HEIF_SPACE } : style, asShot);
-    const problem = format === 'heif' && heifProblem(fitted.look, asShot);
+    const heif = format === 'heif';
+    const fitted = fitLook(heif ? { 'colour-space': HEIF_NEEDS['colour-space'], ...style } : style, asShot);
+    const problem = heif && heifProblem(fitted.look, asShot);
     if (problem) throw new CameraError('refused', `heif:${problem}`);
     await this.#checkSpace(this.folder);
     await this.#checkSpace(folder);
-    const heif = format === 'heif';
     const extension = heif ? '.HIF' : '.JPG';
     const result = await session.render(heif ? 'full-heif' : 'full-jpeg', lookText(fitted.look), this.#newFile(extension));
     try {
@@ -238,19 +230,13 @@ class Develop {
 const show = ({ token, width, height, warnings, ms }) => ({ token, width, height, warnings, ms });
 const describe = (error) => ({ code: error.code || 'unknown', reason: error.message, powerCycle: Boolean(error.powerCycle) });
 
-async function nearestExisting(dir) {
-  const isThere = await fs.lstat(dir).then(() => true, (error) => {
-    if (error.code !== 'ENOENT') throw error;
-    return false;
-  });
-  return isThere ? dir : nearestExisting(path.dirname(dir));
-}
+const isThere = (file) => fs.lstat(file).then(() => true, () => false);
 
 /** Copies, compares with the original and only then gives the file its name. An existing file is never replaced. */
 async function saveCopy(from, folder, name, extension) {
   for (let n = 1; ; n++) {
     const target = path.join(folder, `${name}${n === 1 ? '' : ` (${n})`}${extension}`);
-    if (await fs.lstat(target).then(() => true, () => false)) continue;
+    if (await isThere(target)) continue;
     const part = path.join(folder, `.${name}-${randomUUID()}.part`);
     await fs.copyFile(from, part, fs.constants.COPYFILE_EXCL);
     try {
@@ -258,7 +244,7 @@ async function saveCopy(from, folder, name, extension) {
       await fs.chmod(part, 0o644);
       await fs.link(part, target).catch(async (error) => {
         if (error.code === 'EEXIST') throw error;
-        if (await fs.lstat(target).then(() => true, () => false)) throw Object.assign(new Error('the name is taken'), { code: 'EEXIST' });
+        if (await isThere(target)) throw Object.assign(new Error('the name is taken'), { code: 'EEXIST' });
         await fs.rename(part, target); // no hard links on this disk
       });
       return target;

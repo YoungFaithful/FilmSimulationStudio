@@ -26,16 +26,13 @@ function handleScheme(findPhoto, previews, findPicture) {
   protocol.handle('ft', async (request) => {
     const url = new URL(request.url);
     const parts = url.pathname.split('/').filter(Boolean);
-    if (url.host === 'develop') return servePicture(findPicture(parts.at(-1)));
+    if (url.host === 'develop') return fs.readFile(findPicture(parts.at(-1))).then(jpeg, () => new Response(null, { status: 404 }));
     const photo = findPhoto(url.searchParams.get('s'), parts.at(-1));
     if (!photo) return new Response(null, { status: 404 });
     try {
       if (url.host === 'video' && parts.length === 1 && photo.video) return await serveVideo(photo.video, request);
       if (url.host === 'img' && parts.length === 2 && ['thumb', 'preview', 'full'].includes(parts[0])) {
-        const data = await previews.get(photo, parts[0], request.signal);
-        return new Response(data, {
-          headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(data.length), 'Cache-Control': IMMUTABLE },
-        });
+        return jpeg(await previews.get(photo, parts[0], request.signal));
       }
     } catch {
       return new Response(null, { status: 503 });
@@ -44,14 +41,9 @@ function handleScheme(findPhoto, previews, findPicture) {
   });
 }
 
-async function servePicture(file) {
-  try {
-    const data = await fs.readFile(file);
-    return new Response(data, { headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(data.length), 'Cache-Control': IMMUTABLE } });
-  } catch {
-    return new Response(null, { status: 404 });
-  }
-}
+const jpeg = (data) => new Response(data, {
+  headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(data.length), 'Cache-Control': IMMUTABLE },
+});
 
 async function serveVideo(file, request) {
   const { size } = await fs.stat(file.path);

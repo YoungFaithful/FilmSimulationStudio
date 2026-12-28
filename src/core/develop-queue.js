@@ -7,7 +7,7 @@
  * - After an error that leaves the camera in an unknown state (`error.powerCycle`) nothing more is sent until `reset()`.
  *   Nothing is ever repeated on its own.
  */
-const SLOTS = ['preview', 'detail'];
+const KINDS = ['file', 'preview', 'detail']; // in the order they are carried out; the last two are the slots
 const SUPERSEDED = { superseded: true };
 /** Errors that concern one photo only: the next photo may be tried. */
 const PHOTO_ERRORS = new Set(['raf', 'photo', 'refused']);
@@ -23,13 +23,12 @@ class CameraError extends Error {
 class DevelopQueue {
   /**
    * @param {(photo: { id: any }) => { ready: Promise<object>, ended: Promise<CameraError | null>, close: () => Promise<void> }} openSession
-   *   `ready` rejects with a CameraError; `ended` resolves when the session is over, with the error if there was one;
-   *   `close` rejects if closing did not work
+   *   may throw a CameraError; `ready` rejects with one; `ended` resolves when the session is over, with the error if there
+   *   was one; `close` rejects if closing did not work
    */
   constructor(openSession) {
     this.openSession = openSession;
-    this.slots = new Map();
-    this.jobs = [];
+    this.waiting = []; // { kind, photo, run, promise, resolve, reject }, next one first
     this.session = null; // { photo, handle, closing }
     this.active = null;
     this.halted = null; // CameraError that needs the camera to be switched off and on
@@ -38,20 +37,18 @@ class DevelopQueue {
 
   /** @param {(handle: object, info: object) => Promise<any>} run gets the open session of the photo and what `ready` gave */
   latest(slot, photo, run) {
-    if (!SLOTS.includes(slot)) throw new TypeError(`unknown slot ${slot}`);
-    this.#supersede(slot);
-    if (slot === 'preview') this.#supersede('detail'); // details of an older look are of no use
-    return this.#enqueue((op) => this.slots.set(slot, op), photo, run);
+    this.clear((op) => op.kind === slot || (slot === 'preview' && op.kind === 'detail')); // details of an older look are of no use
+    return this.#enqueue(slot, photo, run);
   }
 
   add(photo, run) {
-    return this.#enqueue((op) => this.jobs.push(op), photo, run);
+    return this.#enqueue('file', photo, run);
   }
 
-  /** Forgets everything that has not begun. */
-  clear() {
-    for (const slot of SLOTS) this.#supersede(slot);
-    for (const op of this.jobs.splice(0)) op.resolve(SUPERSEDED);
+  /** Forgets what has not begun. */
+  clear(matches = () => true) {
+    for (const op of this.waiting.filter(matches)) op.resolve(SUPERSEDED);
+    this.waiting = this.waiting.filter((op) => !matches(op));
   }
 
   /** Ends the session as soon as the camera is idle. */
@@ -60,7 +57,7 @@ class DevelopQueue {
     const { active } = this;
     if (active) active.interrupted = true;
     const closed = this.#closeSession().catch((error) => this.#afterError(error));
-    await Promise.allSettled([active?.result, closed]);
+    await Promise.allSettled([active?.promise, closed]);
   }
 
   /** The user switched the camera off and on. */
@@ -68,51 +65,26 @@ class DevelopQueue {
     this.halted = null;
   }
 
-  #supersede(slot) {
-    this.slots.get(slot)?.resolve(SUPERSEDED);
-    this.slots.delete(slot);
-  }
-
-  #enqueue(place, photo, run) {
+  #enqueue(kind, photo, run) {
     if (this.halted) return Promise.reject(this.halted);
-    const op = { photo, run };
-    op.result = new Promise((resolve, reject) => Object.assign(op, { resolve, reject }));
-    place(op);
-    this.#pump();
-    return op.result;
-  }
-
-  #next() {
-    if (this.jobs.length) return this.jobs.shift();
-    for (const slot of SLOTS) {
-      const op = this.slots.get(slot);
-      if (op) {
-        this.slots.delete(slot);
-        return op;
-      }
-    }
-    return null;
-  }
-
-  #pump() {
+    const op = { kind, photo, run, ...Promise.withResolvers() };
+    this.waiting.push(op);
+    this.waiting.sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
     this.running ??= this.#work();
+    return op.promise;
   }
 
   async #work() {
     await null; // requests made in the same moment are weighed against each other
-    for (let op = this.#next(); op; op = this.#next()) {
+    for (let op = this.waiting.shift(); op; op = this.waiting.shift()) {
       this.active = op;
       let hasBegun = false;
       try {
         if (this.session?.closing || this.session?.photo.id !== op.photo.id) await this.#closeSession();
         const handle = op.interrupted ? null : this.#sessionFor(op.photo);
         const info = await handle?.ready;
-        if (op.interrupted) {
-          op.resolve(SUPERSEDED);
-          continue;
-        }
-        hasBegun = true;
-        op.resolve(await op.run(handle, info));
+        hasBegun = !op.interrupted;
+        op.resolve(hasBegun ? await op.run(handle, info) : SUPERSEDED);
       } catch (error) {
         if (op.interrupted && !error.powerCycle && (!hasBegun || error.code === 'lost')) {
           op.resolve(SUPERSEDED);
@@ -129,8 +101,7 @@ class DevelopQueue {
     if (error?.powerCycle) this.halted = error;
     // An error that is not about the photo would hit all the others as well.
     if (!(error instanceof CameraError) || PHOTO_ERRORS.has(error.code)) return;
-    for (const op of [...this.jobs.splice(0), ...this.slots.values()]) op.reject(error);
-    this.slots.clear();
+    for (const op of this.waiting.splice(0)) op.reject(error);
   }
 
   #sessionFor(photo) {

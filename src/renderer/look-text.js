@@ -1,7 +1,8 @@
 // How looks are written for people: values, groups, and the sheet with all values of a look.
 import { h } from './dom.js';
 import { filmLabel } from './films.js';
-import { getLocale, t } from './i18n.js';
+import { trimmed } from './format.js';
+import { t } from './i18n.js';
 
 /** Settings by panel, in the order of the "Develop" view. */
 export const GROUPS = [
@@ -23,7 +24,7 @@ function signed(value, thirds) {
   const abs = Math.abs(number);
   const rest = THIRDS[(abs % 1).toFixed(2)];
   if (thirds && rest) return `${sign}${Math.floor(abs) || ''}${rest}`;
-  return sign + new Intl.NumberFormat(getLocale(), { maximumFractionDigits: 1 }).format(abs);
+  return sign + trimmed(abs);
 }
 
 export function valueText(key, value) {

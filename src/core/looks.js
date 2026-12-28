@@ -9,11 +9,16 @@ const MAX_LOOKS = 1000;
 
 /** @param {{ data: object, changed: () => void }} file JSON store holding { looks: { id, name, look, created }[], unreadable?: any[] } */
 function createLooks(file) {
-  const { readable, unreadable } = readLists(file.data.looks, file.data.unreadable);
-  file.data.looks = readable;
-  if (unreadable.length) file.data.unreadable = unreadable;
-  else delete file.data.unreadable;
-  const { looks } = file.data;
+  const looks = [];
+  const unreadable = []; // single damaged entries are set aside instead of refusing to start
+  for (const entry of [file.data.looks, file.data.unreadable].filter(Array.isArray).flat()) {
+    try {
+      looks.push({ id: String(entry.id), name: cleanName(entry.name), look: cleanLook(entry.look), created: Number(entry.created) || 0 });
+    } catch {
+      unreadable.push(entry);
+    }
+  }
+  Object.assign(file.data, { looks, unreadable: unreadable.length ? unreadable : undefined });
   const find = (id) => {
     const found = looks.find((l) => l.id === id);
     if (!found) throw new Error('This look no longer exists');
@@ -25,20 +30,17 @@ function createLooks(file) {
     looks.push(entry);
     return entry;
   };
+  const isTaken = (name, among) => among.some((l) => l.name.toLowerCase() === name.toLowerCase());
   /** "Harbour", "Harbour 2", ... so that saving never replaces another look. */
   function freeName(name, except) {
-    const taken = new Set(looks.filter((l) => l !== except).map((l) => l.name.toLowerCase()));
+    const others = looks.filter((l) => l !== except);
     for (let n = 1; ; n++) {
       const suffix = n === 1 ? '' : ` ${n}`;
       const candidate = name.slice(0, MAX_NAME - suffix.length).trimEnd() + suffix;
-      if (!taken.has(candidate.toLowerCase())) return candidate;
+      if (!isTaken(candidate, others)) return candidate;
     }
   }
-  const seen = new Set();
-  for (const entry of looks) {
-    if (seen.has(entry.name.toLowerCase())) entry.name = freeName(entry.name, entry);
-    seen.add(entry.name.toLowerCase());
-  }
+  for (const [i, entry] of looks.entries()) if (isTaken(entry.name, looks.slice(0, i))) entry.name = freeName(entry.name, entry);
 
   return {
     getLooks: () => structuredClone(looks),
@@ -75,20 +77,6 @@ function cleanName(name) {
   const clean = typeof name === 'string' ? name.replace(/[\p{C}\s]+/gu, ' ').trim().slice(0, MAX_NAME).trim() : '';
   if (!clean) throw new TypeError('A look needs a name');
   return clean;
-}
-
-/** Sets single damaged entries aside instead of refusing to start. */
-function readLists(...lists) {
-  const readable = [];
-  const unreadable = [];
-  for (const entry of lists.filter(Array.isArray).flat()) {
-    try {
-      readable.push({ id: String(entry.id), name: cleanName(entry.name), look: cleanLook(entry.look), created: Number(entry.created) || 0 });
-    } catch {
-      unreadable.push(entry);
-    }
-  }
-  return { readable, unreadable };
 }
 
 module.exports = { createLooks };

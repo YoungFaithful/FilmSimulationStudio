@@ -7,7 +7,6 @@ const os = require('node:os');
 const path = require('node:path');
 const { fileURLToPath } = require('node:url');
 const { promisify } = require('node:util');
-const { cleanLook } = require('../core/look.mjs');
 const library = require('../core/recipe-library.json');
 const { listSources } = require('../core/volumes');
 
@@ -172,16 +171,13 @@ function registerIpc({ window, page, session, develop, store, getSettings, info,
   }));
   handle('saveLook', (name, look) => {
     check(isText(name), 'name');
-    return store.saveLook(name, cleanLook(look));
+    return store.saveLook(name, look);
   });
   handle('renameLook', (id, name) => {
     check(isText(id) && isText(name), 'name');
     store.renameLook(id, name);
   });
-  handle('deleteLook', (id) => {
-    check(isText(id), 'id');
-    store.deleteLook(id);
-  });
+  handle('deleteLook', store.deleteLook); // refuses anything but the id of a look
   handle('exportLooks', async () => {
     const { canceled, filePath } = await dialog.showSaveDialog(window, { defaultPath: `${strings.looksFile}.json`, filters: LOOK_FILES });
     if (canceled || !filePath) return false;
