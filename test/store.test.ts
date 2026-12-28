@@ -138,3 +138,23 @@ test('flush reports a failed write and succeeds on retry', async (t) => {
   await store.flush();
   assert.deepEqual(createStore(dir).getMarks('/card'), { a: { keep: true } });
 });
+
+test('locations belong to one source folder, survive a restart, and a damaged file is reported', async (t) => {
+  const dir = await tempDir(t);
+  const store = createStore(dir);
+  store.setLocations('/card', ['a', 'b'], { latitude: 52.51631234567, longitude: 13.3777 });
+  store.setLocations('/card', ['b'], { removed: true });
+  store.setLocations('/card', ['c'], null);
+  assert.throws(() => store.setLocations('/card', ['a'], { latitude: 91, longitude: 0 }), TypeError);
+  await store.flush();
+  const again = createStore(dir);
+  assert.deepEqual(again.getLocations('/card'), { a: { latitude: 52.516312, longitude: 13.3777 }, b: { removed: true } });
+  assert.deepEqual(again.getLocations('/backup'), {});
+  again.setLocations('/card', ['a', 'b'], null);
+  assert.deepEqual(again.getLocations('/card'), {});
+  await again.flush();
+  await fs.writeFile(path.join(dir, 'locations.json'), JSON.stringify({ '/card': { a: { latitude: 'x' }, b: 5, c: { latitude: 1, longitude: 2 } } }));
+  assert.deepEqual(createStore(dir).getLocations('/card'), { c: { latitude: 1, longitude: 2 } }, 'nonsense in the file never gets into a copy');
+  await fs.writeFile(path.join(dir, 'locations.json'), '{"/card"');
+  assert.deepEqual(Object.keys(createStore(dir).damagedFiles()), ['locations']);
+});

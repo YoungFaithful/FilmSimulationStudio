@@ -91,6 +91,14 @@ To rule out any change at all, slide the card's write-protect switch to "Lock". 
 
 Click "Capture time" and shift it for one photo, a selection, a group, a day or all photos. The app sorts them by the corrected time at once. When you finish, the new time is written **into the copies**. The files on the card and the 30-day safety copies keep the original time. Copies you made earlier are not changed.
 
+## Where a photo was taken
+
+Open "Info" in the single photo, or use the menu "Photo > Location". You can type coordinates, paste a link from Google Maps or Apple Maps, or copy the location of one photo and paste it to a selection. "Remove" takes the location out, also the names of city and country if the photo has them. The files on the card and the 30-day safety copies stay as they are: the change is written **into the copies** for backup, upload and dragging, and into newly developed pictures. Copies you made earlier are not changed.
+
+To share photos without their location, switch on "Without location" in the options for dragging or for the upload folder.
+
+On a Mac you can also search for a place, click on a map and see place names. This comes from Apple over the internet, so the app asks you first, see [Privacy](#privacy).
+
 ## Google Photos
 
 FilmSimulationStudio does not upload anything itself. There are two ways:
@@ -174,7 +182,7 @@ These points have not been tested on real hardware yet:
 - how a camera behaves after photos were deleted from its card on a computer
 - saving developed pictures to a real memory card, and dragging pictures out from one. Both were tried only with disk images and in simulation
 - dropping pictures into Google Photos: it may not accept `.HIF` files. Nor is it known whether it accepts the copies renamed to `.HEIC` and the RAF files
-- time correction of very large videos
+- correcting the time or location of very large videos
 - the photo lab with more than one camera: it has run on a single X-T5 of one owner, with firmware 4.31
 - whether the camera shows developed pictures that were saved on the card next to the original. Probably not, because of their names; the originals are not affected
 
@@ -187,7 +195,7 @@ These limits are known:
 
 ## Privacy
 
-FilmSimulationStudio makes no network connections and collects no usage data. Your photos stay on your computer. The "Open Google Photos" button only opens the website in your browser.
+FilmSimulationStudio works offline and collects no usage data. Your photos stay on your computer. The one exception needs your permission: if you switch on maps and place names (macOS only), Apple receives the piece of the map you are looking at, the coordinates of the photo whose capture data you have open, and the words you search for. Photos, file names and capture times are never sent. You can switch this off under Settings. The "Open Google Photos" button only opens the website in your browser.
 
 ## Build from source
 
@@ -227,6 +235,7 @@ FilmSimulationStudio hilft beim Sichten und Importieren von Fotos einer Fujifilm
 - **RAW-Dateien behaltener Fotos werden nur kopiert, wenn Sie sie mit „RAW behalten“ markieren.** Sonst bleiben sie auf der Karte.
 - **Eigene bearbeitete Bilder** wie `DSCF1234_edit.JPG` sind eigene Fotos mit eigenen Markierungen. Zum Original gehören nur Bilder, die die App selbst entwickelt hat.
 - **Google Fotos:** Ausgewählte Bilder lassen sich direkt ins Browserfenster ziehen. Gezogen werden geprüfte Kopien, die Fotos auf der Karte bleiben, wo sie sind. Wer „Originale direkt ziehen“ einschaltet, sollte die Dateien nicht im Finder auf derselben Karte oder im Papierkorb ablegen: Dann werden sie verschoben. Oder die App füllt einen Ordner. Diesen einmal auf photos.google.com in Chrome oder Edge unter „Ordner sichern“ auswählen.
+- **Aufnahmeort:** Unter „Info“ oder im Menü „Foto > Aufnahmeort“ festlegen, ändern, kopieren oder entfernen, auch für mehrere Fotos. Das steht nur in den Kopien, nie auf der Karte. Karten, Ortssuche und Ortsnamen kommen von Apple (nur Mac) und werden erst nach Ihrer Zustimmung geladen.
 - **Fotolabor (experimentell, nur Mac):** Eine per USB angeschlossene X-T5 entwickelt ihre RAF-Dateien neu. Bisher an einer einzigen Kamera mit Firmware 4.31 erprobt, dort ohne Fehler, auch mit allen 26 Rezepten der Bibliothek als Vorschau. Nur mit der X-T5, inoffiziell und auf eigene Gefahr.
 - **Erster Start auf dem Mac:** macOS blockiert die App zunächst, weil sie nicht von Apple beglaubigt ist. Unter Systemeinstellungen → Datenschutz & Sicherheit auf „Dennoch öffnen“ klicken und danach den Zugriff auf die Speicherkarte erlauben.
 

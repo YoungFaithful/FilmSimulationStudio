@@ -8,6 +8,7 @@ import path from 'node:path';
 import { constants } from 'node:fs';
 import { OLD_REJECTS_LIST } from './legacy.js';
 import { isInside, dayName, hashFile, unlessMissing, DESTS } from './plan.js';
+import type { LocationEdit } from './location.mjs';
 import { totalSize } from './scan.js';
 import type { Stats } from 'node:fs';
 import type { Progress, RunResult, SkipReason } from '../shared/types.js';
@@ -20,7 +21,7 @@ const REJECTS_LIST = '.filmsimulationstudio-rejects';
 const KEEP_REJECTS_DAYS = 30;
 const DAY = /^\d{4}-\d\d-\d\d$/;
 
-/** A finished copy. `shiftMin` is only set if the correction really is in the copy. */
+/** A finished copy. `shiftMin` and `location` are only set if the correction really is in the copy. */
 export type CopiedJob = Job & { copySize: number };
 
 export interface RunParams {
@@ -37,12 +38,15 @@ export interface RunParams {
   beforeDelete?: () => unknown;
   /** Corrects the dates inside a file (see meta.ts); required as soon as the plan holds a job with `shiftMin`. */
   shiftDates?: ShiftDates;
+  /** Changes or removes the location inside a file (see meta.ts); required as soon as the plan holds a job with `location`. */
+  writeLocation?: WriteLocation;
   /** The day from which kept rejects are counted. */
   now?: Date;
   /** Replaces functions of node:fs/promises, for fault injection in tests. */
   io?: Partial<Fsp>;
 }
 type ShiftDates = (file: string, minutes: number) => Promise<void>;
+type WriteLocation = (file: string, edit: LocationEdit) => Promise<void>;
 
 /** What the functions below share during one run. */
 interface Run {
@@ -51,6 +55,7 @@ interface Run {
   signal: AbortSignal | undefined;
   onCopied: RunParams['onCopied'] | undefined;
   shiftDates: ShiftDates | undefined;
+  writeLocation: WriteLocation | undefined;
   today: string;
   progress: (p: Progress) => void;
   verifiedRejects: Set<string>;
@@ -61,7 +66,7 @@ interface KeptReject { since: string; size?: number | undefined; mtimeMs?: numbe
 
 /** @param plan from buildPlan() */
 async function runPlan(
-  plan: Plan, { root, allowDelete, onProgress, signal, onCopied, beforeDelete, shiftDates, now = new Date(), io = {} }: RunParams,
+  plan: Plan, { root, allowDelete, onProgress, signal, onCopied, beforeDelete, shiftDates, writeLocation, now = new Date(), io = {} }: RunParams,
 ): Promise<RunResult> {
   const run: Run = {
     fsp: { ...fs, ...io },
@@ -69,6 +74,7 @@ async function runPlan(
     signal,
     onCopied,
     shiftDates,
+    writeLocation,
     today: dayName(now),
     // A failing display must neither stop a copy nor influence deletion.
     progress: (p) => { try { onProgress?.(p); } catch { /* ignored on purpose */ } },
@@ -89,6 +95,7 @@ async function runPlan(
   if (!shiftDates && plan.jobs.some((j) => j.shiftMin)) {
     return fail('', 'shiftUnavailable'); // rather nothing than copies with the wrong time
   }
+  if (!writeLocation && plan.jobs.some((j) => j.location)) return fail('', 'locationUnavailable');
   for (const dest of DESTS) result.skipped += plan.summary?.[dest]?.skipped || 0;
 
   try {
@@ -118,6 +125,8 @@ function shouldStop({ signal, result }: Run) {
 // ---------------------------------------------------------------- copying
 
 const partOf = (job: Job) => `${job.dst}.part`;
+/** Whether the metadata of the copy will differ from those of the original. */
+const isEdited = (job: Job) => Boolean(job.shiftMin || job.location);
 /** ExifTool writes the corrected file under this name before it replaces the .part file. */
 const exiftoolTempOf = (job: Job) => `${partOf(job)}_exiftool_tmp`;
 
@@ -159,15 +168,15 @@ async function copyAll(jobs: Job[], run: Run) {
 }
 
 async function describeCopy(job: Job, outcome: 'copied' | 'existed', fsp: Fsp): Promise<CopiedJob> {
-  const { shiftMin, ...rest } = job;
+  const { shiftMin, location, ...rest } = job;
   const copy = { ...rest, copySize: (await fsp.lstat(job.dst)).size };
-  // A file that existed was found identical to the original, so it holds the uncorrected time.
-  return shiftMin && outcome === 'copied' ? { ...copy, shiftMin } : copy;
+  // A file that existed was found identical to the original, so it holds the uncorrected time and location.
+  return outcome === 'copied' ? { ...copy, ...(shiftMin && { shiftMin }), ...(location && { location }) } : copy;
 }
 
 /** Copies one file so that the final name only ever appears with complete, verified content. @param onBytes can stop the copy by throwing */
 async function copyVerified(
-  job: Job, { fsp, root, today, shiftDates }: Pick<Run, 'fsp' | 'root' | 'today' | 'shiftDates'>, onBytes: (bytes: number) => void,
+  job: Job, { fsp, root, today, shiftDates, writeLocation }: Pick<Run, 'fsp' | 'root' | 'today' | 'shiftDates'> & Partial<Pick<Run, 'writeLocation'>>, onBytes: (bytes: number) => void,
 ): Promise<'copied' | 'existed'> {
   const folder = path.dirname(job.dst);
   await fsp.mkdir(folder, { recursive: true });
@@ -198,12 +207,12 @@ async function copyVerified(
       await target.close();
     }
     if ((await hashFile(part, fsp)) !== expected) throw new Error('The copy differs from the original');
-    if (job.shiftMin) await correctTime(part, job, fsp, shiftDates!);
+    if (isEdited(job)) await editCopy(part, job, fsp, shiftDates, writeLocation);
     await publish(part, job.dst, fsp);
   } catch (err) {
     // `part` was created by this very call: 'wx' refuses existing files.
     await fsp.unlink(part).catch(() => {});
-    if (job.shiftMin) await fsp.unlink(exiftoolTempOf(job)).catch(() => {});
+    if (isEdited(job)) await fsp.unlink(exiftoolTempOf(job)).catch(() => {});
     throw err;
   }
   // Only files on this list are ever purged. A crash before this line leaves one file too many, never one too few.
@@ -212,12 +221,16 @@ async function copyVerified(
   return 'copied';
 }
 
-/** Changes the verified copy, never the original. shiftDates checks its own result. */
-async function correctTime(part: string, job: Job, fsp: Fsp, shiftDates: ShiftDates) {
-  await shiftDates(part, job.shiftMin!);
+/** Changes the verified copy, never the original. Both functions check their own result. */
+async function editCopy(part: string, job: Job, fsp: Fsp, shiftDates?: ShiftDates, writeLocation?: WriteLocation) {
+  if (job.shiftMin) await shiftDates!(part, job.shiftMin);
+  if (job.location) {
+    if (!writeLocation) throw new Error('locationUnavailable');
+    await writeLocation(part, job.location);
+  }
   const handle = await fsp.open(part, 'r+'); // the file was replaced, so it has to be synced again
   try {
-    await handle.utimes(new Date(), new Date(job.correctedTime!));
+    await handle.utimes(new Date(), new Date(job.shiftMin ? job.correctedTime! : job.mtimeMs));
     await handle.sync();
   } finally {
     await handle.close();

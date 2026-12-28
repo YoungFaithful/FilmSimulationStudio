@@ -22,6 +22,18 @@ Simpler screens with the same functions:
 - Messages with "Undo" appear above the bar at the bottom and no longer cover the photos at the top. Correcting the capture time can be undone there too.
 - "With RAW" for dragging is asked where it matters: in the explanation of the drag field, and in the bar when a photo is only a RAW file.
 
+New:
+
+- **Where a photo was taken.** The capture data of a photo show its location. You can set, change, copy, paste and remove it for one photo or a selection: under "Info" or in the menu "Photo > Location". Type or paste coordinates or a link from Google Maps or Apple Maps. The card is never changed; the location is written into the copies for backup, upload and dragging, and into newly developed pictures.
+- **Maps, place search and place names from Apple** (macOS only, off until you agree): search for a place or click on the map. The app says beforehand what is sent to Apple, and you can switch it off in the settings.
+- **Without location:** an option for dragging and for the upload folder removes the location from the copies you share.
+- A small pin marks photos with a location. "View > Only photos without location" shows the others.
+
+Changed:
+
+- The capture data of photos you opened with an earlier version are read once more, to find their location.
+- If a location cannot be written into a copy, that copy counts as failed and nothing is deleted, as with a corrected capture time.
+
 ## 0.3.0 – 2026-12-28
 
 New:

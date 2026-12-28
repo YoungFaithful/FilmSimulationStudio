@@ -6,7 +6,7 @@ import type { FtApi, IpcCallName, IpcEventName, IpcEvents } from '../shared/ipc.
 
 const EVENTS = new Set(['progress', 'meta', 'sources', 'fullscreen', 'command', 'develop', 'developProgress', 'drag', 'versions'] as const satisfies IpcEventName[]);
 const CALLS = [
-  'init', 'listSources', 'chooseFolder', 'scan', 'getMeta', 'setMarks', 'setTimeShift', 'setSettings', 'previewPlan', 'runPlan',
+  'init', 'listSources', 'chooseFolder', 'scan', 'getMeta', 'setMarks', 'setTimeShift', 'setLocation', 'mapPicture', 'findPlaces', 'placeName', 'openMapsLegal', 'setSettings', 'previewPlan', 'runPlan',
   'cancelRun', 'reveal', 'openGooglePhotos', 'openVideo', 'eject',
   'prepareDrag', 'startDrag', 'cancelDrag', 'revealPhoto', 'openProjectPage', 'setMenuState', 'popupMenu',
   'developOpen', 'developRender', 'developExport', 'developSaveAs', 'developDiscard', 'developCancel', 'developClose', 'developReset',

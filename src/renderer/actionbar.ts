@@ -12,7 +12,7 @@ import { hasExtraRaw, isTakenBack } from './decision.js';
 import { barContent } from './visible.js';
 
 export const PHOTO_MENU: MenuEntry[] = [
-  'single', 'toggleSelect', '-', 'drop', 'keepRaw', '-', 'develop', 'pasteLook', '-', 'shift', 'reveal', '-', 'selectAll', 'selectNone',
+  'single', 'toggleSelect', '-', 'drop', 'keepRaw', '-', 'develop', 'pasteLook', '-', 'shift', 'locationSet', 'reveal', '-', 'selectAll', 'selectNone',
 ];
 
 export interface CommandButton extends HTMLButtonElement { action: CommandName }

@@ -536,7 +536,7 @@ function drawResult() {
       h('button', { onclick: () => { result.isShown = false; drawResult(); drawPicture(); } }, t('continueEditing'))));
 }
 
-const keptText = ({ isTimeProblem }: UnsavedPicture) => t(isTimeProblem ? 'keptTimeText' : 'keptText');
+const keptText = ({ isTimeProblem, isLocationProblem }: UnsavedPicture) => t(isTimeProblem ? 'keptTimeText' : isLocationProblem ? 'keptLocationText' : 'keptText');
 
 /** Nothing is lost when neither the card nor the folder took the picture. */
 function drawKept(picture: UnsavedPicture) {
@@ -547,7 +547,7 @@ function drawKept(picture: UnsavedPicture) {
 
 /** @param then gets what became of the picture, '' when it still waits */
 function keptButtons(picture: UnsavedPicture, then: (outcome: string) => void = () => {}) {
-  const save = h('button.primary', { onclick: () => saveKept(picture).then(then) }, icon('disk'), t(picture.isTimeProblem ? 'saveUncorrected' : 'saveAs'));
+  const save = h('button.primary', { onclick: () => saveKept(picture).then(then) }, icon('disk'), t(picture.isTimeProblem || picture.isLocationProblem ? 'saveUncorrected' : 'saveAs'));
   let isSure = false;
   const discard: HTMLButtonElement = h('button', { onclick: async () => {
     if (!isSure) {
@@ -575,12 +575,13 @@ export function keptItem({ token, name }: UnsavedPicture) {
 
 /** @returns the message about the new file, '' when it was not saved */
 async function saveKept(picture: UnsavedPicture) {
-  const { token, isTimeProblem } = picture;
-  const answer = await ft.developSaveAs(token, isTimeProblem).catch((error: Error) => ({ error: { code: 'unknown', reason: error.message }, file: undefined }));
+  const { token, isTimeProblem, isLocationProblem } = picture;
+  const answer = await ft.developSaveAs(token, Boolean(isTimeProblem || isLocationProblem)).catch((error: Error) => ({ error: { code: 'unknown', reason: error.message }, file: undefined }));
   if (answer?.error) {
     toast(`${t('developFailed')}: ${problemTextOf(answer.error as DevelopError)}`, 'reject', 6000);
-    if (answer.error.code !== 'time') return '';
-    picture.isTimeProblem = true; // from now on without the correction
+    if (answer.error.code !== 'time' && answer.error.code !== 'location') return '';
+    picture.isTimeProblem = answer.error.code === 'time';
+    picture.isLocationProblem = answer.error.code === 'location'; // from now on without the correction
     emit('unsaved');
   }
   if (!answer?.file) return '';

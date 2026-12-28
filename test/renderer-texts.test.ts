@@ -15,6 +15,7 @@ const shape = (value: unknown): unknown => (value && typeof value === 'object' &
 test('German and English have the same texts', async () => {
   for (const [file, { de, en }] of Object.entries({
     'i18n-develop.js': await import('../src/renderer/i18n-develop.js'), 'i18n-flow.js': await import('../src/renderer/i18n-flow.js'),
+    'i18n-location.js': await import('../src/renderer/i18n-location.js'),
   })) {
     assert.deepEqual(shape(de), shape(en), file);
   }
@@ -61,6 +62,6 @@ test('every setting, option, tag and stop code has a text', async () => {
   }
   const recipes = JSON.parse(readFileSync(path.join(SOURCES, 'core/recipe-library.json'), 'utf8'));
   for (const tag of ((recipes.recipes || recipes) as Recipe[]).flatMap((r) => r.tags)) assert.ok(de.tags[tag], `tag ${tag}`);
-  for (const code of ['apps', 'busy', 'noCamera', 'severalCameras', 'open', 'model', 'firmware', 'mode', 'raf', 'photo', 'disk', 'space', 'folder', 'save', 'time', 'refused', 'lost', 'helper', 'platform', 'screenshot'] as const)
+  for (const code of ['apps', 'busy', 'noCamera', 'severalCameras', 'open', 'model', 'firmware', 'mode', 'raf', 'photo', 'disk', 'space', 'folder', 'save', 'time', 'location', 'refused', 'lost', 'helper', 'platform', 'screenshot'] as const)
     assert.ok(de.problems[code], `problem ${code}`);
 });

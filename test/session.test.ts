@@ -256,3 +256,50 @@ test('a picture saved after another scan of the same folder belongs to its photo
   assert.deepEqual(session.source!.photos[0].saved?.map((f) => f.name), ['DSCF0001.HIF']);
   await session.store.flush();
 });
+
+const GATE = { latitude: 52.5163, longitude: 13.3777 };
+
+test('a location belongs to the photo until the next scan and after it, and the card stays as it is', async (t) => {
+  const { root, session, store, photos } = await setup(t);
+  const good = photos.find((p) => p.name === 'GOOD')!;
+  assert.equal(good.location, null);
+  assert.deepEqual(session.setLocation([good.id], GATE).map((p) => [p.name, p.location]), [['GOOD', GATE]]);
+  assert.deepEqual((await session.scan(root)).photos.map((p) => [p.name, p.location]).sort(), [['BAD', null], ['GOOD', GATE]]);
+  assert.deepEqual(Object.values(store.getLocations(root)), [GATE]);
+  const again = session.source!.photos.find((p) => p.name === 'GOOD')!;
+  assert.equal(session.setLocation([again.id], null)[0].location, null);
+  assert.deepEqual([store.getLocations(root), await tree(root)], [{}, CARD]);
+});
+
+test('a location that changes after the summary stops the run', async (t) => {
+  const { session, photos, outside } = await setup(t);
+  session.setLocation([photos.find((p) => p.name === 'GOOD')!.id], GATE);
+  await session.previewPlan({ backup: true });
+  session.setLocation([photos.find((p) => p.name === 'GOOD')!.id], { removed: true });
+  assert.deepEqual([await session.runPlan({ backup: true }), await outside()], [{ status: 'changed' }, []]);
+});
+
+test('without a way to write locations nothing is copied and nothing deleted', async (t) => {
+  const { root, session, mark, photos, outside } = await setup(t);
+  mark('BAD', { reject: true });
+  session.setLocation([photos.find((p) => p.name === 'GOOD')!.id], GATE);
+  await session.previewPlan(OPTIONS);
+  const { result } = await session.runPlan(OPTIONS) as Outcome;
+  assert.deepEqual([result.failed, result.deleted, await tree(root), await outside()], [[{ path: '', error: 'locationUnavailable' }], 0, CARD, []]);
+});
+
+test('capture data that an earlier version read is read once more, and kept when that fails', async (t) => {
+  const { root, session, store, photos } = await setup(t, { card: ['A.HIF', 'B.HIF'] });
+  const keyOf = (name: string) => photos.find((p) => p.name === name)!.key;
+  await new Promise((resolve) => setTimeout(resolve, 20)); // the first round, which finds nothing
+  store.putMeta(keyOf('A'), { iso: 100, location: null });
+  store.putMeta(keyOf('B'), { iso: 200 });
+  const asked: string[] = [];
+  session.metaReader.readMany = async (list) => list.map((photo) => { asked.push(photo.name); return {}; });
+  await session.scan(root);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(asked, ['B']);
+  assert.deepEqual(store.getMetaCache()[keyOf('B')], { iso: 200 });
+  const id = session.source!.photos.find((p) => p.name === 'B')!.id;
+  assert.deepEqual((await session.getMeta(id))?.location, undefined);
+});

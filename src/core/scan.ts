@@ -4,6 +4,7 @@
 import type { Dirent } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import type { LocationEdit } from './location.mjs';
 import { newestFirst as newestVersionFirst, parseVersion } from './versions.js';
 import { shiftTime } from './wall-clock.js';
 import type { FileKind, Meta } from '../shared/types.js';
@@ -35,6 +36,8 @@ export interface Photo {
   files: PhotoFile[];
   time: number;
   shiftMin: number;
+  /** What the photographer decided about the location. */
+  location?: LocationEdit | undefined;
   size: number;
 }
 /** A photo while its files are being collected. */

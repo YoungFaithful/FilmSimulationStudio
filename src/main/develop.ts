@@ -5,7 +5,8 @@ import path from 'node:path';
 import { DevelopQueue, CameraError, type Superseded } from '../core/develop-queue.js';
 import { cleanLook, fitLook, HEIF_NEEDS, heifProblem, lookText, readAsShot, type Look } from '../core/look.mjs';
 import { hashFile, isInside, nearestExisting } from '../core/plan.js';
-import type { MetaReader } from '../core/meta.js';
+import type { LocationEdit } from '../core/location.mjs';
+import type { CopyEditor } from '../core/meta.js';
 import { saveBeside, SaveError, type Journal, type Leftover, type SaveJob } from '../core/save-beside.js';
 import type { Photo } from '../core/scan.js';
 import type { DevelopedRecord } from '../core/store.js';
@@ -29,7 +30,7 @@ export interface DevelopDeps {
   findPhoto: (id: number) => Photo | undefined;
   getSource: () => Pick<OpenSource, 'number' | 'root' | 'card'> | null;
   getSettings: () => Pick<Settings, 'developDir' | 'developPlace'>;
-  metaReader: Pick<MetaReader, 'shiftDates'>;
+  metaReader: CopyEditor;
   /** @returns the id of the picture */
   onSaved?: (photo: Photo, file: DevelopedRecord, place: DevelopPlace) => string;
   /** Where files are noted before they are created next to an original. */
@@ -53,6 +54,7 @@ interface DevelopPhoto {
   key: string;
   name: string;
   shiftMin: number;
+  location: LocationEdit | undefined;
   /** Path of the RAW file. */
   raf: string;
   photoId: number;
@@ -64,7 +66,9 @@ interface Target { folder: string; isBeside: boolean; lookName: string }
 type Extension = SaveJob['extension'];
 type SavedAt = { file: Omit<DevelopedRecord, 'look'>; place: DevelopPlace; fallback?: SaveErrorCode | undefined };
 /** A finished picture that could not be saved anywhere. It stays in the temporary folder until the app quits. */
-interface Unsaved { file: string; photo: DevelopPhoto; look: string; extension: Extension }
+interface Unsaved { file: string; photo: DevelopPhoto; look: string; extension: Extension; /** Which correction failed last. */ problem: Correction | undefined; /** Those the user gave up. */ without: Set<Correction> }
+/** What the photographer changed about a photo; also the code of the error when it cannot be written. */
+type Correction = 'time' | 'location';
 
 const KINDS: Record<RenderSlot, RenderKind> = { preview: 'small-jpeg', detail: 'full-jpeg' };
 const MIN_FREE_BYTES = 150e6; // a result that cannot be saved would leave the camera in the middle of its work
@@ -182,21 +186,23 @@ class Develop {
   /**
    * Saves a picture that could be saved nowhere before. An existing file is not replaced, the new one gets a number then.
    * @param target chosen by the user
-   * @param isUncorrected keep the time of the camera clock, for a picture whose time could not be corrected
+   * @param isUncorrected leave out the correction that failed last: keep the time of the camera clock, or the original location
    */
   async saveAs(token: string, target: string, isUncorrected = false): Promise<{ file: string; error?: never } | { error: DevelopError; file?: never }> {
     const unsaved = this.unsaved.get(token);
     if (!unsaved) throw new TypeError('invalid argument: kept');
-    const { photo, look, extension } = unsaved;
+    const { photo, look, extension, without } = unsaved;
+    if (isUncorrected && unsaved.problem) without.add(unsaved.problem);
     try {
       await this.#checkFolder(path.dirname(target));
       const name = path.basename(target);
-      const saved = await this.#saveInFolder(unsaved.file, photo, path.dirname(target), name.toUpperCase().endsWith(extension) ? name.slice(0, -extension.length) : name, extension, isUncorrected);
+      const saved = await this.#saveInFolder(unsaved.file, photo, path.dirname(target), name.toUpperCase().endsWith(extension) ? name.slice(0, -extension.length) : name, extension, without);
       this.unsaved.delete(token);
       this.onSaved?.(photo.photo, { ...saved, look }, 'folder');
       await fs.rm(unsaved.file, { force: true }).catch(() => {});
       return { file: saved.path };
     } catch (error) {
+      unsaved.problem = correctionIn(error);
       return { error: describe(error instanceof CameraError ? error : new CameraError('save', (error as Error).message)) };
     }
   }
@@ -239,7 +245,7 @@ class Develop {
   #photo(id: number): DevelopPhoto {
     const photo = this.findPhoto(id);
     if (!photo?.raw) throw new TypeError('invalid argument: id');
-    return { id: `${this.getSource()!.number}|${id}`, key: photo.key, name: photo.name, shiftMin: photo.shiftMin, raf: photo.raw.path, photoId: id, photo, root: this.getSource()!.root };
+    return { id: `${this.getSource()!.number}|${id}`, key: photo.key, name: photo.name, shiftMin: photo.shiftMin, location: photo.location, raf: photo.raw.path, photoId: id, photo, root: this.getSource()!.root };
   }
 
   #openSession(photo: DevelopPhoto) {
@@ -276,7 +282,7 @@ class Develop {
     };
     const saved = await this.#save(result.file, photo, look, extension, target, journal).catch((error: Error) => {
       const token = `u${this.nextFile++}`;
-      this.unsaved.set(token, { file: result.file, photo, look, extension });
+      this.unsaved.set(token, { file: result.file, photo, look, extension, problem: correctionIn(error), without: new Set() });
       onKept(token);
       throw error instanceof CameraError ? error : new CameraError('save', error.message); // the camera is fine
     });
@@ -288,7 +294,8 @@ class Develop {
 
   /**
    * Next to the original the picture keeps the time of the camera clock, like all files there: a correction is written into
-   * the copies when they are made. In the folder it is a finished copy and gets the corrected time now.
+   * the copies when they are made. In the folder it is a finished copy and gets the corrected time now. A changed location is
+   * in both from the start: it goes into our own new file before that gets a name, never into one that exists.
    */
   async #save(from: string, photo: DevelopPhoto, look: string, extension: Extension, target: Target, journal: Journal): Promise<SavedAt> {
     let fallback: SaveErrorCode | undefined;
@@ -296,7 +303,9 @@ class Develop {
       try {
         if (this.isSourceBusy?.()) throw new SaveError('busy');
         const suffix = this.simulated ? `${look}-simulated` : look;
-        return { file: await saveBeside({ from, root: photo.root, original: photo.photo.raw!, suffix, extension, journal }), place: 'original' };
+        const file = await this.#withCorrections(from, photo, extension, ['location'], (source) =>
+          saveBeside({ from: source, root: photo.root, original: photo.photo.raw!, suffix, extension, journal }));
+        return { file, place: 'original' };
       } catch (error) {
         if (!(error instanceof SaveError)) throw error;
         fallback = error.code;
@@ -313,17 +322,28 @@ class Develop {
   }
 
   /** `from` stays as it is, so that it can be saved elsewhere when this fails. */
-  async #saveInFolder(from: string, photo: DevelopPhoto, folder: string, name: string, extension: Extension, isUncorrected = false) {
-    let source = from;
-    try {
-      if (photo.shiftMin && !isUncorrected) {
-        source = this.#newFile(extension);
-        await fs.copyFile(from, source, fs.constants.COPYFILE_EXCL);
-        await this.metaReader.shiftDates(source, photo.shiftMin).catch((error: Error) => { throw new CameraError('time', error.message); });
-      }
+  async #saveInFolder(from: string, photo: DevelopPhoto, folder: string, name: string, extension: Extension, without = new Set<Correction>()) {
+    return this.#withCorrections(from, photo, extension, (['time', 'location'] as const).filter((c) => !without.has(c)), async (source) => {
       const file = await saveCopy(source, folder, name, extension);
       const { size, mtimeMs } = await fs.lstat(file);
       return { path: file, size, mtimeMs };
+    });
+  }
+
+  /** Writes the corrections of the photographer into a temporary copy of the picture, as far as there are any, and passes that on. */
+  async #withCorrections<Result>(from: string, { shiftMin, location }: DevelopPhoto, extension: Extension, wanted: readonly Correction[], use: (source: string) => Promise<Result>) {
+    const shift = wanted.includes('time') ? shiftMin : 0;
+    const edit = wanted.includes('location') ? location : undefined;
+    let source = from;
+    try {
+      if (shift || edit) {
+        source = this.#newFile(extension);
+        await fs.copyFile(from, source, fs.constants.COPYFILE_EXCL);
+        const failsAs = (code: Correction) => (error: Error) => { throw new CameraError(code, error.message); };
+        if (shift) await this.metaReader.shiftDates(source, shift).catch(failsAs('time'));
+        if (edit) await (this.metaReader.writeLocation?.(source, edit) ?? Promise.reject(new Error('locationUnavailable'))).catch(failsAs('location'));
+      }
+      return await use(source);
     } finally {
       if (source !== from) await fs.rm(source, { force: true }).catch(() => {});
     }
@@ -380,6 +400,8 @@ const describe = (thrown: unknown): DevelopError => {
   const error = thrown as Error & { code?: string; powerCycle?: boolean };
   return { code: error.code || 'unknown', reason: error.message, powerCycle: Boolean(error.powerCycle) };
 };
+
+const correctionIn = (error: unknown): Correction | undefined => (error instanceof CameraError && (error.code === 'time' || error.code === 'location') ? error.code : undefined);
 
 const isThere = (file: string) => fs.lstat(file).then(() => true, () => false);
 

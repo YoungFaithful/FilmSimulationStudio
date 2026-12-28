@@ -409,3 +409,42 @@ test('a picture that cannot be saved does not take the waiting preview with it',
   assert.deepEqual(result.failed.map((f) => [f.id, f.error.code]).sort(), [[0, 'save'], [1, 'save']]);
   assert.deepEqual([preview.error, preview.width], [undefined, 3888]);
 });
+
+test('a changed location is in the new file from the start, next to the original and in the folder; the RAW stays', options, async (t) => {
+  const written: string[] = [];
+  const writeLocation = async (file: string, edit: unknown) => { written.push(path.dirname(file)); await fs.appendFile(file, JSON.stringify(edit)); };
+  const { develop, dir, root, photos, settings, added, inFolder } = await setUpBeside(t, { metaReader: { shiftDates: async () => { throw new Error('not here'); }, writeLocation } });
+  const raw = await fs.readFile(photos[0].raw.path);
+  photos[0].location = { removed: true };
+  const [done] = (await develop.export([0, 1], { film: 'velvia' }, { format: 'jpeg' })).done;
+  assert.equal(done.place, 'original');
+  assert.deepEqual(await added(), ['DSCF0000_velvia.JPG', 'DSCF0001_velvia.JPG']);
+  const endOf = async (file: string) => (await fs.readFile(file)).subarray(-16).toString();
+  assert.equal(await endOf(path.join(root, 'DSCF0000_velvia.JPG')), '{"removed":true}');
+  assert.notEqual(await endOf(path.join(root, 'DSCF0001_velvia.JPG')), '{"removed":true}');
+  settings.developPlace = 'folder';
+  await develop.export([0], { film: 'velvia' }, { format: 'jpeg' });
+  assert.equal(await endOf(path.join(settings.developDir, (await inFolder())[0])), '{"removed":true}');
+  assert.deepEqual(new Set(written), new Set([path.join(dir, 'temp')]), 'never written into a file on the card');
+  assert.deepEqual(await fs.readFile(photos[0].raw.path), raw);
+  assert.deepEqual(await fs.readdir(path.join(dir, 'temp')), []);
+});
+
+test('the location cannot be written: the picture is kept, and can be saved without it but with the corrected time', options, async (t) => {
+  const shifted: string[] = [];
+  let failsTime = true;
+  const { develop, dir, photos, added, inFolder } = await setUpBeside(t, { metaReader: {
+    shiftDates: async (file: string) => { shifted.push(file); if (failsTime) throw new Error('injected'); }, writeLocation: async () => { throw new Error('injected'); },
+  } });
+  photos[0].location = { latitude: 52.5163, longitude: 13.3777 };
+  photos[0].shiftMin = 60;
+  const { failed } = await develop.export([0], {}, { format: 'jpeg' });
+  assert.deepEqual([failed.map((f) => f.error.code), await added(), await inFolder().then((f) => f.length)], [['location'], [], 0], 'neither on the card nor in the folder');
+  const kept = failed[0].kept!;
+  const target = path.join(dir, 'elsewhere/DSCF0000.JPG');
+  failsTime = false;
+  assert.equal((await develop.saveAs(kept, target)).error!.code, 'location');
+  const before = shifted.length;
+  assert.equal((await develop.saveAs(kept, target, true)).file, target);
+  assert.equal(shifted.length, before + 1, 'only what failed is left out');
+});

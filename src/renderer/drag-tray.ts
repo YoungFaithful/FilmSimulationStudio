@@ -3,6 +3,7 @@
 import type { DragState } from '../shared/types.js';
 import { h, icon, openDialog } from './dom.js';
 import { t } from './i18n.js';
+import { dragLocationChoice } from './location-online.js';
 import { emit, state, type PagePhoto } from './state.js';
 
 const { ft } = window;
@@ -88,7 +89,7 @@ export function createTray(photosOf: () => PagePhoto[], isChosen: () => boolean 
   const line = h('span');
   const dragged = () => photosOf().filter((photo) => hasPicture(photo) || (raw.checked && photo.raw));
   /** Changes with everything that leads to other copies. */
-  const keyOf = (photos: PagePhoto[]) => JSON.stringify([state.source?.scan, raw.checked, photos.map((p) => [p.id, p.versions[0]?.id, p.shiftMin])]);
+  const keyOf = (photos: PagePhoto[]) => JSON.stringify([state.source?.scan, raw.checked, state.settings.dragWithoutLocation, photos.map((p) => [p.id, p.versions[0]?.id, p.shiftMin, p.location])]);
   const explain = () => { if (!isExplained) openShare(photosOf()); };
   /** @param isNow the user is about to drag */
   const start = (isNow: boolean) => {

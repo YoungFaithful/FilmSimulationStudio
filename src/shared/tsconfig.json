@@ -5,5 +5,5 @@
     "outDir": "../../out", "tsBuildInfoFile": "../../out/shared.tsbuildinfo",
     "module": "NodeNext"
   },
-  "include": ["*.ts", "../core/look.mts"]
+  "include": ["*.ts", "../core/look.mts", "../core/location.mts"]
 }

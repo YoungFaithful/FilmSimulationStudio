@@ -10,6 +10,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { editKey, isSameResult, type Location, type LocationEdit } from './location.mjs';
 import { totalSize } from './scan.js';
 import { developedOf } from './versions.js';
 import { shiftTime } from './wall-clock.js';
@@ -35,6 +36,8 @@ export interface Job {
   verifyOnly?: true;
   /** Minutes to add to the dates inside the copy. */
   shiftMin?: number;
+  /** What to write into the copy about the place it was taken. */
+  location?: LocationEdit;
   /** Becomes the modification time of a copy with `shiftMin`. */
   correctedTime?: number;
 }
@@ -72,6 +75,10 @@ export interface PlanInput {
   copies?: Copies;
   /** Minutes per photo key, from store.getShifts(). */
   shifts?: Record<string, number>;
+  /** Changed and removed locations by photo key, from store.getLocations(). */
+  locations?: Record<string, LocationEdit>;
+  /** What the file on the source says; undefined while unknown. */
+  originalLocation?: (key: string) => Location | null | undefined;
   settings?: Partial<DestFolders>;
   options?: PlanOptions;
   isRawWanted?: (key: string) => boolean;
@@ -80,20 +87,21 @@ export interface PlanInput {
 }
 
 async function buildPlan({
-  root, photos: scanned, marks = {}, history = {}, copies = {}, shifts = {}, settings = {}, options = {},
+  root, photos: scanned, marks = {}, history = {}, copies = {}, shifts = {}, locations = {}, originalLocation = () => undefined, settings = {}, options = {},
   isRawWanted = () => false, hashes = new Map(), hash = hashFile,
 }: PlanInput): Promise<Plan> {
-  const photos = scanned.map((photo) => withShift(photo, shifts[photo.key] || 0));
+  const photos = scanned.map((photo) => ({ ...withShift(photo, shifts[photo.key] || 0), location: locations[photo.key] }));
   const deletes = options.del ? listDeletes(photos, marks, options, isRawWanted) : [];
   const wanted = listCopies({ photos, marks, history, recorded: copies, options, deletes });
   const isActive: Partial<Record<Dest, boolean>> = { ...options, rejects: deletes.some((d) => d.needsCopy) };
 
   // The rest of the summary is filled in below.
-  const plan: Plan = { jobs: [], deletes, blocked: [], summary: { shifted: null, warnings: [] } as unknown as PlanSummary };
-  const claimed = new Map<string, string>(); // destinations taken by this plan -> source file
+  const plan: Plan = { jobs: [], deletes, blocked: [], summary: { shifted: null, located: null, warnings: [] } as unknown as PlanSummary };
+  const claimed = new Map<string, string>(); // destinations taken by this plan -> see claimant()
   const targets: Target[] = [];
   const hashOf = (file: string) => cachedHash(file, hashes, hash);
   let outdated = 0;
+  let misplaced = 0;
   for (const dest of DESTS) {
     const dir = settings[`${dest}Dir`] || '';
     const stats: DestSummary = { files: 0, images: 0, raws: 0, videos: 0, bytes: 0, skipped: 0, freeBytes: null, dir };
@@ -109,26 +117,33 @@ async function buildPlan({
 
     const recorded = dest === 'rejects' ? new Map<PhotoFile, CopyRecord>() : await findRecorded(wanted[dest], copies[dest], dir);
     // Known copies take their places first: another photo of the same name must not mistake one for its own.
-    for (const [file, copy] of recorded) claimed.set(claimOf(copy.dst), file.path);
+    for (const [file, copy] of recorded) claimed.set(claimOf(copy.dst), claimant(file, copy.location));
     for (const { photo, file } of wanted[dest]) {
+      const location = locationFor(dest, photo, options);
+      const hasOther = (written: string) => !isSameResult(written, editKey(location), originalLocation(photo.key));
       if (recorded.has(file)) {
         stats.skipped += 1;
         if (recorded.get(file)!.shiftMin !== photo.shiftMin) outdated += 1;
+        if (hasOther(recorded.get(file)!.location ?? '')) misplaced += 1;
         continue;
       }
       const folder = targetFolder(dest, dir, photo);
-      const place = await findPlace(folder, targetName(dest, file, options), file, claimed, hashOf);
+      const place = await findPlace(folder, targetName(dest, file, options), file, claimant(file, editKey(location)), claimed, hashOf);
       if (place.duplicate) continue;
-      if (place.exists) stats.skipped += 1;
-      else count(stats, file);
+      if (place.exists) {
+        stats.skipped += 1;
+        if (hasOther('')) misplaced += 1; // identical to the original
+      } else count(stats, file);
       // Before a file is deleted, its copy is compared once more in the run itself.
-      if (!place.exists || dest === 'rejects') plan.jobs.push(toJob(dest, photo, file, place));
+      if (!place.exists || dest === 'rejects') plan.jobs.push(toJob(dest, photo, file, place, location));
     }
     targets.push({ dest, device, stats });
   }
 
   const shiftedJobs = plan.jobs.filter((j) => j.shiftMin);
   plan.summary.shifted = { photos: countPhotos(shiftedJobs), files: shiftedJobs.length, outdated };
+  const locatedJobs = plan.jobs.filter((j) => j.location && locations[j.key]);
+  plan.summary.located = { photos: countPhotos(locatedJobs), files: locatedJobs.length, outdated: misplaced };
   plan.summary.del = { photos: countPhotos(deletes), files: deletes.length, bytes: totalSize(deletes) };
   plan.summary.keptDeveloped = options.keepRejects ? 0 : countPhotos(deletes.filter((d) => d.needsCopy));
   plan.summary.warnings = [...plan.blocked, ...spaceWarnings(targets)];
@@ -139,6 +154,10 @@ async function buildPlan({
 function withShift(photo: Photo, shiftMin: number): Photo {
   return { ...photo, shiftMin, time: shiftTime(photo.time, shiftMin - (photo.shiftMin || 0)) };
 }
+
+/** Kept rejects stay identical to the original: they are its replacement, not an edited copy. */
+const locationFor = (dest: Dest, photo: Photo, options: PlanOptions): LocationEdit | undefined =>
+  (dest === 'rejects' ? undefined : dest === 'upload' && options.uploadWithoutLocation ? { removed: true } : photo.location);
 
 /** A contradictory mark means "keep": when in doubt, do not delete. */
 const isRejected = (mark: Mark | undefined) => Boolean(mark?.reject && !mark.keep);
@@ -217,6 +236,8 @@ function targetName(dest: Dest, file: PhotoFile, options: PlanOptions) {
 
 // Most disks treat upper and lower case as the same name.
 const claimOf = (dst: string) => dst.toLowerCase();
+/** What is in a place: a file, and which location is written into the copy. One with a location cannot stand for one without. */
+const claimant = (file: PhotoFile, location = '') => `${file.path}|${location}`;
 
 /**
  * Whether the recorded copy was made from exactly this file. The key of a photo stands for its primary file only, so the others
@@ -246,18 +267,18 @@ async function findRecorded(items: Item[], byKey: Record<string, Record<string, 
  * a path, whatever their size.
  */
 async function findPlace(
-  folder: string, name: string, file: PhotoFile, claimed: Map<string, string>, hashOf: (file: string) => Promise<string>,
+  folder: string, name: string, file: PhotoFile, own: string, claimed: Map<string, string>, hashOf: (file: string) => Promise<string>,
 ): Promise<Place> {
   const { name: base, ext } = path.parse(name);
   for (let n = 1; ; n++) {
     const dst = path.join(folder, n === 1 ? name : `${base} (${n})${ext}`);
     const claim = claimOf(dst);
     // Two destinations can be set to the same folder; one copy there is enough.
-    if (claimed.get(claim) === file.path) return { duplicate: true };
+    if (claimed.get(claim) === own) return { duplicate: true };
     if (claimed.has(claim)) continue;
     const existing = await lstatOrNull(dst);
     if (existing && !(existing.isFile() && existing.size === file.size && (await hasSameContent(file.path, dst, hashOf)))) continue;
-    claimed.set(claim, file.path);
+    claimed.set(claim, own);
     return { dst, exists: Boolean(existing) };
   }
 }
@@ -302,7 +323,7 @@ async function hashFile(file: string, fsp: Pick<Fsp, 'open'>, onChunk?: (chunk: 
   }
 }
 
-function toJob(dest: Dest, photo: Photo, file: PhotoFile, place: { dst: string; exists: boolean }) {
+function toJob(dest: Dest, photo: Photo, file: PhotoFile, place: { dst: string; exists: boolean }, location: LocationEdit | undefined) {
   const job: Job = {
     dest, key: photo.key, src: file.path, name: file.name, dst: place.dst,
     size: file.size, mtimeMs: file.mtimeMs, kind: file.kind,
@@ -313,6 +334,7 @@ function toJob(dest: Dest, photo: Photo, file: PhotoFile, place: { dst: string; 
     job.shiftMin = photo.shiftMin;
     job.correctedTime = photo.time;
   }
+  if (location) job.location = location;
   return job;
 }
 

@@ -1,6 +1,7 @@
 // UI strings. Values are strings or functions; both languages define the same keys.
 import * as develop from './i18n-develop.js';
 import * as flow from './i18n-flow.js';
+import * as location from './i18n-location.js';
 import type { Dest, PlanProblem } from '../shared/types.js';
 
 /** Every text of the interface. English is the reference, German must have the same ones. */
@@ -13,6 +14,7 @@ type TextOf<Key extends TextKey> = Key extends TextKey ? Strings[Key] extends (.
 const de: Strings = {
   ...develop.de,
   ...flow.de,
+  ...location.de,
   // Welcome
   welcomeTitle: 'FilmSimulationStudio',
   welcomeLead: 'Speicherkarte einlegen oder Ordner öffnen. Vorhandene Dateien auf der Karte bleiben unverändert, bis Sie das Löschen bestätigen.',
@@ -158,7 +160,7 @@ const de: Strings = {
   reasons: {
     outsideSource: 'liegt außerhalb der Quelle', missing: 'nicht mehr vorhanden', notAFile: 'keine normale Datei',
     changed: 'seit dem Einlesen verändert', readOnly: 'schreibgeschützt', noCopy: 'keine geprüfte Kopie vorhanden',
-    shiftUnavailable: 'Die Aufnahmezeit kann gerade nicht korrigiert werden',
+    shiftUnavailable: 'Die Aufnahmezeit kann gerade nicht korrigiert werden', locationUnavailable: 'Der Aufnahmeort kann gerade nicht geändert werden',
   },
   values: {
     Off: 'aus', Weak: 'schwach', Strong: 'stark', Small: 'fein', Large: 'grob', Single: 'Einzelbild',
@@ -177,6 +179,7 @@ const de: Strings = {
 const en = {
   ...develop.en,
   ...flow.en,
+  ...location.en,
   welcomeTitle: 'FilmSimulationStudio',
   welcomeLead: 'Insert a memory card or open a folder. Existing files on the card stay unchanged until you confirm deleting.',
   cards: 'Memory cards',
@@ -315,7 +318,7 @@ const en = {
   reasons: {
     outsideSource: 'outside the source', missing: 'no longer there', notAFile: 'not a regular file',
     changed: 'changed since it was read', readOnly: 'write-protected', noCopy: 'no verified copy',
-    shiftUnavailable: 'The capture time cannot be corrected right now',
+    shiftUnavailable: 'The capture time cannot be corrected right now', locationUnavailable: 'The location cannot be changed right now',
   } as Record<string, string>,
   values: { Off: 'off', Weak: 'weak', Strong: 'strong', Small: 'small', Large: 'large', Kelvin: 'Colour temperature' } as Record<string, string>,
   unknownError: 'Unknown error',

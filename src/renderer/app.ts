@@ -12,6 +12,7 @@ import { extendSelection, initGrid, moveRow, relayout } from './grid.js';
 import { initHelp, toggleHelp } from './help.js';
 import { formatShift } from './format.js';
 import { setLocale, t } from './i18n.js';
+import { initLocation } from './location.js';
 import { closeLibrary, initLibrary, runExport, runImport } from './library.js';
 import { initLoupe, isInfoOpen, leaveZoom, toggleInfo, toggleZoom, zoomKey } from './loupe.js';
 import { askFlow, firstRun, openSettings } from './setup.js';
@@ -120,7 +121,7 @@ function initAppBar() {
 
 const toolbar = document.getElementById('toolbar')!;
 const sourceButton = h('button.quiet.source-button', { onclick: () => run('changeSource') });
-const chips = (Object.keys(FILTERS) as FilterName[]).map((name) => {
+const chips = (Object.keys(FILTER_LABELS) as (keyof typeof FILTER_LABELS)[]).map((name) => {
   const chip = h('button.filter', { onclick: () => setFilter(name) });
   chip.dataset.filter = name;
   return chip;
@@ -154,7 +155,7 @@ function drawToolbar() {
   const counts = Object.fromEntries((Object.keys(FILTERS) as FilterName[]).map((name) => [name, state.photos.filter(FILTERS[name]).length])) as Record<FilterName, number>;
   const shown = shownFilters(counts, state.filter, state.settings.flow);
   for (const chip of chips) {
-    const name = chip.dataset.filter as FilterName;
+    const name = chip.dataset.filter as keyof typeof FILTER_LABELS;
     chip.hidden = !shown.includes(name);
     chip.classList.toggle('active', state.filter === name);
     chip.ariaPressed = String(state.filter === name);
@@ -226,7 +227,7 @@ async function replayStep(action: () => Promise<boolean>, done: 'undone' | 'redo
   try {
     toast(t(await action() ? done : 'nothingToUndo'));
   } catch {
-    toast(t('shiftFailed'));
+    toast(t('undoFailed'));
   }
   drawToolbar();
 }
@@ -420,6 +421,7 @@ async function start() {
   initTimeShift((count, minutes) => {
     if (count) toast(minutes ? t('shiftDone', count, formatShift(minutes)) : t('shiftCleared'), '', UNDO_MS, { label: t('kUndo'), run: () => run('undo') });
   }, () => toast(t('shiftFailed')));
+  initLocation(toast);
   initFinish(({ ejected }) => (ejected ? showWelcome() : openSource(state.source!.root)));
   const drawActionBar = initActionBar();
   for (const event of ['photos', 'view', 'marks', 'versions', 'settings'] as const) on(event, drawToolbar);

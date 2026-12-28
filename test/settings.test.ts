@@ -16,7 +16,7 @@ test('settings of version 0.2.0 with the folder for X RAW Studio still load, and
   await writeFile(path.join(dir, 'data/settings.json'), JSON.stringify({ editDir, backupDir: '/mine', finishOptions: { backup: false, edit: true } }));
   const store = createStore(path.join(dir, 'data'));
   const settings = readSettings(store.getSettings(), DEFAULTS);
-  assert.deepEqual(settings, { ...DEFAULTS, backupDir: '/mine', finishOptions: { backup: false }, flow: null, dragOriginals: false });
+  assert.deepEqual(settings, { ...DEFAULTS, backupDir: '/mine', finishOptions: { backup: false }, flow: null, dragOriginals: false, dragWithoutLocation: false });
   store.setSettings({ developFormat: 'jpeg' });
   await store.flush();
   assert.deepEqual(store.damagedFiles(), {});
@@ -49,4 +49,12 @@ test('what the photo lab and the hints remember survives, a damaged list is drop
   assert.deepEqual(read({ labGroups: [] }).labGroups, [], 'all closed is an answer too');
   const damaged = read({ labGroups: ['gLight', 'gElse'], seenHints: 'select' });
   assert.ok(!('labGroups' in damaged) && !('seenHints' in damaged));
+});
+
+test('nothing is sent before the user was asked, and originals cannot be dragged without their location', () => {
+  assert.equal('onlineMaps' in readSettings({}, DEFAULTS), false);
+  assert.equal('onlineMaps' in readSettings({ onlineMaps: 'yes' as never }, DEFAULTS), false);
+  assert.equal(readSettings({ onlineMaps: false }, DEFAULTS).onlineMaps, false);
+  assert.equal(readSettings({ dragWithoutLocation: true }, DEFAULTS).dragWithoutLocation, true);
+  assert.equal(readSettings({ dragWithoutLocation: true, dragOriginals: true }, DEFAULTS).dragWithoutLocation, false);
 });
