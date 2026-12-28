@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "../../out", "tsBuildInfoFile": "../../out/main.tsbuildinfo",
+    "module": "NodeNext",
+    "types": ["node"]
+  },
+  "include": ["*.ts"],
+  "references": [{ "path": "../shared" }, { "path": "../core" }]
+}

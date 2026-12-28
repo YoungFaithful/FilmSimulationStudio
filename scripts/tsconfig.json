@@ -1,0 +1,11 @@
+{
+  // Node.js runs these files directly, before anything is built, by leaving the types out.
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "..", "outDir": "../out", "tsBuildInfoFile": "../out/scripts.tsbuildinfo",
+    "module": "NodeNext",
+    "types": ["node"],
+    "erasableSyntaxOnly": true
+  },
+  "include": ["*.mts"]
+}

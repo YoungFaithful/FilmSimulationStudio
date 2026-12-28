@@ -1,0 +1,13 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "..", "outDir": "../out", "tsBuildInfoFile": "../out/test.tsbuildinfo",
+    "module": "NodeNext",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    // Fixtures are full of [0]; a wrong one fails the test anyway.
+    "noUncheckedIndexedAccess": false
+  },
+  "include": ["**/*.ts"],
+  "references": [{ "path": "../src/shared" }, { "path": "../src/core" }, { "path": "../src/main" }, { "path": "../src/renderer" }]
+}

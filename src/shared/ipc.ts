@@ -1,0 +1,116 @@
+/**
+ * The one contract between the page and the main process. `preload.ts` exposes it as `window.ft`, `ipc.ts` answers the calls.
+ * A call or event that is missing on one side, or has other types there, does not compile.
+ */
+import type { Look } from '../core/look.mjs';
+import type {
+  Answer, CameraEvent, Dest, DevelopedPicture, DevelopFormat, DevelopProgress, ExportResult, History, MarkChange, Marks, Meta, OpenedPhoto, PhotoLite, PlanOptions,
+  PlanPreview, Progress, Recipe, RenderSlot, RunOutcome, SavedLook, Settings, Source,
+} from './types.js';
+
+export interface InitInfo {
+  settings: Settings;
+  /** BCP 47 tag */
+  locale: string;
+  platform: string;
+  version: string;
+  /** Folder to open at the start. */
+  openOnStart: string | null;
+  fullscreen: boolean;
+  simulatedCamera: boolean;
+}
+
+export interface ScanResult {
+  root: string;
+  name: string;
+  /** Path of the memory card the folder is on. */
+  card: string | null;
+  /** Number of the scan. Photo ids are only valid within it. */
+  scan: number;
+  photos: PhotoLite[];
+  marks: Marks;
+  history: History;
+}
+
+/** Channel -> request and response. The response always arrives as a promise. */
+export interface IpcCalls {
+  init(): InitInfo;
+  listSources(): Source[];
+  chooseFolder(title: string, defaultPath?: string | null): string | null;
+  /** Rejects when a newer scan started. */
+  scan(path: string): ScanResult;
+  /** `null` when no such photo is open. */
+  getMeta(id: number): Meta | null;
+  setMarks(changes: MarkChange[]): void;
+  /** @param minutes the total correction, 0 removes it @returns all photos, newest first */
+  setTimeShift(ids: number[], minutes: number): PhotoLite[];
+  setSettings(patch: Partial<Settings>): Settings;
+  previewPlan(options: PlanOptions): PlanPreview;
+  runPlan(options: PlanOptions): RunOutcome;
+  cancelRun(): void;
+  reveal(target: Dest | 'develop'): void;
+  openGooglePhotos(): void;
+  openVideo(id: number): void;
+  eject(): void;
+  /** @returns how many files are being dragged, and how many were no longer there */
+  startDrag(ids: number[], includeRaw: boolean): { files: number; missing: number };
+  cancelDrag(): void;
+  /** @param version id of a developed version, `null` for the original */
+  revealPhoto(id: number, version: string | null): void;
+  openProjectPage(): void;
+  setMenuState(enabled: CommandName[], checked: CommandName[]): void;
+  popupMenu(names: MenuEntry[]): void;
+  developOpen(id: number): Answer<OpenedPhoto>;
+  developRender(id: number, slot: RenderSlot, look: Look): Answer<DevelopedPicture>;
+  /** @param name of the look or recipe applied unchanged, else '' */
+  developExport(ids: number[], look: Look, format: DevelopFormat, name: string): ExportResult;
+  developCancel(): void;
+  developClose(): void;
+  /** Only after the user restarted the camera. */
+  developReset(): void;
+  getLibrary(): { recipes: Recipe[]; looks: SavedLook[]; /** Ids of the films that have a picture. */ art: string[] };
+  saveLook(name: string, look: Look): SavedLook;
+  renameLook(id: string, name: string): void;
+  deleteLook(id: string): void;
+  /** @returns false when the user cancelled */
+  exportLooks(): boolean;
+  /** @returns how many were added, `null` when the user cancelled */
+  importLooks(): number | null;
+}
+export type IpcCallName = keyof IpcCalls;
+
+export interface MetaUpdate { id: number; meta: Meta; time: number }
+
+/** Event -> payload. */
+export interface IpcEvents {
+  progress: Progress;
+  meta: MetaUpdate[];
+  sources: Source[];
+  fullscreen: boolean;
+  command: { name: CommandName; popup: boolean };
+  /** State of the camera. */
+  develop: CameraEvent;
+  developProgress: DevelopProgress;
+  /** A photo that was developed. */
+  versions: PhotoLite;
+}
+export type IpcEventName = keyof IpcEvents;
+/** Pushes an event to the page. */
+export type Send = <E extends IpcEventName>(event: E, payload: IpcEvents[E]) => void;
+
+/** `window.ft` */
+export type FtApi = {
+  [Name in IpcCallName]: (...args: Parameters<IpcCalls[Name]>) => Promise<ReturnType<IpcCalls[Name]>>;
+} & {
+  /** @returns a function that unsubscribes */
+  on<E extends IpcEventName>(event: E, callback: (payload: IpcEvents[E]) => void): () => void;
+};
+
+/** Everything the user can do. The page carries it out (`commands.ts`), the menus offer it (`menu.ts`). */
+export type CommandName =
+  | 'open' | 'changeSource' | 'importLooks' | 'exportLooks' | 'folders' | 'settings' | 'flow' | 'finish' | 'undo' | 'redo' | 'selectAll' | 'selectNone' | 'toggleSelect'
+  | 'copyLook' | 'pasteLook' | 'saveLook' | 'resetLook' | 'keep' | 'reject' | 'clearMarks' | 'takeRaw' | 'develop' | 'developPhoto' | 'developSelection' | 'shift'
+  | 'reveal' | 'areaSelect' | 'areaLab' | 'grid' | 'single' | 'info' | 'recipes' | 'library' | 'previous' | 'next' | 'newest' | 'oldest' | 'zoomIn' | 'zoomOut'
+  | 'zoomFit' | 'zoomFull' | 'before' | 'tour' | 'help' | 'safety' | 'projectPage';
+/** A command or a separator line. */
+export type MenuEntry = CommandName | '-';

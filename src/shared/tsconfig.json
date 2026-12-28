@@ -1,0 +1,9 @@
+{
+  // What Node.js and the page have in common, so neither the types of Node.js nor those of a browser are available here.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "../../out", "tsBuildInfoFile": "../../out/shared.tsbuildinfo",
+    "module": "NodeNext"
+  },
+  "include": ["*.ts", "../core/look.mts"]
+}

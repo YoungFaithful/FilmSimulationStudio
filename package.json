@@ -3,10 +3,10 @@
   "productName": "FilmSimulationStudio",
   "version": "0.2.0",
   "description": "Fast culling, import and backup for Fujifilm X photographers: HIF/JPEG + RAF stacks, newest first, nothing touches the card without confirmation.",
-  "main": "src/main/main.js",
+  "main": "out/src/main/main.js",
   "license": "MIT",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.18"
   },
   "author": "FilmSimulationStudio contributors",
   "homepage": "https://github.com/YoungFaithful/FilmSimulationStudio",
@@ -15,16 +15,20 @@
     "url": "https://github.com/YoungFaithful/FilmSimulationStudio.git"
   },
   "scripts": {
-    "start": "electron .",
-    "build:helper": "node scripts/build-helper.mjs",
-    "postinstall": "node scripts/build-helper.mjs --optional",
-    "test": "node --test \"test/*.test.js\"",
-    "pack": "electron-builder --dir",
-    "dist": "electron-builder"
+    "build": "node scripts/build.mts",
+    "typecheck": "tsc -b --noEmit",
+    "start": "npm run build && electron .",
+    "build:helper": "node scripts/build-helper.mts",
+    "postinstall": "node scripts/build-helper.mts --optional",
+    "test": "npm run build && node --test \"out/test/*.test.js\"",
+    "pack": "npm run build && electron-builder --dir",
+    "dist": "npm run build && electron-builder"
   },
   "devDependencies": {
+    "@types/node": "^24.19.5",
     "electron": "^45.8.2",
-    "electron-builder": "^26.18.0"
+    "electron-builder": "^26.18.0",
+    "typescript": "^7.1.2"
   },
   "build": {
     "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
@@ -33,7 +37,9 @@
     "appId": "io.github.youngfaithful.filmsimulationstudio",
     "productName": "FilmSimulationStudio",
     "files": [
-      "src/**/*",
+      "out/src/**/*",
+      "!out/**/*.map",
+      "!out/**/*.d.{ts,mts}",
       "assets/films/*.webp",
       "package.json"
     ],
