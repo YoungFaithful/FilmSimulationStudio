@@ -19,6 +19,8 @@ const neutral: SlotValues = {
   wbShiftRed: 0, wbShiftBlue: 0, kelvin: 5000, highlight: 0, shadow: 0, colour: 0, sharpness: 0, noiseReduction: 0x2000, clarity: 0, lensOptimizer: 1, colourSpace: 1,
 };
 const only: SlotProven = { fields: [0xd1a0], name: false, selectedSlot: false };
+/** What the helper allows after the tests on a real camera: everything a look has but clarity. */
+const onCamera: SlotProven = { fields: SLOT_FIELDS.filter((f) => !CAMERA_FIELDS.includes(f) && f !== 'clarity').map(propertyOf), name: true, selectedSlot: true };
 const everything: SlotProven = { fields: SLOT_FIELDS.map(propertyOf), name: true, selectedSlot: true };
 const slot = (values: Partial<SlotValues> = {}, name = 'TEST'): SlotContent => ({ name, values: { ...neutral, ...values } });
 const s16 = (v: number) => (v < 0 ? v + 0x10000 : v);
@@ -27,7 +29,7 @@ test('the helper has the same fields and values', options, () => {
   const table = JSON.parse(execFileSync(BINARY, ['--slot-table'], { encoding: 'utf8' })) as { proven: SlotProven; values: Record<string, number[]>; order: number[] };
   assert.deepEqual(Object.keys(table.values).sort(), SLOT_FIELDS.map((f) => propertyOf(f).toString(16).toUpperCase()));
   for (const field of SLOT_FIELDS) assert.deepEqual([...SLOT_VALUES[field]].sort((a, b) => a - b), table.values[propertyOf(field).toString(16).toUpperCase()], field);
-  assert.deepEqual(table.proven, only, 'what is proven changes only after a test on a real camera, together with this test and the docs');
+  assert.deepEqual(table.proven, onCamera, 'what is proven changes only after a test on a real camera, together with this test and the docs');
   assert.deepEqual([...table.order].sort(), SLOT_FIELDS.filter((f) => !CAMERA_FIELDS.includes(f)).map(propertyOf));
 });
 

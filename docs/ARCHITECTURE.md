@@ -399,8 +399,8 @@ balance or Kelvin both shifts are written again, because the camera may change t
 | Timeout, malformed answer, lost connection, anything else, also while setting P | sends nothing more, does not close; the user restarts the camera |
 
 **What is proven.** `ProvenOnCamera` in `slots.swift` lists what was written on a real camera and may be written in normal use: the
-slot pointer and **sharpness**, with firmware 4.31, not to the slot the camera is on. Everything else (18 fields, the name, the
-selected slot) is implemented and tested in simulation, and refused by the helper. It sends this list with `ready`, and the page
+slot pointer, the name and every field but **clarity**, with firmware 4.31, also to the slot the camera is on. Clarity was refused by
+the camera (0x201C for +1 as 0x000A) and is refused by the helper. It sends this list with `ready`, and the page
 shows and unlocks accordingly, so a newly proven field needs one line there. Only `scripts/slot-fieldtest.mts` starts the helper with
 `--allow-unproven`: one field per run, a real camera only with `--i-am-supervised`. It is not part of the app.
 

@@ -163,7 +163,7 @@ In the camera area you see the seven custom settings of your X-T5 and keep them 
 - **Save as my look:** drag a card to the left, or click its button. Your looks can be edited with the controls of the photo lab, also without a camera, and tried on a photo there. Recipes can be duplicated and then edited.
 - **Write to the camera:** drag a look onto a card, or click it and choose C1 to C7. A table shows every value before and after. The app keeps a copy of the old setting first, reads back what it wrote, and offers to put the old state back.
 
-**So far the app writes one value only: sharpness.** It is the only one that was written and put back on a real camera. The dialog names every other value that would change but is not written; you can set those in the camera menu. More will follow as they are tried.
+**The app writes the name and every value except clarity.** Each was written once on a real X-T5 with firmware 4.31, checked in the camera and put back; the camera refused clarity. The dialog names every value that would change but is not written.
 
 - Experimental, unofficial, at your own risk. Tried on one X-T5 with firmware 4.31; everything else is refused, firmware 4.32 too.
 - The app does not write to the custom setting the camera is on. Choose another one in the camera menu and read again.
@@ -215,7 +215,7 @@ These points have not been tested on real hardware yet:
 - whether Google Photos shows a location that this app wrote, or none after it was removed
 - the photo lab with more than one camera: it has run on a single X-T5 of one owner, with firmware 4.31
 - the interface since version 0.4.0 together with a real camera: so far it has run only with a simulated one
-- the camera area with a real camera: reading and writing sharpness were tried with a separate test program, the app itself has run only with a simulated camera
+- the camera area with a real camera: reading and writing every value but clarity were tried with a separate test program, the app itself has run only with a simulated camera
 - whether the camera shows developed pictures that were saved on the card next to the original. Probably not, because of their names; the originals are not affected
 
 These limits are known:

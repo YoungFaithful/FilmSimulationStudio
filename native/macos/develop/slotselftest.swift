@@ -9,7 +9,7 @@ func slotSelfTest(_ check: (Bool, String) -> Void) {
 
     say("-- Custom settings: table and encodings")
     check(all.map(\.rawValue) == Array(0xD18E...0xD1A4) && !all.map(\.rawValue).contains(0xD1A5), "23 fields 0xD18E to 0xD1A4; the camera's live image size is not among them")
-    check(ProvenOnCamera.fields == [.sharpness] && !ProvenOnCamera.name && !ProvenOnCamera.selectedSlot && ProvenOnCamera.firmware == "4.31", "proven so far: sharpness only, no name, not the selected slot, firmware 4.31")
+    check(ProvenOnCamera.fields == Set(SlotField.writeOrder).subtracting([.clarity]) && ProvenOnCamera.name && ProvenOnCamera.selectedSlot && ProvenOnCamera.firmware == "4.31", "proven so far: everything but clarity, the name and the selected slot too, firmware 4.31")
     let never: [SlotField] = [.imageSize, .quality, .lensOptimizer, .colourSpace]
     check(Set(SlotField.writeOrder) == Set(all).subtracting(never) && SlotField.writeOrder.count == 19, "19 fields have one place in the order of writing, the other four are never written")
     func isBefore(_ a: SlotField, _ b: SlotField) -> Bool { SlotField.writeOrder.firstIndex(of: a)! < SlotField.writeOrder.firstIndex(of: b)! }
@@ -51,11 +51,13 @@ func slotSelfTest(_ check: (Bool, String) -> Void) {
     func change(_ n: UInt16, _ v: SlotValues, name: String? = nil) -> SlotChange { SlotChange(slot: n, before: base[Int(n) - 1], values: v, name: name) }
     func problem(_ c: SlotChange, selected: UInt16 = 5, unproven: Bool = true) -> String? { c.problem(selected: selected, allowUnproven: unproven) }
     check(problem(change(1, [.sharpness: 10]), unproven: false) == nil && sharp.writable.subtracting([0]).allSatisfy { problem(change(1, [.sharpness: $0]), unproven: false) == nil }, "proven: sharpness, on a slot that is not selected")
-    check(all.filter { $0 != sharp }.allSatisfy { f in
-        f.writable.allSatisfy { v in let c = change(1, [f: v]); return c.writes.isEmpty || problem(c, unproven: false) != nil }
-    }, "without the flag no other field can be written, whatever the value")
-    check(problem(change(1, [.sharpness: 10], name: "NEW"), unproven: false) == "unproven: name" && problem(change(5, [.sharpness: 10]), unproven: false)?.hasPrefix("unproven") == true
-          && problem(change(5, [.sharpness: 10])) == nil, "nor a name, nor anything in the selected slot")
+    check(all.filter { $0 != .clarity }.allSatisfy { f in
+        f.writable.allSatisfy { v in problem(change(1, [f: v]), unproven: false)?.hasPrefix("unproven") != true }
+    }, "without the flag every field but clarity is open")
+    check(SlotField.clarity.writable.allSatisfy { v in let c = change(1, [.clarity: v]); return c.writes.isEmpty || problem(c, unproven: false) == "unproven: 0x0000D1A2" || problem(c, unproven: false)?.hasPrefix("unproven") == true },
+          "without the flag clarity cannot be written, whatever the value")
+    check(problem(change(1, [.sharpness: 10], name: "NEW"), unproven: false) == nil && problem(change(5, [.sharpness: 10]), unproven: false) == nil
+          && problem(change(5, [.sharpness: 10])) == nil, "a name and the selected slot are open too")
     check(problem(change(1, [.sharpness: 0])) == "nothing to write" && problem(change(5, [.grain: 1])) == "nothing to write" && problem(change(1, [:], name: "HARBOUR")) == "nothing to write", "equal values are nothing to write; grain off 7 equals 1")
     check([0, 8].allSatisfy { problem(SlotChange(slot: $0, before: base[0], values: [.sharpness: 10], name: nil)) == "no such slot" }, "there is no slot 0 or 8")
     let locks: [(UInt16, SlotValues, Bool)] = [
@@ -163,7 +165,7 @@ func slotSelfTest(_ check: (Bool, String) -> Void) {
     check(wentWell(o, opening) && o.events.contains { if case .refused = $0 { return true } else { return false } }, "a write without reading in the same session is refused, nothing is sent")
     o = run([.read, .write(SlotChange(slot: 1, before: base[1], values: [.sharpness: 10], name: nil))])
     check(wentWell(o, r0), "a write that expects something else than what was read is refused, nothing is sent")
-    for (what, c) in [("another field", change(1, [.colour: 10])), ("a name", change(1, [.sharpness: 10], name: "X")), ("the selected slot", change(5, [.sharpness: 10])), ("nothing", change(1, [:]))] {
+    for (what, c) in [("clarity", change(1, [.clarity: s16(-30)])), ("nothing", change(1, [:]))] {
         check(wentWell(run([.read, .write(c)]), r0), "write of \(what) without the flag: refused, nothing is sent")
     }
     let backup = [command(0x1008, [0]), command(0x1009, [0])]
@@ -241,7 +243,7 @@ func slotSelfTest(_ check: (Bool, String) -> Void) {
     o = run([.read, .write(plus)]) { $0.interfere = { c, n in if n == first + 5 { c.slots[0].values[.highlight] = 40 } } }
     check(stop(o)?.code == .slotChanged && o.camera.slots[0].values[.sharpness] == 0 && o.camera.pointer == 5, "the slot was changed in the camera since it was read: nothing is written")
     o = run([.read, .write(plus)]) { $0.interfere = { c, n in if n == first { c.pointer = 1 } } }
-    check(isEnd(o, .slotChanged, r0 + [P], closes: 1, powerCycle: false) && stop(o)?.outcome == SlotOutcome(), "the slot was selected in the camera since it was read: nothing is written, the pointer is not moved")
+    check(stop(o) == nil && o.camera.slots[0].values[.sharpness] == 10 && o.camera.pointer == 1, "the slot was selected in the camera since it was read: written all the same, the pointer stays where it was put")
     // Several fields: what was written before the failure is reported.
     let n = order.count, wBig = writing(1, order)
     let partial = (0..<n).filter { k in

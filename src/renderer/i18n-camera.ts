@@ -35,6 +35,7 @@ export const de: typeof en = {
   camLocked: 'Diese Sammlung stammt von einer neueren Version der App. Sie wird angezeigt, aber nicht geändert.',
   camFailed: 'Das hat nicht geklappt.',
   // Editor
+  camEditSlotTitle: (slot) => `C${slot} ändern`, camEditNext: 'Weiter…', camEditSlotNote: (slot) => `Noch wird nichts geschrieben. Im nächsten Schritt siehst du, was sich in C${slot} ändert.`,
   camEditTitle: 'Look bearbeiten', camCreateTitle: 'Neuer Look', camKeeps: 'Bleibt wie in der Kamera', camEditNote: 'Doppelklick auf einen Regler nimmt ihn aus dem Look heraus. Dann bleibt dieser Wert in der Kamera, wie er ist.', camSaved: (name) => `„${name}“ gesichert`,
   // Write
   camWriteTitle: (name, slot) => `„${name}“ auf C${slot} schreiben`, camPutBackTitle: (slot) => `C${slot} auf vorher zurücksetzen`,
@@ -72,7 +73,7 @@ export const de: typeof en = {
   camNoticeTitle: 'Bevor die App auf Benutzereinstellungen zugreift', camNoticeLead: 'Die App liest C1 bis C7 über USB und kann, nur auf Ihren Klick, einzelne Werte schreiben.',
   camNoticePoints: [
     'Diese Funktion ist inoffiziell. Sie stammt nicht von FUJIFILM und wird von FUJIFILM nicht unterstützt. Ein Schaden oder der Verlust der Garantie lässt sich nicht ausschließen.',
-    'Experimentell: Bisher wurde an einer einzigen X-T5 mit Firmware 4.31 ein einziger Wert geschrieben, die Schärfe, und wieder zurückgesetzt. Mehr schreibt diese Version nicht.',
+    'Experimentell: An einer einzigen X-T5 mit Firmware 4.31 wurden der Name und alle Werte außer der Klarheit je einmal geschrieben, geprüft und wieder zurückgesetzt. Die Klarheit schreibt diese Version nicht.',
     'Zum Auslesen schaltet die App die Kamera nacheinander auf jede der sieben Einstellungen und danach zurück.',
     'Vor jedem Schreiben legt die App eine Kopie auf diesem Computer ab, und die Einstellungsdatei der Kamera. Diese Datei enthält Seriennummer und WLAN-Passwort. Sie bleibt auf diesem Computer.',
     'Notieren oder fotografieren Sie wichtige Einstellungen trotzdem selbst.',
@@ -116,6 +117,7 @@ export const en = {
   camDeleted: (name: string) => `“${name}” deleted`, camImport: 'Import…', camExport: 'Export…', camExported: 'Backup exported', camImported: (name: string) => `“${name}” imported`, camImportFailed: 'This file does not contain a valid camera backup.',
   camLocked: 'This collection was made by a newer version of the app. It is shown, but not changed.',
   camFailed: 'That did not work.',
+  camEditSlotTitle: (slot: number) => `Change C${slot}`, camEditNext: 'Continue…', camEditSlotNote: (slot: number) => `Nothing is written yet. The next step shows what changes in C${slot}.`,
   camEditTitle: 'Edit look', camCreateTitle: 'New look', camKeeps: 'Stays as in the camera', camEditNote: 'Double-click a slider to take it out of the look. The camera then keeps its own value.', camSaved: (name: string) => `“${name}” saved`,
   camWriteTitle: (name: string, slot: number) => `Write “${name}” to C${slot}`, camPutBackTitle: (slot: number) => `Put C${slot} back to how it was`,
   camField: 'Setting', camNow: 'In the camera now', camAfter: 'Afterwards', camName: 'Name', camNoEffect: 'no effect',
@@ -151,7 +153,7 @@ export const en = {
   camNoticeTitle: 'Before the app uses the custom settings', camNoticeLead: 'The app reads C1 to C7 over USB and can write single values, only when you click.',
   camNoticePoints: [
     'This feature is unofficial. It does not come from FUJIFILM and is not supported by FUJIFILM. Damage or a loss of the warranty cannot be ruled out.',
-    'Experimental: so far a single value, sharpness, was written and put back on a single X-T5 with firmware 4.31. This version writes nothing else.',
+    'Experimental: on a single X-T5 with firmware 4.31, the name and every value but clarity were written once, checked and put back. This version does not write clarity.',
     'To read them, the app switches the camera to each of the seven settings in turn and then back.',
     'Before every write the app keeps a copy on this computer, and the camera’s settings file. That file contains the serial number and the Wi-Fi password. It stays on this computer.',
     'Still, write down or photograph the settings that matter to you.',

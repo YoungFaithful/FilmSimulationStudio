@@ -10,12 +10,15 @@ let slotNumbers: ClosedRange<UInt16> = 1...7
 ///
 /// Tried on one X-T5 with firmware 4.31: the slot pointer, and sharpness 0 -> +1 -> 0 on a named slot that was not selected;
 /// read back, still there after switching off and on, one byte of the settings file changed.
+/// On 2027-01-01, same camera: every other field but clarity, and the name, one value each on a named slot, read back, seen
+/// in the camera menu by the owner, still there after switching off and on, then put back; white balance and colour
+/// temperature on the slot the camera was on. Clarity +1 (0x000A) was refused by the camera with 0x201C, so it stays out.
 enum ProvenOnCamera {
     static let firmware = "4.31"
-    static let fields: Set<SlotField> = [.sharpness]
-    static let name = false
+    static let fields: Set<SlotField> = Set(SlotField.writeOrder).subtracting([.clarity])
+    static let name = true
     /// Writing to the slot the pointer was on when the session began. The camera may be shooting with that one.
-    static let selectedSlot = false
+    static let selectedSlot = true
 }
 
 /// Property numbers. Every field is one 16-bit number. The name (0xD18D) is text and handled apart.

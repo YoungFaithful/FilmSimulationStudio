@@ -179,14 +179,27 @@ function whyBlocked(slot: number) {
 }
 
 /** A look or a slot of a backup was put on this slot. */
-async function assign(slot: number, item: Item) {
+async function assign(slot: number, item: Item, title = t('camWriteTitle', item.name, slot)) {
   if (!camera || isBusy()) return;
   if (whyBlocked(slot)) return toast(whyBlocked(slot), '', 6000);
-  if (item.content) return write(slot, t('camWriteTitle', item.name, slot), [{ label: '', content: item.content }]);
+  if (item.content) return write(slot, title, [{ label: '', content: item.content }]);
   const current = camera.slots[slot - 1]!;
   const { values, left } = slotFromLook(item.look!, current.values);
-  await write(slot, t('camWriteTitle', item.name, slot), [{ label: '', content: { name: slotNameOf(item.name) || current.name, values } }], left.map(({ key }) => settingName(key)));
+  await write(slot, title, [{ label: '', content: { name: slotNameOf(item.name) || current.name, values } }], left.map(({ key }) => settingName(key)));
 }
+
+/**
+ * Changes a custom setting in place: the editor with what it holds, then the usual dialog before anything is written.
+ * Only what was changed goes on, so everything a look cannot hold stays as it is.
+ */
+const editSlot = ({ slot, name, values }: CameraSlot) => act(async () => {
+  if (whyBlocked(slot)) return toast(whyBlocked(slot), '', 6000);
+  const before = lookFromSlot(values).look;
+  const next = await editLook(t('camEditSlotTitle', slot), { name, look: before }, false, slot);
+  if (!next || next === 'delete') return;
+  const look = Object.fromEntries(Object.entries(next.look).filter(([key, value]) => before[key as keyof Look] !== value)) as Look;
+  await assign(slot, { id: '', name: next.name, look }, t('camEditSlotTitle', slot));
+});
 
 /** What the slot held before this app wrote to it, the newest first; without what it holds now. */
 const earlier = (slot: number) => kept.snapshots.filter((s) => s.slot === slot && !isSameContent(s, camera!.slots[slot - 1]!));
@@ -318,6 +331,7 @@ function drawCamera() {
       content.replaceChildren(...SLOTS.map((slot) => {
         const held = (isReading ? arriving.get(slot) : camera?.slots[slot - 1]) ?? null;
         return slotCard(slot, held, isBusy() ? null : item, held && !isBusy() && [
+          isMac() && !needsRestart && button('edit', t('camEdit'), editSlot(held), ''),
           !kept.isLocked && button('save', t('camSaveLook'), saveAsLook(held), ''),
           !needsRestart && earlier(slot).length > 0 && button('reset', t('camPutBack'), () => putBack(slot), '')]);
       }));

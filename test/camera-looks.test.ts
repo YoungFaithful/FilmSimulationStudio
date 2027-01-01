@@ -56,7 +56,8 @@ test('reads seven slots and says which one the camera is on and what is proven',
   const { camera, sent, events } = await setUp(t);
   const read = await camera.read();
   assert.deepEqual([read.model, read.firmware, read.selected, read.slots.length, read.slots[1].name, read.slots[6].name], ['X-T5', '4.31', 5, 7, 'SUNDAY WALK', '']);
-  assert.deepEqual(read.proven, { fields: [0xd1a0], name: false, selectedSlot: false });
+  const never = [0xd18e, 0xd18f, 0xd1a3, 0xd1a4]; // image size, quality, lens optimizer, colour space
+  assert.deepEqual(read.proven, { fields: Array.from({ length: 23 }, (_, i) => 0xd18e + i).filter((p) => !never.includes(p) && p !== 0xd1a2), name: true, selectedSlot: true }, 'everything but clarity');
   assert.equal(read.slots[0].values.colour, 20);
   assert.equal(sent().length, 187);
   assert.equal(sent().filter((line) => line.includes('0x1016')).length, 8, 'seven times to a slot, once back');
@@ -90,7 +91,7 @@ test('of a whole look only what is proven is written', options, async (t) => {
   const { camera } = await setUp(t);
   const before = (await camera.read()).slots[2];
   const result = await camera.write({ slot: 3, expected: before, target: withValues(before, { film: 1, sharpness: 0, clarity: 0 }, 'OTHER') });
-  assert.deepEqual([result.written, result.slot], [['sharpness'], { ...before, values: { ...before.values, sharpness: 0 } }]);
+  assert.deepEqual([[...result.written].sort(), result.isNameWritten, result.slot], [['film', 'sharpness'], true, { ...before, name: 'OTHER', values: { ...before.values, film: 1, sharpness: 0 } }], 'clarity stays');
 });
 
 test('refuses without sending anything', options, async (t) => {
@@ -98,8 +99,7 @@ test('refuses without sending anything', options, async (t) => {
   const { slots } = await camera.read();
   const n = sent().length;
   const error = async (request: unknown) => (await camera.write(request as CameraWriteRequest)).error;
-  assert.equal((await error({ slot: 1, expected: slots[0], target: withValues(slots[0], { film: 1 }) })).code, 'refused', 'nothing proven in it');
-  assert.equal((await error({ slot: 5, expected: slots[4], target: withValues(slots[4], { sharpness: 10 }) })).code, 'refused', 'the camera is on it');
+  assert.equal((await error({ slot: 1, expected: slots[0], target: withValues(slots[0], { clarity: slots[0].values.clarity === 30 ? 20 : 30 }) })).code, 'refused', 'nothing proven in it');
   assert.equal((await error({ slot: 1, expected: slots[1], target: withValues(slots[1], { sharpness: 10 }) })).code, 'slotChanged', 'not what is in the slot');
   assert.equal((await error({ slot: 8, expected: slots[0], target: slots[0] })).code, 'unknown');
   assert.equal((await error({ slot: 1, expected: {}, target: slots[0] })).code, 'unknown');
