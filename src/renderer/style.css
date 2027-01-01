@@ -380,10 +380,12 @@ button.group-title:hover { background: none; }
 .pad-r { right: 5px; top: calc(50% - 16px); }
 .pad-b { top: 3px; left: calc(50% + 5px); }
 .canister { display: block; }
-/* Two rows of small canisters. The name of the chosen one is in the heading of the group, the others say theirs in a tooltip */
-.film-tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; }
-.film-tile { position: relative; justify-content: center; padding: 5px 0 8px; border-color: transparent; background: none; }
-.film-tile .canister { height: 34px; }
+/* Three rows of canisters with their names below: the print on a canister is too small to read */
+.film-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
+.film-tile { position: relative; flex-direction: column; align-items: center; justify-content: flex-start; gap: 4px; padding: 6px 2px 9px; border-color: transparent; background: none; }
+.film-tile .canister { height: 42px; }
+.film-name { font-size: 10.5px; line-height: 1.2; text-align: center; white-space: normal; color: #c8c8c8; }
+.film-tile.active .film-name { color: var(--white); }
 .film-tile.as-shot::after { content: ''; position: absolute; bottom: 3px; width: 12px; height: 1.5px; background: #8a8a8a; }
 .film-tile.active { background: #3a3a3a; border-color: #dcdcdc; }
 [aria-expanded='true'] > .group-summary { color: var(--white); }

@@ -200,7 +200,7 @@ function shiftPad(key: SettingKey, change: Change): ReturnType<Build> {
 }
 
 function filmTiles(key: SettingKey, change: Change): ReturnType<Build> {
-  const tiles = FILMS.map(({ id, label, sub }) => h('button.film-tile', { onclick: () => change(id), title: [label, sub].filter(Boolean).join(' / '), aria: label }, canister(id)));
+  const tiles = FILMS.map(({ id, label, sub }) => h('button.film-tile', { onclick: () => change(id), title: [label, sub].filter(Boolean).join(' / '), aria: label }, canister(id), h('span.film-name', null, label)));
   const note = h('p.note');
   return {
     element: h('div.films-setting', null, h('div.film-tiles', null, tiles), note),
