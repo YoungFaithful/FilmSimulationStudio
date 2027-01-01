@@ -56,7 +56,7 @@ const STRINGS: Record<'en' | 'de', Strings> = {
     file: 'File', edit: 'Edit', photo: 'Photo', location: 'Location', view: 'View', window: 'Window', help: 'Help',
     keys: { '↩': 'Enter', '↖': 'Home', '↘': 'End' },
     commands: {
-      open: 'Open card or folder…', changeSource: 'Close card or folder', importLooks: 'Import looks…', exportLooks: 'Export looks…',
+      open: 'Open card or folder…', changeSource: 'Close card or folder', eject: 'Eject card', importLooks: 'Import looks…', exportLooks: 'Export looks…',
       folders: 'Choose folders…', settings: 'Settings…', flow: 'What do you want to do?…', finish: 'Back up and clear card…', upload: 'Copy to the upload folder for Google Photos…', share: 'Drag to other apps…',
       undo: 'Undo', redo: 'Redo', selectAll: 'Select all', selectNone: 'Clear selection',
       toggleSelect: 'Select or deselect photo', copyLook: 'Copy look', pasteLook: 'Apply copied look to selection', saveLook: 'Save look…',
@@ -94,7 +94,7 @@ const STRINGS: Record<'en' | 'de', Strings> = {
     file: 'Datei', edit: 'Bearbeiten', photo: 'Foto', location: 'Aufnahmeort', view: 'Darstellung', window: 'Fenster', help: 'Hilfe',
     keys: { '↩': 'Enter', '↖': 'Pos1', '↘': 'Ende' },
     commands: {
-      open: 'Karte oder Ordner öffnen…', changeSource: 'Karte oder Ordner schließen', importLooks: 'Looks importieren…', exportLooks: 'Looks exportieren…',
+      open: 'Karte oder Ordner öffnen…', changeSource: 'Karte oder Ordner schließen', eject: 'Karte auswerfen', importLooks: 'Looks importieren…', exportLooks: 'Looks exportieren…',
       folders: 'Ordner wählen…', settings: 'Einstellungen…', flow: 'Was möchten Sie tun?…', finish: 'Sichern und Karte aufräumen…', upload: 'In den Upload-Ordner für Google Fotos kopieren…', share: 'In andere Programme ziehen…',
       undo: 'Widerrufen', redo: 'Wiederholen', selectAll: 'Alle auswählen', selectNone: 'Auswahl aufheben',
       toggleSelect: 'Foto aus- oder abwählen', copyLook: 'Look kopieren', pasteLook: 'Kopierten Look auf Auswahl anwenden', saveLook: 'Look sichern…',

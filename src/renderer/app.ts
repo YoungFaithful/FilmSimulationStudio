@@ -50,6 +50,14 @@ function showWelcome(status = '') {
   drawWelcome();
 }
 
+/** Ejects the card from any view. The card is closed either way: the app has let go of it before it asks the system. */
+async function ejectCard() {
+  ejectButton.disabled = true;
+  const done = await ft.eject().then(() => true, () => false);
+  ejectButton.disabled = false;
+  showWelcome(t(done ? 'ejected' : 'ejectFailed'));
+}
+
 function drawWelcome() {
   renderWelcome({ sources, status: welcomeStatus, openSource, pickFolder });
 }
@@ -110,7 +118,7 @@ function initAppBar() {
   const lab = tab('area-lab', 'areaLab', 'lab', t('areaLab'), '⌘2');
   const camera = tab('area-camera', 'areaCamera', 'camera', t('areaCamera'), '⌘5');
   document.getElementById('appbar')!.append(
-    h('div.appbar-left', null, sourceButton),
+    h('div.appbar-left', null, sourceButton, ejectButton),
     h('nav.areas', null, select, lab, camera),
     h('div.appbar-right', null, createUnsavedChip(),
       commandButton('settings', '.quiet.spoken', [icon('settings'), h('span', null, t('settingsTitle'))], t('settingsTitle'), '⌘,'),
@@ -122,6 +130,7 @@ function initAppBar() {
       button.ariaPressed = String(isOn);
     }
     sourceButton.hidden = !state.source;
+    ejectButton.hidden = !state.source?.card;
     if (state.source) sourceButton.replaceChildren(icon(state.source.card ? 'card' : 'folder'), h('span', null, state.source.name));
   };
 }
@@ -130,6 +139,7 @@ function initAppBar() {
 
 const toolbar = document.getElementById('toolbar')!;
 const sourceButton = h('button.quiet.source-button', { onclick: () => run('changeSource') });
+const ejectButton: HTMLButtonElement = h('button.quiet.icon-only', { hidden: true, onclick: () => run('eject') }, icon('eject'));
 const chips = (Object.keys(FILTER_LABELS) as (keyof typeof FILTER_LABELS)[]).map((name) => {
   const chip = h('button.filter', { onclick: () => setFilter(name) });
   chip.dataset.filter = name;
@@ -153,6 +163,7 @@ function initToolbar() {
   sizeSlider.title = sizeSlider.ariaLabel = t('thumbSize');
   filmSelect.ariaLabel = filmSelect.title = t('allFilms');
   sourceButton.title = t('closeSource');
+  ejectButton.title = ejectButton.ariaLabel = t('eject');
   chipBox.ariaLabel = t('filters');
   toolbar.append(h('div.toolbar-right', null, chipBox, filmSelect, sizeSlider));
   toolbar.after(statusText);
@@ -266,6 +277,7 @@ function initCommands() {
   defineCommands({
     open: { run: pickFolder },
     changeSource: { when: () => state.source, run: () => showWelcome() },
+    eject: { when: () => Boolean(state.source?.card), run: ejectCard },
     importLooks: { run: runImport },
     exportLooks: { run: runExport },
     folders: { run: openSettings },

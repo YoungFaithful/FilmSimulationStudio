@@ -105,6 +105,27 @@ export function lookFromSlot(values: SlotValues): { look: Look; lost: SlotField[
   return { look: cleanLook(look), lost };
 }
 
+/** A look cannot hold these, so they never make a look and a slot differ. */
+const NOT_IN_A_LOOK: readonly SlotField[] = ['monoWarmCool', 'monoMagentaGreen'];
+/**
+ * Where a custom setting is not what this look would make of it: somebody changed the one or the other since.
+ * What the look does not mention, what has no effect and what belongs to the camera does not count.
+ * @returns target: the slot after the look was written into it
+ */
+export function differences(look: Look, current: SlotValues): { target: SlotValues; fields: SlotField[] } {
+  const target = slotFromLook(look, current).values;
+  const fields = SLOT_FIELDS.filter((field) => !CAMERA_FIELDS.includes(field) && !NOT_IN_A_LOOK.includes(field) && !isIdle(field, target) && !isSameValue(field, target[field], current[field]));
+  return { target, fields };
+}
+/** The look after the slot was taken over into it: everything the slot says, and the rest of the look as it was. */
+export function lookWithSlot(look: Look, values: SlotValues): Look {
+  const { look: fromSlot } = lookFromSlot(values);
+  const next: Look = { ...look, ...fromSlot };
+  if (fromSlot.kelvin) delete next.wb; // a colour temperature is a white balance of its own
+  else if (fromSlot.wb) delete next.kelvin;
+  return cleanLook(next);
+}
+
 /** Why a setting of a look does not get into the slot. */
 export type LeftOut = { key: SettingKey; reason: 'photoOnly' };
 

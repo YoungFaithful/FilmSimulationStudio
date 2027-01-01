@@ -7,12 +7,15 @@
 - "Read camera" shows all seven with film simulation and values. "Back up all…" keeps them as a named set, with export and import.
 - A library on the computer: your looks, the same list as in the photo lab, the recipes and the backups. A look saved from a custom setting appears in the photo lab too. Looks can be created and edited without a camera, with the controls of the photo lab.
 - Drag a camera setting to the library to keep it as a look, or a look onto a camera setting to write it. Buttons do the same.
+- A custom setting and a look of the same name are compared: "differs from the look" on the row, and "Compare…" shows where, and takes the camera into the look or writes the look to the camera.
 - "Edit…" on an open custom setting changes it in place, name included: the controls of the photo lab with what the camera holds, then the same table before anything is written. Only what you changed goes on.
 - Before writing, a table shows every value before and after. A copy of the old setting is kept, everything is read back, and "Put back…" writes the old state again.
 - **Everything but clarity is written**, the name too, also into the custom setting the camera is on. Each value was written once on a real X-T5 (firmware 4.31), read back, seen in the camera menu, kept through switching off and on, and put back. The camera refused clarity, so the dialog names it as not written.
 - "Send to camera…" in the recipe library now leads there.
 
 New in the photo lab: a histogram of the picture shown, in the group "Light"; the names of the film simulations below their canisters. The filmstrip is hidden until you switch it on with "Filmstrip" above the picture; the arrow keys go through the photos either way.
+
+New: "Eject card" next to the name of the card and in the File menu, at any time, not only after backing up.
 
 Changed: a card opens with the photos that are not dropped, and a dropped photo leaves the view; "Dropped" and "All" show it again. Dropping the photo in front of you goes on to the next photo at the right.
 

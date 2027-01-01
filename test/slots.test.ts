@@ -171,3 +171,17 @@ test('slots from a file are checked, and nothing else comes along', () => {
   const look: Look = lookFromSlot(neutral).look;
   assert.equal(look.film, 'provia');
 });
+
+test('a look and a custom setting of the same name: where they differ, and the look after the camera was taken over', async () => {
+  const { differences, lookWithSlot, lookFromSlot } = await import('../src/core/slots.mjs');
+  const inCamera = slot({ film: 11, highlight: s16(-20), colour: 30, grain: 5, whiteBalance: 0x8007, kelvin: 6300, lensOptimizer: 2 }).values;
+  const saved = lookFromSlot(inCamera).look;
+  assert.deepEqual(differences(saved, inCamera).fields, [], 'a look saved from the slot is the slot');
+  assert.deepEqual(differences({ ...saved, colour: '4', grain: 'off' }, inCamera).fields, ['grain', 'colour'], 'changed in the app');
+  const later = { ...inCamera, highlight: 10, whiteBalance: 2, imageSize: 3, monoWarmCool: 20 };
+  assert.deepEqual(differences(saved, later).fields, ['whiteBalance', 'highlight'], 'changed in the camera; image size is the camera\'s, a tint is nothing a look has, and the colour temperature has no effect any more');
+  const taken = lookWithSlot({ ...saved, 'push-pull': '-1.67' }, later);
+  assert.deepEqual(differences(taken, later).fields, [], 'after taking over nothing differs');
+  assert.deepEqual([taken.wb, taken.kelvin, taken.highlight, taken['push-pull']], ['auto', undefined, '1', '-1.67'], 'what only the look has stays');
+  assert.deepEqual(differences({ film: 'velvia' }, inCamera).fields, ['film'], 'what the look does not mention does not count');
+});

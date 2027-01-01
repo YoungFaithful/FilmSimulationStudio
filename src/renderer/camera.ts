@@ -2,7 +2,7 @@
 // all seven behind a button there. A closed row only tells; a click opens it with every value and what can be done with it.
 // There is one way to write: choose a look, by click or by dragging, and then the custom setting it goes to.
 import { cleanLook, type Look } from '../core/look.mjs';
-import { isSameContent, lookFromSlot, slotFromLook, slotNameOf, SLOT_FIELDS } from '../core/slots.mjs';
+import { differences, isSameContent, lookFromSlot, lookWithSlot, slotFromLook, slotNameOf, SLOT_FIELDS, type SlotField } from '../core/slots.mjs';
 import type { CameraBackup, CameraLibrary, CameraProgress, CameraRead, CameraSlot, CameraWriteError, Recipe, SavedLook, SlotContent } from '../shared/types.js';
 import { editLook, NEW_LOOK } from './camera-edit.js';
 import { writeDialog } from './camera-write.js';
@@ -224,6 +224,36 @@ async function write(slot: number, title: string, targets: { label: string; cont
   if (result.putBack && (camera || await read())) await putBack(slot);
 }
 
+// ---- A look and a custom setting of the same name ---------------------------------------------------------------
+
+interface Twin { entry: SavedLook; target: SlotContent['values']; fields: SlotField[] }
+/** The look on this computer that has the name of the custom setting, and where the two differ. */
+function twinOf(held: CameraSlot): Twin | null {
+  if (!held.name) return null;
+  const entry = [...labLooks, ...kept.looks].find((l) => slotNameOf(l.name).toLowerCase() === held.name.toLowerCase());
+  return entry ? { entry, ...differences(entry.look, held.values) } : null;
+}
+
+/** Shows where the two differ and asks which one is right. */
+async function sync(held: CameraSlot, { entry, target, fields }: Twin) {
+  const dialog: HTMLDialogElement = h('dialog.sheet.slot-write', null,
+    h('header', null, h('h2', null, t('camSyncTitle', entry.name)), h('p.dim', null, t('camSyncLead', held.slot))),
+    h('div.sheet-body', null, h('table.write-table', null,
+      h('thead', null, h('tr', null, h('th', null, t('camField')), h('th', null, t('camInLook')), h('th', null, t('camInCamera', held.slot)))),
+      h('tbody', null, fields.map((field) => h('tr', null, h('th', { scope: 'row' }, fieldName(field)), h('td', null, fieldText(field, target)), h('td', null, fieldText(field, held.values))))))),
+    h('footer', null, h('button', { onclick: () => dialog.close() }, t('cancel')), h('span.space'),
+      h('button', { onclick: () => dialog.close('look') }, icon('save'), t('camToLook')),
+      isMac() && !needsRestart && h('button', { onclick: () => dialog.close('camera') }, icon('camera'), t('camToCamera', held.slot))));
+  const answer = await openDialog(dialog);
+  if (answer === 'camera') return assign(held.slot, itemOf(entry));
+  if (answer !== 'look') return;
+  const look = lookWithSlot(entry.look, held.values);
+  await (isFromLab(entry.id) ? ft.updateLook(entry.id, entry.name, look) : ft.updateCameraLook(entry.id, { look }));
+  emit('looks');
+  await loadLibrary();
+  toast(t('camLookUpdated', entry.name, held.slot), 'keep', 4000);
+}
+
 // ---- Looks -------------------------------------------------------------------------------------------------------
 
 const itemOf = (entry: LibraryEntry): Item => ({ id: entry.id, name: entry.name, look: cleanLook(lookOf(entry)) });
@@ -314,6 +344,7 @@ function choose(item: Item | null) {
 // ---- The camera and its backups ----------------------------------------------------------------------------------
 
 const SLOTS = [1, 2, 3, 4, 5, 6, 7];
+const differs = (held: CameraSlot) => (twinOf(held)?.fields.length ?? 0) > 0;
 
 function drawCamera() {
   const set = kept.backups.find((b) => b.id === backups);
@@ -333,7 +364,9 @@ function drawCamera() {
       if (!isBusy()) drawHint(item);
       content.replaceChildren(...SLOTS.map((slot) => {
         const held = (isReading ? arriving.get(slot) : camera?.slots[slot - 1]) ?? null;
+        const twin = held && !isBusy() ? twinOf(held) : null;
         return slotCard(slot, held, isBusy() ? null : item, held && !isBusy() && [
+          twin && twin.fields.length > 0 && button('copy', t('camSync'), act(() => sync(held, twin)), '', t('camDiffers', twin.entry.name)),
           isMac() && !needsRestart && button('edit', t('camEdit'), editSlot(held), ''),
           !kept.isLocked && button('save', t('camSaveLook'), saveAsLook(held), ''),
           !needsRestart && earlier(slot).length > 0 && button('reset', t('camPutBack'), () => putBack(slot), '')]);
@@ -385,7 +418,8 @@ function slotCard(slot: number, held: CameraSlot | null, item: Item | null, acti
     disabled: !held, title: item ? whyBlocked(slot) || t('camSlotHint', slot) : '', onclick: () => { if (item) assign(slot, item); else { openSlot = isOpen ? null : slot; drawCamera(); } },
   }, h('span.cam-number', null, `C${slot}`), h('span.cam-roll', null, held && canister(film)),
   h('span.cam-name', null, h('strong', null, held ? held.name || h('span.dim', null, t('camNoName')) : ''), h('span.dim', null, held ? filmText(held.values) : '')),
-  h('span.cam-line', null, held ? keyLine(held.values) : ''), isInCamera && held && camera?.selected === slot && h('span.cam-selected', null, t('camSelected')));
+  h('span.cam-line', null, held ? keyLine(held.values) : ''), isInCamera && held && !isBusy() && differs(held) && h('span.cam-selected.cam-differs', { title: t('camDiffers', twinOf(held)!.entry.name) }, t('camDiffersShort')),
+  isInCamera && held && camera?.selected === slot && h('span.cam-selected', null, t('camSelected')));
   if (!item) line.ariaExpanded = String(isOpen);
   const element = h('article.cam-card', { ondragend: endDrag, ondragstart: (event) => startDrag(event, { fromSlot: slot }) }, line,
     isOpen && h('div.cam-open', null, h('dl', null, SLOT_FIELDS.map((field) => h('div', null, h('dt', null, fieldName(field)), h('dd', null, fieldText(field, held!.values))))), h('div.cam-actions', null, actions)));

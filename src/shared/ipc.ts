@@ -158,7 +158,7 @@ export type FtApi = {
 
 /** Everything the user can do. The page carries it out (`commands.ts`), the menus offer it (`menu.ts`). */
 export type CommandName =
-  | 'open' | 'changeSource' | 'importLooks' | 'exportLooks' | 'folders' | 'settings' | 'flow' | 'finish' | 'upload' | 'share' | 'undo' | 'redo' | 'selectAll' | 'selectNone' | 'toggleSelect'
+  | 'open' | 'changeSource' | 'eject' | 'importLooks' | 'exportLooks' | 'folders' | 'settings' | 'flow' | 'finish' | 'upload' | 'share' | 'undo' | 'redo' | 'selectAll' | 'selectNone' | 'toggleSelect'
   | 'copyLook' | 'pasteLook' | 'saveLook' | 'resetLook' | 'drop' | 'keepRaw' | 'develop' | 'developPhoto' | 'developSelection' | 'shift'
   | 'locationSet' | 'locationCopy' | 'locationPaste' | 'locationRemove' | 'locationReset' | 'noLocation'
   | 'reveal' | 'areaSelect' | 'areaLab' | 'areaCamera' | 'grid' | 'single' | 'info' | 'recipes' | 'adjust' | 'library' | 'previous' | 'next' | 'newest' | 'oldest' | 'zoomIn' | 'zoomOut'

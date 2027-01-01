@@ -13,6 +13,7 @@ const SEPARATOR = '-';
 const COMMANDS: Record<CommandName, { accelerator?: string; key?: string; checkbox?: boolean; step?: FlowStep }> = {
   open: { accelerator: 'CmdOrCtrl+O' },
   changeSource: {},
+  eject: {},
   importLooks: {},
   exportLooks: {},
   folders: {},
@@ -99,7 +100,7 @@ function createMenus({ window, strings, send, flow }: { window: BrowserWindow; s
       {
         label: strings.file,
         submenu: [
-          ...items('open', 'changeSource', '-', 'finish', 'upload', '-', 'importLooks', 'exportLooks', '-', 'folders', 'flow', 'settings', '-'),
+          ...items('open', 'changeSource', 'eject', '-', 'finish', 'upload', '-', 'importLooks', 'exportLooks', '-', 'folders', 'flow', 'settings', '-'),
           { role: process.platform === 'darwin' ? 'close' : 'quit' },
         ],
       },
