@@ -6,6 +6,7 @@ import type {
 } from '../shared/types.js';
 import { defineCommands, run, syncMenu } from './commands.js';
 import { createPanel, type Panel } from './develop-panel.js';
+import { createHistogram } from './histogram.js';
 import { h, onDrag, openDialog, type Child, type Props } from './dom.js';
 import { createTray, type Toast, type Tray } from './drag-tray.js';
 import { canister } from './films.js';
@@ -100,10 +101,13 @@ const bar = h('div.working-bar', { hidden: true });
 const beforeLabel = h('div.before-label', { hidden: true });
 const zoomPill = h('button.zoom-pill', { onclick: () => zoom.toggle() });
 const resultBar = h('div.result-bar', { hidden: true });
+const histogram = createHistogram();
 const stage = h('div.dev-stage', null, frame, marker, bar, beforeLabel);
 const scopeBox = h('div.segments.scope', { hidden: true });
 const track = h('div.dev-track');
 const strip = h('div.dev-strip', { onscroll: drawStrip }, track);
+/** Shows or hides the filmstrip; the arrow keys go through the photos either way. */
+const stripButton = h('button.quiet.strip-toggle', { onclick: toggleStrip }, icon('grid'), t('filmstrip'));
 const detailPill = h('span.detail-pill');
 const detail: HTMLDivElement & { isSharp?: boolean } = h('div.detail', null, detailPill);
 /** The 100 % window in the corner of the stage: a small sample, large after a click. */
@@ -143,7 +147,7 @@ export function initDevelop(options: { toast: Toast }) {
   const open = new Set(state.settings.labGroups ?? OPEN_GROUPS);
   panel = createPanel({
     onChange: setValue, open, onToggle: () => ft.setSettings({ labGroups: state.settings.labGroups = [...open] }),
-    before: { gOutput: [h('div.setting', null, h('span.setting-name', null, t('format')), formatBox), folderLine] },
+    before: { gLight: [histogram.element], gOutput: [h('div.setting', null, h('span.setting-name', null, t('format')), formatBox), folderLine] },
     summary: { gOutput: () => `${formatOf(current()).toUpperCase()} · ${t(isBeside() ? 'besideOriginal' : 'inFolder')}` },
   });
   const release = () => showBefore(false);
@@ -165,7 +169,7 @@ export function initDevelop(options: { toast: Toast }) {
 
   root.append(
     h('div.dev-left', null,
-      h('header.loupe-top', null, h('span.simulated', null, state.env.simulatedCamera && isMac() ? t('camSimulated') : ''), title, h('div.loupe-right', null, beforeButton)),
+      h('header.loupe-top', null, h('span.simulated', null, state.env.simulatedCamera && isMac() ? t('camSimulated') : ''), title, h('div.loupe-right', null, stripButton, beforeButton)),
       stage, h('div.dev-foot', null, scopeBox, strip)),
     h('aside.dev-panel', null,
       h('div.segments.panel-tabs', { role: 'group' }, recipesButton, adjustButton),
@@ -800,6 +804,7 @@ function shownSrc() {
 
 function clearFrame() {
   frame.replaceChildren();
+  histogram.clear();
   sharp = null;
   marker.hidden = true;
   if (zoomPill.parentElement) zoomPill.parentElement.hidden = true;
@@ -826,6 +831,7 @@ async function drawPicture() {
     return drawPicture();
   }
   frame.replaceChildren(img);
+  histogram.show(src);
   sharp = null;
   layout();
   drawDetail();
@@ -922,9 +928,21 @@ function showBefore(value: boolean) {
 
 // ---- Filmstrip ---------------------------------------------------------------------------------------------------
 
+function toggleStrip() {
+  ft.setSettings({ labStrip: state.settings.labStrip = !state.settings.labStrip });
+  drawStrip();
+  layout();
+  if (state.settings.labStrip) scrollToCurrent();
+}
+
 function drawStrip() {
   const photos = rawPhotos();
-  strip.hidden = photos.length < 2; // one photo needs no strip
+  const isOn = state.settings.labStrip === true;
+  stripButton.hidden = photos.length < 2; // one photo needs no strip
+  stripButton.ariaPressed = String(isOn);
+  stripButton.title = t(isOn ? 'filmstripHide' : 'filmstripShow');
+  strip.hidden = photos.length < 2 || !isOn;
+  scopeBox.classList.toggle('without-strip', strip.hidden);
   track.style.width = `${photos.length * SHOT_WIDTH}px`;
   const first = Math.max(0, Math.floor(strip.scrollLeft / SHOT_WIDTH) - 2);
   const wanted = photos.slice(first, first + Math.ceil(strip.clientWidth / SHOT_WIDTH) + 5);

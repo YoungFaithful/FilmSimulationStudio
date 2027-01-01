@@ -12,6 +12,8 @@
 - **Everything but clarity is written**, the name too, also into the custom setting the camera is on. Each value was written once on a real X-T5 (firmware 4.31), read back, seen in the camera menu, kept through switching off and on, and put back. The camera refused clarity, so the dialog names it as not written.
 - "Send to camera…" in the recipe library now leads there.
 
+New in the photo lab: a histogram of the picture shown, in the group "Light"; the names of the film simulations below their canisters. The filmstrip is hidden until you switch it on with "Filmstrip" above the picture; the arrow keys go through the photos either way.
+
 Changed: a card opens with the photos that are not dropped, and a dropped photo leaves the view; "Dropped" and "All" show it again. Dropping the photo in front of you goes on to the next photo at the right.
 
 Known limits: the app itself has run only with a simulated camera; the real camera was tried with the separate test program. A colour temperature that is not one of the app's 31 steps (the camera has 10 K steps) cannot be written. Custom settings without a name were not tried.

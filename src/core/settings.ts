@@ -40,6 +40,7 @@ function readSettings(stored: StoredSettings, defaults: SettingsDefaults): Setti
   if (settings.placeNames !== true || !settings.openStreetMap) delete settings.placeNames; // a yes of its own
   if (!DEVELOP_PLACES.includes(settings.developPlace)) settings.developPlace = 'folder';
   if (!isListOf(LAB_GROUPS, settings.labGroups)) delete settings.labGroups;
+  if (typeof settings.labStrip !== 'boolean') delete settings.labStrip;
   if (!isListOf(HINTS, settings.seenHints)) delete settings.seenHints;
   return settings;
 }

@@ -180,7 +180,7 @@ function registerIpc({ window, page, session, develop, cameraLooks, cameraLibrar
       else if (key === 'developPlace') check(DEVELOP_PLACES.includes(value as DevelopPlace), key);
       else if (key === 'labGroups') check(isListOf(LAB_GROUPS, value), key);
       else if (key === 'seenHints') check(isListOf(HINTS, value), key);
-      else if (['recipePanel', 'detailOpen', 'tourDone', 'dragOriginals', 'dragOriginalsWarned', 'dragWithoutLocation', 'openStreetMap', 'placeNames'].includes(key)) check(typeof value === 'boolean', key);
+      else if (['recipePanel', 'detailOpen', 'labStrip', 'tourDone', 'dragOriginals', 'dragOriginalsWarned', 'dragWithoutLocation', 'openStreetMap', 'placeNames'].includes(key)) check(typeof value === 'boolean', key);
       else if (key === 'flow') check(cleanFlow(value), key);
       else check(key === 'finishOptions', key);
       clean[key] = key === 'finishOptions' ? planOptions(value) : key === 'flow' ? cleanFlow(value) : value;

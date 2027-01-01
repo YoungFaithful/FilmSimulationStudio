@@ -163,6 +163,8 @@ export interface Settings extends DestFolders {
   recipePanel: boolean;
   /** Open groups of controls in the photo lab; missing: the usual ones. */
   labGroups?: LabGroup[];
+  /** The photo lab shows the other photos in a filmstrip below the picture. Missing: it does not, the picture has the room. */
+  labStrip?: boolean;
   /** The 100 % window of the photo lab is large. */
   detailOpen?: boolean;
   /** Hints that have done their work and are only in the help from now on. */

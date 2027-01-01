@@ -11,7 +11,7 @@ const VIDEO_TYPES: Record<string, string> = { MOV: 'video/quicktime', MP4: 'vide
 /** Must run before the app is ready. */
 function registerScheme() {
   protocol.registerSchemesAsPrivileged([
-    { scheme: 'ft', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: false } },
+    { scheme: 'ft', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: false, corsEnabled: true } }, // corsEnabled: the page counts the pixels of a picture for the histogram
   ]);
 }
 
@@ -48,7 +48,7 @@ function handleScheme(
 }
 
 const jpeg = (data: Buffer) => new Response(data as Buffer<ArrayBuffer>, {
-  headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(data.length), 'Cache-Control': IMMUTABLE },
+  headers: { 'Content-Type': 'image/jpeg', 'Content-Length': String(data.length), 'Cache-Control': IMMUTABLE, 'Access-Control-Allow-Origin': '*' }, // only this app's page can ask
 });
 
 async function serveVideo(file: PhotoFile, request: Request) {
