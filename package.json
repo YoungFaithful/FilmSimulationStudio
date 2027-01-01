@@ -1,7 +1,7 @@
 {
   "name": "filmsimulationstudio",
   "productName": "FilmSimulationStudio",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Fast culling, import and backup for Fujifilm X photographers: HIF/JPEG + RAF stacks, newest first, nothing touches the card without confirmation.",
   "main": "out/src/main/main.js",
   "license": "MIT",

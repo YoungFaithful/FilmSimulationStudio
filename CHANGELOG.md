@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 – 2027-01-01
+
+A third area, "Camera", reads, keeps, changes and writes the custom settings C1 to C7 of an X-T5. The photo lab got a histogram.
 
 **New area "Camera": the custom settings C1 to C7 of an X-T5** (experimental, macOS, firmware 4.31):
 
