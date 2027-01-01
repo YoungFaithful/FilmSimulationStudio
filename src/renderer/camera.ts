@@ -231,8 +231,9 @@ const isFromLab = (id: string) => labLooks.some((l) => l.id === id);
 
 const saveAsLook = ({ slot, name, values }: CameraSlot) => act(async () => {
   const { look, lost } = lookFromSlot(values);
-  const saved = await ft.createCameraLook(name || `C${slot}`, look);
+  const saved = await ft.saveLook(name || `C${slot}`, look);
   tab = 'own';
+  emit('looks'); // one list: the photo lab shows it too
   await loadLibrary();
   list.scrollTop = 0;
   toast([t('camLookSaved', saved.name), lost.length && t('camLost', fieldNames(lost))].filter(Boolean).join('. '), 'keep', lost.length ? 9000 : 3000);
@@ -241,15 +242,17 @@ const saveAsLook = ({ slot, name, values }: CameraSlot) => act(async () => {
 const create = act(async () => {
   const made = await editLook(t('camCreateTitle'), { name: t('camNewName'), look: NEW_LOOK });
   if (!made || made === 'delete') return;
-  const saved = await ft.createCameraLook(made.name, made.look);
+  const saved = await ft.saveLook(made.name, made.look);
+  emit('looks');
   await loadLibrary();
   list.scrollTop = 0;
   toast(t('camSaved', saved.name), 'keep');
 });
 
 const duplicate = ({ name, look }: Item) => act(async () => {
-  chosen = itemOf(await ft.createCameraLook(tab === 'recipes' ? name : t('camCopyOf', name), look!));
+  chosen = itemOf(await ft.saveLook(tab === 'recipes' ? name : t('camCopyOf', name), look!));
   tab = 'own';
+  emit('looks');
   await loadLibrary();
   list.querySelector('.chosen')?.scrollIntoView({ block: 'nearest' });
 });

@@ -5,12 +5,14 @@
 **New area "Camera": the custom settings C1 to C7 of an X-T5** (experimental, macOS, firmware 4.31):
 
 - "Read camera" shows all seven with film simulation and values. "Back up all…" keeps them as a named set, with export and import.
-- A library on the computer: your own looks, the looks saved in the photo lab, the recipes and the backups. Looks can be created and edited without a camera, with the controls of the photo lab.
+- A library on the computer: your looks, the same list as in the photo lab, the recipes and the backups. A look saved from a custom setting appears in the photo lab too. Looks can be created and edited without a camera, with the controls of the photo lab.
 - Drag a camera setting to the library to keep it as a look, or a look onto a camera setting to write it. Buttons do the same.
 - "Edit…" on an open custom setting changes it in place, name included: the controls of the photo lab with what the camera holds, then the same table before anything is written. Only what you changed goes on.
 - Before writing, a table shows every value before and after. A copy of the old setting is kept, everything is read back, and "Put back…" writes the old state again.
 - **Everything but clarity is written**, the name too, also into the custom setting the camera is on. Each value was written once on a real X-T5 (firmware 4.31), read back, seen in the camera menu, kept through switching off and on, and put back. The camera refused clarity, so the dialog names it as not written.
 - "Send to camera…" in the recipe library now leads there.
+
+Changed: dropping the photo in front of you goes on to the next photo at the right.
 
 Known limits: the app itself has run only with a simulated camera; the real camera was tried with the separate test program. A colour temperature that is not one of the app's 31 steps (the camera has 10 K steps) cannot be written. Custom settings without a name were not tried.
 

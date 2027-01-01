@@ -224,7 +224,10 @@ function decide(decision: 'dropped' | 'raw') {
   if (!photos.length) return toast(t(all[0]!.raw ? 'rawAnyway' : 'noRaw'));
   const isSelection = state.mode === 'grid' && !state.menuPhotos && state.selection.size > 0;
   const isBack = isDecided(photos, decision);
+  // Dropping the one photo in front of you goes on to the next one at the right, so that a card can be gone through with one key.
+  const next = decision === 'dropped' && !isBack && !isSelection && !state.menuPhotos && photos.length === 1 && photos[0] === state.current ? neighbour(1) : undefined;
   const isChanged = changeMarks(photos, (mark) => decided(mark, decision, isBack));
+  if (next) setCurrent(next, 1);
   hintDone('marks');
   const label = t(decision === 'dropped' ? (isBack ? 'undropped' : 'droppedNote') : isBack ? 'rawOff' : 'rawKept');
   announce(photos, label, isBack ? '' : decision === 'dropped' ? 'reject' : 'raw', isChanged);

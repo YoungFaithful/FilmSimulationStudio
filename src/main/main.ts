@@ -92,6 +92,15 @@ async function start() {
   const metaReader = createMetaReader();
   const damaged = store.damagedFiles();
   const cameraLibrary = createCameraLibrary(jsonFile<CameraLibraryData>(path.join(userData, 'camera-library.json'), (keptAs) => { damaged.cameraLibrary = keptAs; }));
+  // One list of looks: those an earlier build kept with the camera area move to the looks of the photo lab.
+  if (!cameraLibrary.get().isLocked) for (const { id, name, look } of cameraLibrary.get().looks) {
+    try {
+      store.saveLook(name, look);
+      cameraLibrary.remove('looks', id);
+    } catch {
+      break; // too many: the rest stays where it is, and the camera area still shows it
+    }
+  }
   await reportDamagedFiles(damaged, strings);
 
   window = createWindow();
