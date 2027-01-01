@@ -6,15 +6,16 @@ import type { FilterName } from './state.js';
 const has = (flow: Flow | null, step: FlowStep) => flow?.[step] !== false;
 
 /** Filters that make sense only for someone who does this step. */
-const FILTER_STEPS: Partial<Record<FilterName, FlowStep>> = { rejected: 'cull', raw: 'cull', developed: 'develop', new: 'backup' };
-const FILTER_ORDER: FilterName[] = ['rejected', 'raw', 'developed', 'video', 'new'];
+const FILTER_STEPS: Partial<Record<FilterName, FlowStep>> = { kept: 'cull', rejected: 'cull', raw: 'cull', developed: 'develop', new: 'backup' };
+const FILTER_ORDER: FilterName[] = ['kept', 'rejected', 'raw', 'developed', 'video', 'new'];
 
 /**
- * A filter that would show everything or nothing is no choice. The one in use always stays.
+ * A filter that would show everything or nothing is no choice. The one in use always stays, but for "not dropped", where
+ * every view begins: as long as nothing is dropped it is the same as everything.
  * @param counts how many photos pass each filter
  */
 export function shownFilters(counts: Record<FilterName, number>, active: FilterName, flow: Flow | null): FilterName[] {
-  const useful = FILTER_ORDER.filter((name) => name === active
+  const useful = FILTER_ORDER.filter((name) => (name === active && !(name === 'kept' && counts.kept === counts.all))
     || (counts[name] > 0 && counts[name] < counts.all && (!FILTER_STEPS[name] || has(flow, FILTER_STEPS[name]))));
   return useful.length ? ['all', ...useful] : [];
 }

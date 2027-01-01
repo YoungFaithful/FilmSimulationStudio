@@ -32,7 +32,7 @@ import { renderWelcome } from './welcome.js';
 
 const { ft } = window;
 const FILTER_LABELS = {
-  all: 'filterAll', rejected: 'filterRejected', raw: 'filterRaw', developed: 'filterDeveloped', video: 'filterVideo', new: 'filterNew',
+  all: 'filterAll', kept: 'filterKept', rejected: 'filterRejected', raw: 'filterRaw', developed: 'filterDeveloped', video: 'filterVideo', new: 'filterNew',
 } as const;
 const LAB_MENU: MenuEntry[] = [
   'developPhoto', 'developSelection', '-', 'copyLook', 'pasteLook', 'saveLook', 'resetLook', '-', 'toggleSelect', 'selectAll', 'selectNone', '-', 'recipes', 'adjust', 'before', 'reveal',

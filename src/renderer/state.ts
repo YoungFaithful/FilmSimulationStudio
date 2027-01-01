@@ -57,7 +57,7 @@ export interface UnsavedPicture {
   isLocationProblem?: boolean;
 }
 export type Mode = 'welcome' | 'grid' | 'loupe' | 'develop' | 'library' | 'camera';
-export type FilterName = 'all' | 'rejected' | 'raw' | 'developed' | 'video' | 'new' | 'noLocation';
+export type FilterName = 'all' | 'kept' | 'rejected' | 'raw' | 'developed' | 'video' | 'new' | 'noLocation';
 
 export interface State {
   env: InitInfo;
@@ -100,7 +100,7 @@ export const state: State = {
   marks: new Map(),
   meta: new Map(),
   history: { upload: {}, backup: {} },
-  filter: 'all',
+  filter: 'kept', // what is still to be looked at; a dropped photo leaves the view
   film: '',
   mode: 'welcome',
   unsaved: [],
@@ -138,6 +138,7 @@ export const canRedo = () => redoStack.length > 0;
 
 export const FILTERS: Record<FilterName, (photo: PagePhoto) => unknown> = {
   all: () => true,
+  kept: (p) => decisionOf(markOf(p)) !== 'dropped',
   rejected: (p) => decisionOf(markOf(p)) === 'dropped',
   raw: (p) => decisionOf(markOf(p)) === 'raw',
   developed: (p) => p.versions.length > 0,
@@ -266,7 +267,7 @@ export function setSource(result: ScanResult) {
     marks: new Map(Object.entries(result.marks)),
     history: result.history,
     meta: new Map(),
-    filter: 'all',
+    filter: 'kept', // what is still to be looked at; a dropped photo leaves the view
     film: '',
     current: result.photos[0] || null,
   } satisfies Partial<State>);

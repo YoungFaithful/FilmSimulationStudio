@@ -12,6 +12,7 @@ test('circle, Cmd-click, Shift-click and clear', async (t) => {
   const s = await import('../src/renderer/state.js');
   const photos = ['A', 'B', 'C', 'D', 'E'].map((name, id) => ({ id, name, key: name, versions: [], files: [] }) as unknown as PagePhoto);
   s.setSource({ photos, marks: { D: { reject: true } }, history: { backup: {}, upload: {} } } as unknown as ScanResult);
+  s.setFilter('all'); // a card opens without the dropped photos; this is about all five
   const names = () => s.selectedPhotos().map((p) => p.name).join('');
   const click = (name: string, event: MouseEvent) => s.clickSelects(s.state.view, photos.find((p) => p.name === name)!, event);
 

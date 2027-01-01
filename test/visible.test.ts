@@ -16,6 +16,9 @@ test('a filter is offered only when it separates photos', async () => {
   assert.deepEqual(shownFilters(counts(), 'all', ALL), [], 'nothing to filter: not even "all"');
   assert.deepEqual(shownFilters(counts({ rejected: 10 }), 'all', ALL), [], 'would show everything');
   assert.deepEqual(shownFilters(counts({ rejected: 2, video: 1 }), 'all', ALL), ['all', 'rejected', 'video']);
+  assert.deepEqual(shownFilters(counts({ kept: 10 }), 'kept', ALL), [], 'where every view begins: nothing dropped yet, so no choice');
+  assert.deepEqual(shownFilters(counts({ kept: 8, rejected: 2 }), 'kept', ALL), ['all', 'kept', 'rejected']);
+  assert.deepEqual(shownFilters(counts({ kept: 0, rejected: 10 }), 'kept', ALL), ['all', 'kept'], 'everything dropped: a way back to all');
 });
 
 test('the filter in use stays, so that there is a way back', async () => {
