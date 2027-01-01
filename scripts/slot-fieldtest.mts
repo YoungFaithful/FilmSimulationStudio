@@ -18,16 +18,19 @@
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import type { SlotField } from '../src/core/slots.mts';
 import type { SlotContent } from '../src/shared/types.ts';
 
 const root = join(import.meta.dirname, '..');
 const out = join(root, 'out/src');
-const { CameraLooks } = await import(join(out, 'main/camera-looks.js')) as typeof import('../src/main/camera-looks.ts');
-const { createCameraLibrary } = await import(join(out, 'core/camera-library.js')) as typeof import('../src/core/camera-library.ts');
-const { jsonFile } = await import(join(out, 'core/store.js')) as typeof import('../src/core/store.ts');
-const { CAMERA_FIELDS, isIdle, isSameValue, isSlotName, propertyOf, signedValue, SLOT_FIELDS, SLOT_VALUES } = await import(join(out, 'core/slots.mjs')) as typeof import('../src/core/slots.mts');
+/** An address and not a path: on Windows `import('D:\\…')` is refused. */
+const urlOf = (file: string) => pathToFileURL(join(out, file)).href;
+const { CameraLooks } = await import(urlOf('main/camera-looks.js')) as typeof import('../src/main/camera-looks.ts');
+const { createCameraLibrary } = await import(urlOf('core/camera-library.js')) as typeof import('../src/core/camera-library.ts');
+const { jsonFile } = await import(urlOf('core/store.js')) as typeof import('../src/core/store.ts');
+const { CAMERA_FIELDS, isIdle, isSameValue, isSlotName, propertyOf, signedValue, SLOT_FIELDS, SLOT_VALUES } = await import(urlOf('core/slots.mjs')) as typeof import('../src/core/slots.mts');
 
 function refuse(reason: string): never {
   console.error(`NOT STARTED: ${reason}`);
